@@ -6,6 +6,7 @@ from pathlib import Path
 import os
 import time
 import uuid
+from sqlalchemy.orm import sessionmaker
 
 from fastapi import FastAPI, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response
@@ -14,9 +15,9 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session, selectinload
 
 from .database import get_db
-from .models import Project, Node, Edge, TransformRun, AuditEvent
-from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery
-from . import providers
+from .models import Project, Node, Edge, TransformRun, AuditEvent, WorkflowRun
+from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, StartWorkflow, ApproveWorkflow
+from . import providers, workflows
 from .contact_intel import inspect_email, inspect_phone
 from .social_intel import inspect_username
 from .analysis import analyze_project
@@ -36,7 +37,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="Atlas Research", description="Evidence-first OSINT research workbench", version="0.15.0", lifespan=lifespan)
+app = FastAPI(title="Atlas Research", description="Evidence-first OSINT research workbench", version="0.16.0", lifespan=lifespan)
 app.middleware("http")(security_middleware)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"] +
                    [h.strip() for h in os.environ.get("ATLAS_ALLOWED_HOSTS", "").split(",") if h.strip()])
@@ -250,3 +251,90 @@ def phone_inspection(payload: PhoneInspectQuery):
 @app.post("/api/transforms/social/username", dependencies=[Depends(rate_limit)])
 async def social_username_inspection(payload: UsernameInspectQuery):
     return await inspect_username(payload.username, payload.platform)
+
+
+@app.get("/api/workflows/catalog")
+def workflow_catalog():
+    return workflows.catalog()
+
+
+@app.get("/api/projects/{project_id}/workflows")
+def list_workflows(project_id: str, db: Session = Depends(get_db)):
+    get_project(db, project_id)
+    runs = db.scalars(select(WorkflowRun).where(WorkflowRun.project_id == project_id)
+                      .order_by(WorkflowRun.created_at.desc()).limit(30)).all()
+    return [workflows.workflow_dict(row) for row in runs]
+
+
+@app.post("/api/projects/{project_id}/workflows", status_code=202)
+async def start_workflow(project_id: str, payload: StartWorkflow, db: Session = Depends(get_db)):
+    p = get_project(db, project_id)
+    inputs = workflows.ensure_inputs(p, payload.template, payload.entityIds)
+    active = db.scalars(select(WorkflowRun).where(WorkflowRun.project_id == project_id,
+                                    WorkflowRun.status.in_(['queued','running']))).all()
+    # In-process workers cannot survive a restart. Mark abandoned runs as interrupted.
+    for old in active:
+        if old.id not in workflows.TASKS:
+            old.status = 'interrupted'
+    active = [old for old in active if old.id in workflows.TASKS]
+    if len(active) >= 2:
+        raise HTTPException(429, "Only two active workflows per investigation")
+    run = WorkflowRun(id=str(uuid.uuid4()), project_id=project_id, template=payload.template,
+                      status='queued', inputs=inputs, steps=[], findings=[], errors=[],
+                      max_retries=payload.maxRetries, cancel_requested=False, approved_count=0)
+    db.add(run)
+    db.add(AuditEvent(operation='workflow_started', project_id=project_id,
+                      details=f'run={run.id} template={run.template} inputs={len(inputs)}'))
+    db.commit()
+    # Make a separate session per background worker; never reuse the request's session.
+    factory = sessionmaker(bind=db.get_bind(), expire_on_commit=False)
+    workflows.schedule_run(run.id, factory)
+    return workflows.workflow_dict(run)
+
+
+@app.get("/api/projects/{project_id}/workflows/{run_id}")
+def read_workflow(project_id: str, run_id: str, db: Session = Depends(get_db)):
+    get_project(db, project_id)
+    run = db.get(WorkflowRun, run_id)
+    if not run or run.project_id != project_id:
+        raise HTTPException(404, "Workflow not found")
+    # An interrupted local worker cannot continue after application restart.
+    if run.status in ('queued','running') and run.id not in workflows.TASKS:
+        run.status = 'interrupted'
+        db.commit()
+    return workflows.workflow_dict(run, details=True)
+
+
+@app.post("/api/projects/{project_id}/workflows/{run_id}/cancel")
+def stop_workflow(project_id: str, run_id: str, db: Session = Depends(get_db)):
+    get_project(db, project_id)
+    run = db.get(WorkflowRun, run_id)
+    if not run or run.project_id != project_id:
+        raise HTTPException(404, "Workflow not found")
+    workflows.cancel_run(run)
+    db.commit()
+    return {"cancelRequested": True}
+
+
+@app.post("/api/projects/{project_id}/workflows/{run_id}/retry", status_code=202)
+async def retry_workflow(project_id: str, run_id: str, db: Session = Depends(get_db)):
+    get_project(db, project_id)
+    previous = db.get(WorkflowRun, run_id)
+    if not previous or previous.project_id != project_id:
+        raise HTTPException(404, 'Workflow not found')
+    if previous.status not in ('failed','cancelled','interrupted'):
+        raise HTTPException(409, 'Only failed, cancelled, or interrupted workflows may be retried')
+    p = get_project(db, project_id)
+    ids = [row['id'] for row in previous.inputs]
+    workflows.ensure_inputs(p, previous.template, ids)
+    return await start_workflow(project_id, StartWorkflow(template=previous.template,
+                             entityIds=ids, maxRetries=previous.max_retries), db)
+
+
+@app.post("/api/projects/{project_id}/workflows/{run_id}/approve")
+def approve_workflow(project_id: str, run_id: str, payload: ApproveWorkflow, db: Session = Depends(get_db)):
+    p = get_project(db, project_id)
+    run = db.get(WorkflowRun, run_id)
+    if not run or run.project_id != project_id:
+        raise HTTPException(404, 'Workflow not found')
+    return workflows.approve_run(run, p, payload.indices, payload.projectVersion, db)

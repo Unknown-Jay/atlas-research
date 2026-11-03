@@ -99,3 +99,14 @@ class GraphPathQuery(BaseModel):
     targetId: str = Field(min_length=1, max_length=100)
     documentedOnly: bool = False
     maxHops: int = Field(default=12, ge=1, le=12)
+
+
+class StartWorkflow(BaseModel):
+    template: Literal["domain-footprint", "username-profiles", "email-infrastructure", "phone-metadata"]
+    entityIds: list[str] = Field(min_length=1, max_length=4)
+    maxRetries: int = Field(default=1, ge=0, le=2)
+
+
+class ApproveWorkflow(BaseModel):
+    indices: list[int] = Field(default_factory=list, max_length=80)
+    projectVersion: int = Field(ge=1)
