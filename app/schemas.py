@@ -92,3 +92,10 @@ class PhoneInspectQuery(BaseModel):
 class UsernameInspectQuery(BaseModel):
     username: str = Field(min_length=1, max_length=70)
     platform: Literal["github", "gitlab"]
+
+
+class GraphPathQuery(BaseModel):
+    sourceId: str = Field(min_length=1, max_length=100)
+    targetId: str = Field(min_length=1, max_length=100)
+    documentedOnly: bool = False
+    maxHops: int = Field(default=12, ge=1, le=12)

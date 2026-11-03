@@ -1,3 +1,7 @@
+## Atlas v0.15 — Graph Intelligence
+
+New, read-only network analysis: shortest paths, shared neighbors, connected components, structural clusters, top-connected entities and provenance-backed research leads. Open **Network analysis** on the graph, use **Graph → Graph intelligence**, or run `intel overview`, `intel path`, `intel shared`, `intel clusters`, `intel candidates` in the Operations Console. Results never auto-create links and cannot establish identity or ownership. See [Graph Intelligence](docs/GRAPH_INTELLIGENCE.md).
+
 ## Atlas v0.14 — Social Intelligence
 
 Exact public GitHub and GitLab username transforms now return reviewable Website/profile findings linked to Username entities. The Operations Console supports `social github <username>` and `social gitlab <username>`, and the Research menu and Username inspector provide matching actions. Platform matches are **not** verified person identities or cross-platform attribution. See [Social Intelligence](docs/SOCIAL_INTELLIGENCE.md).
