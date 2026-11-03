@@ -17,6 +17,7 @@ from .database import get_db
 from .models import Project, Node, Edge, TransformRun, AuditEvent
 from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery
 from . import providers
+from .analysis import analyze_project
 from .security import auth_config, security_middleware
 from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 
@@ -31,7 +32,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="Atlas Research", description="Evidence-first OSINT research workbench", version="0.5.0", lifespan=lifespan)
+app = FastAPI(title="Atlas Research", description="Evidence-first OSINT research workbench", version="0.6.0", lifespan=lifespan)
 app.middleware("http")(security_middleware)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"] +
                    [h.strip() for h in os.environ.get("ATLAS_ALLOWED_HOSTS", "").split(",") if h.strip()])
@@ -122,6 +123,12 @@ def create_project(payload: CreateProject, db: Session = Depends(get_db)):
 @app.get("/api/projects/{project_id}")
 def read_project(project_id: str, db: Session = Depends(get_db)):
     return serialize_project(get_project(db, project_id))
+
+
+@app.get("/api/projects/{project_id}/analysis")
+def read_graph_analysis(project_id: str, db: Session = Depends(get_db)):
+    # Same access-control boundary as the project read endpoint.
+    return analyze_project(get_project(db, project_id))
 
 
 @app.put("/api/projects/{project_id}")

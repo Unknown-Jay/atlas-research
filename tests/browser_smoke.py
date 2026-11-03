@@ -131,6 +131,17 @@ async def main():
                 assert graph["edges"][0]["citation"] == "RDAP nameserver record"
                 assert graph["edges"][0]["provider"] == "RDAP"
                 assert graph["history"][0]["count"] == 1
+                # The new review uses the saved graph and must not mutate it.
+                await page.get_by_role("button", name="Evidence review").click()
+                await page.locator("#evidenceContents .evidence-metrics").wait_for(timeout=8000)
+                review_text = await page.locator("#evidenceContents").inner_text()
+                assert "Saved project:" in review_text
+                assert "Review source quality" in review_text or "Unverified relationship" in review_text
+                await page.screenshot(path=str(ROOT / "atlas_phase5_preview.png"), full_page=True)
+                await page.get_by_role("button", name="Close evidence review").click()
+                latest_graph=(await bridge_fetch("/api/projects/"+record["id"],
+                    {"method": "GET", "headers": {"Authorization": "Bearer "+TOKEN}}))["payload"]
+                assert latest_graph["version"] == graph["version"]
                 # A new project must not replace or erase the previous graph.
                 page.once("dialog", lambda dialog: asyncio.create_task(dialog.accept()))
                 await page.locator("#newBlank").click()
@@ -142,7 +153,7 @@ async def main():
                 await page.screenshot(path=str(ROOT / "atlas_phase4_preview.png"), full_page=True)
                 if errors:
                     raise AssertionError("JS errors: " + str(errors))
-                print("PASS: browser token login, project CRUD, persistent reviewed RDAP import and provenance")
+                print("PASS: browser login, graph persistence, RDAP import, evidence review, no graph mutation")
                 await browser.close()
         finally:
             server.terminate()
