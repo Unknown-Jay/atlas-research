@@ -175,3 +175,5 @@ runpy.run_path(str(Path(__file__).parent / 'frontend_phase7_premium_patch.py'))
 # Atlas v0.10 Luminous Intelligence — generated frontend, not a manual edit.
 runpy.run_path(str(Path(__file__).parent / 'frontend_phase8_luminous_patch.py'))
 runpy.run_path(str(Path(__file__).parent / 'frontend_phase9_operations_patch.py'))
+# Blacksite visual skin: always last so the generated HTML remains reproducible.
+runpy.run_path(str(Path(__file__).parent / 'frontend_phase10_blacksite_patch.py'))
