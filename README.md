@@ -1,3 +1,7 @@
+## Atlas v0.14 — Social Intelligence
+
+Exact public GitHub and GitLab username transforms now return reviewable Website/profile findings linked to Username entities. The Operations Console supports `social github <username>` and `social gitlab <username>`, and the Research menu and Username inspector provide matching actions. Platform matches are **not** verified person identities or cross-platform attribution. See [Social Intelligence](docs/SOCIAL_INTELLIGENCE.md).
+
 # Atlas Research v0.9 — Refined Intelligence Workstation
 
 An evidence-first, locally hosted OSINT graph research application.

@@ -1,0 +1,14 @@
+/* Atlas v0.14 Social Intelligence: matches the established Blacksite controls. */
+.atlas-social-backdrop[hidden]{display:none!important}
+.atlas-social-backdrop{position:fixed;inset:0;z-index:1050;background:rgba(0,0,0,.77);display:grid;place-items:center;padding:18px}
+.atlas-social-dialog{width:min(500px,100%);background:#090e12;border:1px solid #34454d;box-shadow:0 24px 70px #000e;border-radius:4px;padding:22px;color:#e0e9ee}
+.atlas-social-dialog h2{margin:0 0 7px;font:600 17px system-ui}
+.atlas-social-dialog p{color:#97aab4;font-size:12px;line-height:1.5;margin:0 0 16px}
+.atlas-social-dialog label{display:block;color:#bfcdd5;font-size:12px;font-weight:600;margin:12px 0 7px}
+.atlas-social-dialog input,.atlas-social-dialog select{width:100%;box-sizing:border-box;background:#071014;color:#d9eef0;border:1px solid #30424c;border-radius:3px;padding:10px;font:13px ui-monospace,SFMono-Regular,Menlo,monospace}
+.atlas-social-dialog input:focus,.atlas-social-dialog select:focus{outline:1px solid #4cbbc8}
+.atlas-social-actions{display:flex;gap:9px;justify-content:flex-end;margin-top:18px}
+.atlas-social-actions button{cursor:pointer;padding:9px 12px;background:#111c22;border:1px solid #304852;color:#dae5ea;border-radius:3px}
+.atlas-social-actions button[type=submit]{background:#113039;border-color:#3b9fae;color:#ddfaff}
+.atlas-social-inline{display:flex;gap:8px;flex-wrap:wrap;padding:8px 0}
+.atlas-social-result{white-space:pre-line;font:12px/1.6 system-ui;border-left:2px solid #4da8b8;background:#0c171c;color:#c9dde4;padding:12px 13px;margin:8px 0 12px}
