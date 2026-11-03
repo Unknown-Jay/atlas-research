@@ -1,15 +1,47 @@
-# Atlas Research v0.5 — Phase 4 DevOps & Operations
+# Atlas Research v0.7 — AI Research Assistant (Phase 5.2)
 
-An evidence-first, locally hosted OSINT graph research application, built on the
-v0.4 FastAPI/PostgreSQL/SQLite backend. The original Phase 2 graph and passive
-research transforms are preserved. Phase 4 adds **token-based access control,
-request metrics and logs, a minimal database audit trail, consistent backups,
-Docker hardening, and GitHub Actions CI**.
+An evidence-first, locally hosted OSINT graph research application. Phase 4
+provides token-based access control, monitoring, backups, Docker, and CI.
+Version 0.6 added a **read-only Evidence review** panel and a private analysis
+API that flag missing citations, unverified relationships, duplicate graph
+links and disconnected entities. That report remains deterministic.
+Version **0.7 adds an optional, read-only AI assistant**, configured to use
+OpenAI or a local Ollama model. It answers questions from bounded, saved graph
+records and displays record references; it never silently creates new facts.
+AI is **off by default**. Read [docs/AI_ASSISTANT.md](docs/AI_ASSISTANT.md)
+for provider selection, privacy cautions, Docker configuration, and a safe
+GitHub feature-branch upgrade workflow.
 
 **Scope:** a single-operator research workstation and learning project. This is
 **not** a hardened, internet-facing, multi-tenant OSINT service: it does not
 have user accounts, RBAC, TLS termination, a CSP that forbids inline scripts,
 or a managed secret store. Never publish port 8000 to the internet.
+
+## What's new in v0.7
+
+Click **AI assistant** beside **Evidence review** to analyze the current saved
+investigation after configuring a model provider in `.env`. It cites graph
+relationship IDs and source references when available, distinguishes uncertain
+links and sends nothing to any model while the provider is off. This is
+assistance with **existing evidence**, not new autonomous OSINT collection.
+No database schema migration is required. The assistant does not save chat
+histories or modify graph data. See [AI assistant setup](docs/AI_ASSISTANT.md).
+
+## What's new in the Phase 5 pilot
+
+Click **Evidence review** in the top bar of an open project. Atlas first saves
+pending edits, then inspects the persisted graph. It reports metadata counts,
+research checks, and specific edges/entities to revisit. The analysis has
+important limitations: presence of a citation is not proof of truth,
+identically named links may deliberately contain separate evidence, and a
+relationship does not establish identity, ownership, or wrongdoing.
+
+The read-only API endpoint is `GET /api/projects/{project_id}/analysis`. Like
+all other project endpoints, it requires the bearer token when authentication
+is configured. No database migrations or third-party AI credentials are needed.
+
+If upgrading your existing v0.6 GitHub project, see
+[PHASE5_UPGRADE.md](PHASE5_UPGRADE.md).
 
 ## Get started on macOS, Linux or WSL (SQLite, no Docker)
 
@@ -166,25 +198,27 @@ separate validations.
 ## Project layout
 
 ```text
-app/main.py                FastAPI projects, transforms, readiness, metrics, audit
+app/main.py                FastAPI projects, transforms, analysis, readiness, metrics, audit
+app/analysis.py            Evidence quality checks (no remote provider calls)
 app/security.py            Bearer authentication, response headers, request logs
 app/models.py              Projects, graph entities, relationship evidence, audit
 app/providers.py           Bounded passive transforms
 app/static/index.html      Browser OSINT graph and single-operator login
-alembic/versions/          v0.4 base migration + v0.5 audit migration
+alembic/versions/          v0.4 base migration + v0.6 audit migration
 scripts/                   SQLite/PG backup and SQLite restoration helpers
 .github/workflows/ci.yml   GitHub Actions quality-check pipeline
 compose.yaml, Dockerfile   Local-only PostgreSQL deployment
 make_frontend.py           Rebuilds UI from Phase 2 source and Phase 3/4 patches
 frontend_phase4_patch.py   Browser token login patch
+frontend_phase5_patch.py   Browser evidence review panel patch
 legacy/                    Original v0.3 research workbench source
 tests/                     API, providers, security, backups, browser smoke test
 ```
 
 ## Development roadmap
 
-Phase 4 does not yet include durable transform queues, worker separation, a
+Atlas v0.6 does not yet include durable transform queues, worker separation, a
 reverse proxy with TLS, user management, RBAC, high-availability deployment,
-secure secret rotation, or independent automated backup verification. Phase 5
-could focus on a provenance-aware AI research assistant, but source quality,
-security, and human review should come first.
+secure secret rotation, or independent automated backup verification. A future Phase 5 iteration could add an optional LLM-based research assistant,
+but it must present citations for all claims, avoid inventing graph relationships,
+and keep human review in control.

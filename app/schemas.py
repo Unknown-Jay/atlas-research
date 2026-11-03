@@ -74,3 +74,7 @@ class DomainQuery(BaseModel):
 
 class WikidataQuery(BaseModel):
     query: str = Field(min_length=2, max_length=130)
+
+
+class AssistantQuery(BaseModel):
+    question: str = Field(min_length=5, max_length=800)

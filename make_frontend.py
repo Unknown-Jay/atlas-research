@@ -168,3 +168,5 @@ print(f"Generated: {OUTPUT} ({OUTPUT.stat().st_size:,} bytes)")
 # Regenerate the single-operator login UI together with the original Phase 2 graph.
 import runpy
 runpy.run_path(str(Path(__file__).parent / 'frontend_phase4_patch.py'))
+runpy.run_path(str(Path(__file__).parent / 'frontend_phase5_patch.py'))
+runpy.run_path(str(Path(__file__).parent / 'frontend_phase5_ai_patch.py'))
