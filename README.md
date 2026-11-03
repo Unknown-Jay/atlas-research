@@ -268,3 +268,12 @@ or secrets change is needed.
 ### v0.13 — Contact Intelligence
 
 Atlas can now create **Phone** and **Email** investigation entities and run conservative metadata lookups through **Research → Contact Intelligence** or the Operations Console (`contact email`, `contact phone`, `contact inspect`). Results open in the existing **review findings** window, and approved domain, MX, or numbering-region relationships are added to the graph with provenance. This release does not enumerate accounts, verify mailboxes, identify phone subscribers, or infer physical location. See [Contact Intelligence documentation](docs/CONTACT_INTELLIGENCE.md).
+
+## v0.16 Research Workflow Engine
+
+Atlas now supports bounded batch research workflows that combine existing passive
+transforms, record retry/cancellation/progress information, and **stage results for
+explicit review** before writing graph relationships. Open **Workflows** in the menu
+or type `workflow open` in the Operations Console. A new Alembic migration (`0003`)
+persists workflow runs. See [Workflow Engine documentation](docs/WORKFLOW_ENGINE.md)
+for supported templates, limits, API routes, restart behavior and security notes.

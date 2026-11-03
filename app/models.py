@@ -1,6 +1,6 @@
 """Normalized research entities, links and import audit."""
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Float, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Float, String, Text, JSON
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
 
@@ -75,3 +75,21 @@ class AuditEvent(Base):
     operation: Mapped[str] = mapped_column(String(40), nullable=False)
     project_id: Mapped[str] = mapped_column(String(36), nullable=False)
     details: Mapped[str] = mapped_column(String(200), default="")
+
+
+class WorkflowRun(Base):
+    """Persistent, reviewable workflow stage; does not mutate the research graph."""
+    __tablename__ = "workflow_runs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    template: Mapped[str] = mapped_column(String(40), nullable=False)
+    status: Mapped[str] = mapped_column(String(30), default="queued", nullable=False)
+    inputs: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    steps: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    findings: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    errors: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    max_retries: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    approved_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
