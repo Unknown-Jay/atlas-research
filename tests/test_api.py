@@ -92,6 +92,6 @@ def test_static_frontend(client):
     response = client.get("/")
     assert response.status_code == 200
     assert 'serverProjects' in response.text
-    assert 'v0.7' in response.text
+    assert 'v0.11' in response.text
     assert 'AI assistant' in response.text
     assert 'Evidence review' in response.text

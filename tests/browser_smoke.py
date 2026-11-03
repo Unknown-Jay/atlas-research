@@ -113,6 +113,7 @@ async def main():
                 # Playwright exposed functions cannot be redefined. Switch the Python-side callback.
                 bridge_state[0] = mocked_bridge
                 await page.locator("#entityList button").first.click()
+                await page.locator("#atlasResearchTools summary").click()
                 await page.get_by_role("button",name="RDAP registration").click()
                 await page.locator(".transformitem").first.wait_for()
                 await page.locator("#commitTransform").click()
@@ -132,7 +133,7 @@ async def main():
                 assert graph["edges"][0]["provider"] == "RDAP"
                 assert graph["history"][0]["count"] == 1
                 # The new review uses the saved graph and must not mutate it.
-                await page.get_by_role("button", name="Evidence review").click()
+                await page.locator(".atlas-primary-nav button").filter(has_text="Evidence").click()
                 await page.locator("#evidenceContents .evidence-metrics").wait_for(timeout=8000)
                 review_text = await page.locator("#evidenceContents").inner_text()
                 assert "Saved project:" in review_text
@@ -156,7 +157,7 @@ async def main():
                             'note':'AI interpretation requires human review.'}}
                     return await prior_bridge(path, opts)
                 bridge_state[0] = mock_ai
-                await page.get_by_role('button', name='AI assistant').click()
+                await page.locator('.atlas-primary-nav button').filter(has_text='AI Assistant').click()
                 await page.locator('#aiQuestion').fill('What supports this relationship?')
                 await page.get_by_role('button', name='Analyze saved graph').click()
                 await page.locator('.ai-answer').wait_for(timeout=8000)
@@ -177,9 +178,56 @@ async def main():
                 await page.wait_for_function("document.querySelector('#edgeCount').textContent==='1'")
                 assert await page.locator("#nodeCount").inner_text()=="2"
                 await page.screenshot(path=str(ROOT / "atlas_phase4_preview.png"), full_page=True)
+                # Phase 5.3 UI productivity checks: filtering, palette, minimap, and visual preview.
+                page.once("dialog", lambda dialog: asyncio.create_task(dialog.accept()))
+                await page.locator("#sample").click()
+                await page.wait_for_function("Number(document.querySelector('#nodeCount').textContent) >= 5", timeout=8000)
+                assert await page.locator("#atlasCoverage").inner_text()
+                assert await page.locator('.atlas-world-map svg').is_visible()
+                assert await page.locator('#atlasHeroName').is_visible()
+                assert await page.locator('.atlas-evidence-ring').is_visible()
+                assert await page.locator('.atlas-side-nav .atlas-side-action').count() == 4
+                assert await page.locator("#atlasHudStatus").is_visible()
+                assert await page.locator(".atlas-minimap canvas").is_visible()
+                full_count = await page.locator("#entityList button").count()
+                await page.locator("#atlasTypeFilter").select_option("Domain")
+                assert await page.locator("#entityList button").count() < full_count
+                await page.locator("#atlasTypeFilter").select_option("All")
+                await page.keyboard.press("Control+k")
+                assert await page.locator("#atlasCommandSearch").is_visible()
+                await page.locator("#atlasCommandSearch").fill("Fit graph")
+                assert await page.locator(".atlas-command-item").count() == 1
+                await page.locator(".atlas-command-item").click()
+                assert not await page.locator("#atlasCommandSearch").is_visible()
+                await page.wait_for_timeout(350)
+                # Phase 5.4 premium UI: source-aware tabs, live analytics,
+                # and a graph layout command that actually changes positions.
+                assert await page.locator('.atlas-bottom .atlas-tile').count() == 4
+                assert await page.locator('#atlasStageProject').inner_text() == 'OSINT Network · Demo'
+                await page.locator('#entityList button').first.click()
+                await page.get_by_role('tab', name='Evidence', exact=True).click()
+                assert 'DEMO / fabricated example' in await page.locator('#atlasInspectorEvidence').inner_text()
+                await page.get_by_role('tab', name='Connections', exact=True).click()
+                assert await page.locator('#atlasInspectorConnections .relation').count() > 0
+                await page.get_by_role('tab', name='Details', exact=True).click()
+                page.once('dialog', lambda dialog: asyncio.create_task(dialog.accept()))
+                await page.locator('#atlasLayout').select_option('radial')
+                assert await page.locator('#atlasLayout').input_value() == 'manual'
+                await page.wait_for_timeout(2900)
+                await page.locator('.sidebar').evaluate('(el) => { el.scrollTop = 0; }')
+                await page.screenshot(path=str(ROOT / "atlas_v0_8_ui_preview.png"), full_page=True)
+                await page.set_viewport_size({'width': 430, 'height': 860})
+                await page.wait_for_timeout(300)
+                assert await page.locator('.atlas-command-trigger').is_visible()
+                assert await page.locator('#graph').is_visible()
+                assert await page.locator('#atlasTypeFilter').is_visible()
+                assert not await page.locator('.atlas-minimap').is_visible()
+                dimensions=await page.evaluate("() => ({viewport:innerWidth, page:document.documentElement.scrollWidth})")
+                assert dimensions['page'] <= dimensions['viewport']+1, dimensions
+                await page.screenshot(path=str(ROOT / "atlas_v0_8_mobile_preview.png"), full_page=True)
                 if errors:
                     raise AssertionError("JS errors: " + str(errors))
-                print("PASS: browser login, graph persistence, RDAP import, evidence review, AI assistant, no graph mutation")
+                print("PASS: browser login, persistence, transforms, evidence review, AI, v0.10 graph and inspector, filter, minimap")
                 await browser.close()
         finally:
             server.terminate()

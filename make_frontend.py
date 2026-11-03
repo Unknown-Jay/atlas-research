@@ -170,3 +170,8 @@ import runpy
 runpy.run_path(str(Path(__file__).parent / 'frontend_phase4_patch.py'))
 runpy.run_path(str(Path(__file__).parent / 'frontend_phase5_patch.py'))
 runpy.run_path(str(Path(__file__).parent / 'frontend_phase5_ai_patch.py'))
+runpy.run_path(str(Path(__file__).parent / 'frontend_phase6_ui_patch.py'))
+runpy.run_path(str(Path(__file__).parent / 'frontend_phase7_premium_patch.py'))
+# Atlas v0.10 Luminous Intelligence — generated frontend, not a manual edit.
+runpy.run_path(str(Path(__file__).parent / 'frontend_phase8_luminous_patch.py'))
+runpy.run_path(str(Path(__file__).parent / 'frontend_phase9_operations_patch.py'))

@@ -1,0 +1,59 @@
+/* Atlas Operations Console — deliberately restrained blacksite styling */
+.app {grid-template-rows:65px 33px minmax(0,1fr) 203px!important}
+.atlas-menu-bar{grid-row:2;display:flex;align-items:center;gap:1px;min-height:33px;padding:0 12px;background:#080f18;border-bottom:1px solid #244050;position:relative;z-index:20;color:#aec6d6;box-shadow:0 1px 10px #0007}
+.atlas-menu-wrapper{position:relative}
+.atlas-menu-button{font:600 11px system-ui,sans-serif;color:#aabecb;background:none;border:1px solid transparent;border-radius:4px;padding:6px 12px;cursor:pointer}
+.atlas-menu-button:hover,.atlas-menu-button[aria-expanded="true"]{background:#143040;color:#f2ffff;border-color:#2a6878}
+.atlas-menu-popup{position:absolute;left:0;top:100%;min-width:230px;padding:6px;border:1px solid #36586d;border-radius:7px;background:#0b1622f7;box-shadow:0 15px 42px #000c,0 0 18px #09c6db15;backdrop-filter:blur(12px);z-index:35;display:grid;gap:2px}
+.atlas-menu-popup[hidden]{display:none}
+.atlas-menu-item{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 10px;color:#d0dfed;font:500 12px system-ui,sans-serif;text-align:left;background:transparent;border:0;border-radius:4px;cursor:pointer}
+.atlas-menu-item:hover,.atlas-menu-item:focus-visible{background:#173d50;color:#ecfdff;outline:none}
+.atlas-menu-item small{font:10px ui-monospace,monospace;color:#8297a8}
+.atlas-menu-separator{height:1px;background:#284054;margin:4px 7px}
+.atlas-menu-caption{margin-left:auto;color:#607e90;font:10px ui-monospace,monospace;padding:0 9px;white-space:nowrap}
+.atlas-group-controls{position:absolute;z-index:5;top:58px;left:12px;display:flex;align-items:center;gap:5px;background:#081825dd;border:1px solid #275568;border-radius:5px;padding:5px;box-shadow:0 7px 20px #0008;backdrop-filter:blur(8px)}
+.atlas-group-controls button{padding:6px 9px;font:600 10px system-ui;border-radius:4px;background:#122839;border:1px solid #31576b;color:#d4e9f3;cursor:pointer}
+.atlas-group-controls button:hover{border-color:#40d9e5}
+.atlas-group-controls button.active{background:#0b4552;color:#6cf3ff;border-color:#20cfdf;box-shadow:0 0 10px #19bed72b}
+.atlas-group-count{font:600 10px ui-monospace,monospace;color:#8bd5df;padding:0 6px}
+.atlas-console{position:fixed;z-index:38;display:flex;flex-direction:column;overflow:hidden;border:1px solid #356375;border-radius:8px;background:#080f18f7;box-shadow:0 26px 75px #000c,0 0 28px #08c9db20;min-width:310px;min-height:220px;backdrop-filter:blur(15px);color:#d9e8f0}
+.atlas-console[hidden]{display:none!important}
+.atlas-console.mode-dock{left:calc(50% - min(445px,45vw));right:auto;bottom:214px;width:min(890px,calc(100vw - 36px));height:282px}
+.atlas-console.mode-float{left:calc(50vw - 300px);top:calc(30vh - 60px);width:min(610px,calc(100vw - 22px));height:370px}
+.atlas-console.mode-max{inset:54px 3vw 25px;width:auto;height:auto}
+.atlas-console-titlebar{display:flex;align-items:center;gap:9px;min-height:40px;padding:0 11px;background:linear-gradient(90deg,#102735,#0b1725);border-bottom:1px solid #305568;user-select:none}
+.atlas-console.mode-float .atlas-console-titlebar{cursor:move}
+.atlas-console-title{font:700 11px ui-monospace,monospace;letter-spacing:.14em;color:#aeeef3;white-space:nowrap}
+.atlas-console-led{width:7px;height:7px;flex:none;background:#32e2b4;border-radius:50%;box-shadow:0 0 8px #32ddb5a6}
+.atlas-console-titlebar .spacer{flex:1}
+.atlas-console-icon{padding:5px 7px;border:1px solid transparent;background:transparent;color:#99b2c4;font:11px system-ui;border-radius:4px;cursor:pointer}
+.atlas-console-icon:hover,.atlas-console-icon.active{color:#e9ffff;background:#133648;border-color:#307185}
+.atlas-console-tabs{display:flex;align-items:center;gap:3px;min-height:32px;padding:3px 9px;background:#091622;border-bottom:1px solid #1d4053;overflow:auto}
+.atlas-console-tab{font:11px ui-monospace,monospace;padding:5px 10px;color:#8198aa;background:transparent;border:1px solid transparent;border-radius:4px;white-space:nowrap;cursor:pointer}
+.atlas-console-tab.active{color:#60e4ef;background:#103142;border-color:#2a7b8c}
+.atlas-console-new-tab{font-size:14px}
+.atlas-console-output{padding:11px 14px;overflow:auto;flex:1;min-height:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.7 ui-monospace,SFMono-Regular,Menlo,monospace;color:#c0d7e4}
+.atlas-console-line{padding:1px 0;white-space:pre-wrap}
+.atlas-console-line.prompt{color:#63eaf0}
+.atlas-console-line.error{color:#ff9da1}
+.atlas-console-line.success{color:#7de6ba}
+.atlas-console-line.muted{color:#82a1b0}
+.atlas-console-input-row{display:flex;align-items:center;gap:9px;padding:9px 14px;border-top:1px solid #255268;background:#0b1d2a}
+.atlas-console-input-row label{color:#49dce6;font:700 12px ui-monospace,monospace}
+.atlas-console-input{flex:1;min-width:0;background:transparent;border:0;outline:0;color:#f4ffff;font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
+.atlas-console-input::placeholder{color:#5e7e8f}
+.atlas-console-footer{font:10px ui-monospace,monospace;color:#718e9e;border-top:1px solid #1b3342;padding:5px 14px;display:flex;justify-content:space-between;gap:8px}
+.atlas-console button:focus-visible,.atlas-group-controls button:focus-visible{outline:2px solid #78eff4;outline-offset:1px}
+.atlas-console-selectbox{position:relative}
+.atlas-shortcut-modal{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;z-index:46;background:#020811cb;padding:20px}
+.atlas-shortcut-modal[hidden]{display:none}
+.atlas-shortcut-card{max-width:490px;width:100%;background:#0b1a27;border:1px solid #347589;border-radius:10px;padding:22px;box-shadow:0 24px 80px #000d}
+.atlas-shortcut-card h2{font-size:17px;margin:0 0 10px;color:#e4f8ff}
+.atlas-shortcut-card p{font-size:12px;color:#bad1db;line-height:1.75}
+.atlas-shortcut-card button{margin-top:12px}
+body.atlas-stats-hidden .atlas-bottom{display:none!important}
+body.atlas-stats-hidden .app{grid-template-rows:65px 33px minmax(0,1fr)!important}
+@media(max-width:1150px){.atlas-console.mode-dock{bottom:12px;left:2vw;width:96vw}.atlas-group-controls{top:55px;left:7px;flex-wrap:wrap;max-width:75%}}
+@media(max-width:850px){.app{height:auto!important;display:flex!important;flex-direction:column!important}.atlas-menu-bar{flex-wrap:wrap;min-height:34px}.atlas-menu-caption{display:none}.atlas-console.mode-max{inset:12px}.atlas-console.mode-float{left:5vw!important;top:20vh!important;width:90vw}}
+@media(max-width:600px){.atlas-menu-bar{overflow-x:auto;flex-wrap:nowrap;padding:0 3px}.atlas-menu-button{padding:7px 8px;font-size:10px}.atlas-group-controls{max-width:95%;top:53px}.atlas-group-controls button{font-size:9px;padding:5px}.atlas-console.mode-dock{bottom:6px;height:320px}.atlas-console-title{font-size:9px}.atlas-console-icon{padding:4px}}
+@media(prefers-reduced-motion:reduce){.atlas-console,.atlas-console-icon{transition:none!important}}
