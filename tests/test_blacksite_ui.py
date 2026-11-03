@@ -13,7 +13,8 @@ def test_blacksite_source_is_last_in_frontend_chain():
 def test_blacksite_generated_ui_retains_existing_operations_and_form_security():
     html = (ROOT / 'app/static/index.html').read_text()
     assert 'ATLAS / BLACKSITE' in html
-    assert 'OSINT / INVESTIGATION / ANALYSIS · v0.12' in html
+    assert ('OSINT / INVESTIGATION / ANALYSIS · v0.12' in html or
+            'OSINT / INVESTIGATION / ANALYSIS · v0.13' in html)
     assert 'ATLAS // COMMAND CENTER' in html
     assert 'atlas-group-controls' in html
     assert 'atlas-menu-bar' in html

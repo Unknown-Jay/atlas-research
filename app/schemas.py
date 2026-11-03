@@ -2,7 +2,7 @@
 from typing import Literal
 from pydantic import BaseModel, Field, ConfigDict, model_validator
 
-TYPES = Literal["Domain", "Website", "IP Address", "Organization", "Person", "Place", "Event", "Email", "Username", "Document", "Dataset"]
+TYPES = Literal["Domain", "Website", "IP Address", "Phone", "Organization", "Person", "Place", "Event", "Email", "Username", "Document", "Dataset"]
 CONFIDENCE = Literal["Documented", "Probable", "Unverified"]
 
 
@@ -78,3 +78,12 @@ class WikidataQuery(BaseModel):
 
 class AssistantQuery(BaseModel):
     question: str = Field(min_length=5, max_length=800)
+
+
+class EmailInspectQuery(BaseModel):
+    email: str = Field(min_length=3, max_length=254)
+
+
+class PhoneInspectQuery(BaseModel):
+    number: str = Field(min_length=5, max_length=40)
+    region: str | None = Field(default=None, max_length=2)
