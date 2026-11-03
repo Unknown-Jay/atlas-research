@@ -87,3 +87,8 @@ class EmailInspectQuery(BaseModel):
 class PhoneInspectQuery(BaseModel):
     number: str = Field(min_length=5, max_length=40)
     region: str | None = Field(default=None, max_length=2)
+
+
+class UsernameInspectQuery(BaseModel):
+    username: str = Field(min_length=1, max_length=70)
+    platform: Literal["github", "gitlab"]

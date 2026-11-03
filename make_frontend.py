@@ -179,3 +179,6 @@ runpy.run_path(str(Path(__file__).parent / 'frontend_phase9_operations_patch.py'
 runpy.run_path(str(Path(__file__).parent / 'frontend_phase10_blacksite_patch.py'))
 # Contact Intelligence v0.13 extends the graph and the reviewable transforms.
 runpy.run_path(str(Path(__file__).parent / 'frontend_phase11_contact_patch.py'))
+
+# Exact public GitHub/GitLab social profiles (v0.14).
+runpy.run_path(str(Path(__file__).parent / 'frontend_phase12_social_patch.py'))

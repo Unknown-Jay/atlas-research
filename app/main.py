@@ -15,9 +15,10 @@ from sqlalchemy.orm import Session, selectinload
 
 from .database import get_db
 from .models import Project, Node, Edge, TransformRun, AuditEvent
-from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery
+from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery
 from . import providers
 from .contact_intel import inspect_email, inspect_phone
+from .social_intel import inspect_username
 from .analysis import analyze_project
 from .assistant import ai_status, build_context, call_ai
 from .security import auth_config, security_middleware
@@ -34,7 +35,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="Atlas Research", description="Evidence-first OSINT research workbench", version="0.13.0", lifespan=lifespan)
+app = FastAPI(title="Atlas Research", description="Evidence-first OSINT research workbench", version="0.14.0", lifespan=lifespan)
 app.middleware("http")(security_middleware)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"] +
                    [h.strip() for h in os.environ.get("ATLAS_ALLOWED_HOSTS", "").split(",") if h.strip()])
@@ -226,3 +227,8 @@ async def email_inspection(payload: EmailInspectQuery):
 @app.post("/api/transforms/contact/phone", dependencies=[Depends(rate_limit)])
 def phone_inspection(payload: PhoneInspectQuery):
     return inspect_phone(payload.number, payload.region)
+
+
+@app.post("/api/transforms/social/username", dependencies=[Depends(rate_limit)])
+async def social_username_inspection(payload: UsernameInspectQuery):
+    return await inspect_username(payload.username, payload.platform)

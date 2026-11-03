@@ -682,12 +682,28 @@ button:focus-visible,[tabindex]:focus-visible,.input:focus-visible{outline:2px s
 .atlas-contact-result{padding:12px 14px;margin:8px 0 10px;border-left:2px solid #53b9c7;background:#0d171c;color:#dce8ee;font:12px/1.55 system-ui;white-space:pre-line}
 .atlas-contact-result strong{color:#85e3ed}
 
+
+/* Atlas v0.14 Social Intelligence: matches the established Blacksite controls. */
+.atlas-social-backdrop[hidden]{display:none!important}
+.atlas-social-backdrop{position:fixed;inset:0;z-index:1050;background:rgba(0,0,0,.77);display:grid;place-items:center;padding:18px}
+.atlas-social-dialog{width:min(500px,100%);background:#090e12;border:1px solid #34454d;box-shadow:0 24px 70px #000e;border-radius:4px;padding:22px;color:#e0e9ee}
+.atlas-social-dialog h2{margin:0 0 7px;font:600 17px system-ui}
+.atlas-social-dialog p{color:#97aab4;font-size:12px;line-height:1.5;margin:0 0 16px}
+.atlas-social-dialog label{display:block;color:#bfcdd5;font-size:12px;font-weight:600;margin:12px 0 7px}
+.atlas-social-dialog input,.atlas-social-dialog select{width:100%;box-sizing:border-box;background:#071014;color:#d9eef0;border:1px solid #30424c;border-radius:3px;padding:10px;font:13px ui-monospace,SFMono-Regular,Menlo,monospace}
+.atlas-social-dialog input:focus,.atlas-social-dialog select:focus{outline:1px solid #4cbbc8}
+.atlas-social-actions{display:flex;gap:9px;justify-content:flex-end;margin-top:18px}
+.atlas-social-actions button{cursor:pointer;padding:9px 12px;background:#111c22;border:1px solid #304852;color:#dae5ea;border-radius:3px}
+.atlas-social-actions button[type=submit]{background:#113039;border-color:#3b9fae;color:#ddfaff}
+.atlas-social-inline{display:flex;gap:8px;flex-wrap:wrap;padding:8px 0}
+.atlas-social-result{white-space:pre-line;font:12px/1.6 system-ui;border-left:2px solid #4da8b8;background:#0c171c;color:#c9dde4;padding:12px 13px;margin:8px 0 12px}
+
 </style>
 </head>
 <body>
 <div class="app">
   <header class="top">
-    <div class="brand"><div class="brandicon">A<span style="color:#7dd6c4">·</span></div><div><div class="brandstrong">Atlas Research</div><div class="brandsub">OSINT investigation workbench · v0.13 · contact intelligence</div></div></div>
+    <div class="brand"><div class="brandicon">A<span style="color:#7dd6c4">·</span></div><div><div class="brandstrong">Atlas Research</div><div class="brandsub">OSINT investigation workbench · v0.14 · social intelligence</div></div></div>
     <div class="topbar">
       <button class="button primary" id="addEntity">＋ Entity</button>
       <button class="button" id="addEdge">＋ Connection</button>
@@ -960,7 +976,7 @@ function importReviewed(){const s=transformState;if(!s||!Array.isArray(s.rows))r
  let added=0;const when=new Date().toISOString();for(const r of chosen){
   // Wikidata records use stable QIDs, never auto-merge unrelated names.
   let node=r.externalId?project.nodes.find(n=>n.externalId===r.externalId):project.nodes.find(n=>n.type===r.type&&n.label.toLowerCase()===r.label.toLowerCase());
-  if(!node){const base=parent;node={id:generateId('n'),type:r.type,label:r.label,x:base.x+205+Math.floor(added/5)*95,y:base.y+((project.nodes.length%7)-3)*84,description:'',citation:r.citation,url:r.externalId?`https://www.wikidata.org/wiki/${r.externalId}`:'',externalId:r.externalId||''};project.nodes.push(node)}
+  if(!node){const base=parent;node={id:generateId('n'),type:r.type,label:r.label,x:base.x+205+Math.floor(added/5)*95,y:base.y+((project.nodes.length%7)-3)*84,description:'',citation:r.citation,url:r.sourceUrl||'',externalId:r.externalId||''};project.nodes.push(node)}
   if(node.id===parent.id)continue;
   if(project.edges.some(e=>e.source===parent.id&&e.target===node.id&&e.label===r.relation&&e.url===r.sourceUrl))continue;
   project.edges.push({id:generateId('e'),source:parent.id,target:node.id,label:r.relation,confidence:'Documented',citation:r.citation,url:r.sourceUrl,notes:`Observed ${when}. ${r.notes}`,provider:s.provider,observedAt:when});added++
@@ -1625,6 +1641,7 @@ const atlasLuminousOldRender=renderUI;
 renderUI=function(){atlasLuminousOldRender();atlasLuminousRenderSidebar();atlasLuminousUpdateInspector()};
 
 function atlasDrawIcon(type,x,y){
+ const usernameGlyph=()=>{ctx.font='bold 21px ui-monospace,Menlo,monospace';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('@',0,0)};
  const person=()=>{ctx.beginPath();ctx.arc(0,-5,5.5,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.moveTo(-11,10);ctx.quadraticCurveTo(-10,0,0,1);ctx.quadraticCurveTo(10,0,11,10);ctx.stroke()};
  const building=()=>{ctx.strokeRect(-8,-10,16,21);ctx.beginPath();ctx.moveTo(-12,11);ctx.lineTo(12,11);for(let a=-4;a<=4;a+=8){ctx.moveTo(a,-6);ctx.lineTo(a,-3);ctx.moveTo(a,1);ctx.lineTo(a,4)}ctx.moveTo(0,11);ctx.lineTo(0,7);ctx.stroke()};
  const globe=()=>{ctx.beginPath();ctx.arc(0,0,11,0,Math.PI*2);ctx.moveTo(-11,0);ctx.lineTo(11,0);ctx.moveTo(0,-11);ctx.bezierCurveTo(-8,-5,-8,5,0,11);ctx.bezierCurveTo(8,5,8,-5,0,-11);ctx.stroke()};
@@ -1634,7 +1651,7 @@ function atlasDrawIcon(type,x,y){
  const doc=()=>{ctx.beginPath();ctx.moveTo(-8,-11);ctx.lineTo(5,-11);ctx.lineTo(9,-7);ctx.lineTo(9,11);ctx.lineTo(-8,11);ctx.closePath();ctx.stroke();ctx.beginPath();ctx.moveTo(-3,-3);ctx.lineTo(5,-3);ctx.moveTo(-3,2);ctx.lineTo(5,2);ctx.stroke()};
  const pin=()=>{ctx.beginPath();ctx.moveTo(0,12);ctx.bezierCurveTo(-14,-4,-9,-11,0,-11);ctx.bezierCurveTo(9,-11,14,-4,0,12);ctx.stroke();ctx.beginPath();ctx.arc(0,-3,3,0,Math.PI*2);ctx.stroke()};
  ctx.save();ctx.translate(x,y);ctx.scale(1.18,1.18);ctx.lineWidth=1.7;ctx.lineCap='round';ctx.lineJoin='round';
- (type==='Person'?person:['Organization'].includes(type)?building:['Domain','Website'].includes(type)?globe:type==='Email'?mail:type==='Phone'?phone:type==='IP Address'?server:['Place'].includes(type)?pin:doc)();ctx.restore()
+ (type==='Username'?usernameGlyph:type==='Person'?person:['Organization'].includes(type)?building:['Domain','Website'].includes(type)?globe:type==='Email'?mail:type==='Phone'?phone:type==='IP Address'?server:['Place'].includes(type)?pin:doc)();ctx.restore()
 }
 const atlasPriorDraw=draw;
 draw=function(){
@@ -1946,7 +1963,7 @@ document.addEventListener('keydown',ev=>{
 opsNewSession();opsMenuInit();
 // Keep the application chrome synchronized with this generated release.
 const opsBrandCaption=document.querySelector('.brandsub');
-if(opsBrandCaption)opsBrandCaption.textContent='OSINT / INVESTIGATION / ANALYSIS · v0.13';
+if(opsBrandCaption)opsBrandCaption.textContent='OSINT / INVESTIGATION / ANALYSIS · v0.14';
 
 // Atlas v0.13 — explicit, reviewable contact transforms; no automatic identity matching.
 const atlasContactLayer=document.createElement('div');
@@ -2066,6 +2083,111 @@ opsExecute=async function(raw){
   }catch(err){return opsPrint(String(err.message||err),'error')}
  }
  opsPrint('Usage: contact email <address> | contact phone <+number> [region] | contact inspect','error');
+};
+
+// Atlas v0.14 — exact public GitHub/GitLab profiles. No identity auto-correlation.
+const socialBackdrop=document.createElement('div');
+socialBackdrop.className='atlas-social-backdrop';socialBackdrop.hidden=true;
+socialBackdrop.innerHTML=`<form class="atlas-social-dialog" id="atlasSocialForm" role="dialog" aria-modal="true" aria-labelledby="atlasSocialTitle">
+<h2 id="atlasSocialTitle">Social Intelligence</h2>
+<p>Find a public profile for an exact username. A matching handle is not evidence that profiles on different services belong to the same person.</p>
+<label for="atlasSocialPlatform">Public provider</label><select id="atlasSocialPlatform"><option value="github">GitHub</option><option value="gitlab">GitLab</option></select>
+<label for="atlasSocialUsername">Exact username</label><input id="atlasSocialUsername" required maxlength="70" autocomplete="off" spellcheck="false" placeholder="example_handle" />
+<div class="atlas-social-actions"><button type="button" id="atlasSocialCancel">Cancel</button><button type="submit">Inspect public profile</button></div></form>`;
+document.body.append(socialBackdrop);
+const socialPlatform=$('atlasSocialPlatform'),socialUsername=$('atlasSocialUsername');
+function socialOpen(platform='github',username=''){
+ socialPlatform.value=platform==='gitlab'?'gitlab':'github';socialUsername.value=username;
+ socialBackdrop.hidden=false;socialUsername.focus();
+}
+function socialClose(){socialBackdrop.hidden=true}
+$('atlasSocialCancel').onclick=socialClose;
+socialBackdrop.addEventListener('pointerdown',ev=>{if(ev.target===socialBackdrop)socialClose()});
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&!socialBackdrop.hidden){socialClose();ev.stopImmediatePropagation()}},true);
+function socialFindOrAdd(raw){
+ const username=raw.trim().replace(/^@/,'');
+ if(!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(username))throw Error('Enter a username, not a URL or email');
+ let n=project.nodes.find(n=>n.type==='Username'&&n.label.toLowerCase()===username.toLowerCase());
+ if(n)return n;
+ if(project.nodes.length>=2000)throw Error('Entity limit reached');
+ n={id:generateId('n'),type:'Username',label:username,x:(Math.random()-.5)*350,y:(Math.random()-.5)*230,
+ description:'Analyst-entered username lead. No identity attribution has been established.',
+ citation:'Analyst-entered lead',url:'',externalId:''};
+ project.nodes.push(n);refresh();return n;
+}
+async function socialInspect(node,platform='github'){
+ if(!node||node.type!=='Username')return toast('Select a Username entity');
+ transformState={provider:platform==='github'?'Github Social Intelligence':'Gitlab Social Intelligence',nodeId:node.id,rows:[],kind:'social'};
+ showTransform('Public profile — '+(platform==='github'?'GitHub':'GitLab'),
+ 'Exact username lookup. Only the matching public profile is offered for import. Do not infer identity or account ownership.');
+ $('transformBody').append(make('p','subtle','Requesting public profile metadata…'));
+ try{
+  const result=await api('/api/transforms/social/username',{method:'POST',body:JSON.stringify({platform,username:node.label})});
+  if(transformState?.kind!=='social'||transformState.nodeId!==node.id)return;
+  transformState.provider=result.provider;
+  showTransformRows(result.findings||[],result.notice||'');
+  const m=result.metadata||{};
+  const summary=[
+    `Provider: ${m.platform||platform}  ·  Lookup: ${result.status||'unknown'}`,
+    `Handle: ${m.username||node.label}`,
+    m.publicDisplayName?`Public display name (self-declared): ${m.publicDisplayName}`:'',
+    m.publicBio?`Public biography (self-declared): ${m.publicBio}`:'',
+    m.accountId?`Provider account ID: ${m.accountId}`:'',
+    'Identity verified: NO · Cross-platform identity match: NOT ATTEMPTED'
+  ].filter(Boolean).join('\n');
+  $('transformBody').prepend(make('div','atlas-social-result',summary));
+  $('transformFallback').hidden=true;
+ }catch(err){
+  if(transformState?.kind!=='social'||transformState.nodeId!==node.id)return;
+  $('transformBody').replaceChildren(make('div','transformnote','Public profile lookup unavailable: '+String(err.message||err)));
+  $('commitTransform').disabled=true;$('transformFallback').hidden=true;
+ }
+}
+$('atlasSocialForm').addEventListener('submit',ev=>{
+ ev.preventDefault();try{const n=socialFindOrAdd(socialUsername.value);const provider=socialPlatform.value;
+ socialClose();select('node',n.id);void socialInspect(n,provider)}catch(err){toast(err.message)}
+});
+// Retain existing inspector actions and add a platform-specific lookup.
+const socialPreviousRenderDetails=renderDetails;
+renderDetails=function(){
+ socialPreviousRenderDetails();
+ const n=selected?.kind==='node'?project.nodes.find(n=>n.id===selected.id):null;
+ if(!n||n.type!=='Username')return;
+ const actions=make('div','actionrow atlas-social-inline');
+ for(const [platform,label] of [['github','Inspect GitHub'],['gitlab','Inspect GitLab']]){
+  const b=make('button','button',label);b.type='button';b.onclick=()=>void socialInspect(n,platform);actions.append(b);
+ }
+ $('details').append(actions);
+};
+const socialResearchMenu=opsMenuRefs.find(item=>item.button.textContent==='Research');
+if(socialResearchMenu){
+ const item=document.createElement('button');item.type='button';item.className='atlas-menu-item';item.setAttribute('role','menuitem');
+ item.append(make('span','','Social Intelligence'),make('small','','GitHub / GitLab'));
+ item.onclick=()=>{opsCloseMenus();socialOpen('github',selected?.kind==='node'&&project.nodes.find(n=>n.id===selected.id)?.type==='Username'?project.nodes.find(n=>n.id===selected.id).label:'')};
+ socialResearchMenu.popup.append(item);
+}
+opsCompletions.push('social github','social gitlab','social inspect');
+const socialPreviousOpsExecute=opsExecute;
+opsExecute=async function(raw){
+ const tokens=opsTokens(String(raw||'').trim());
+ if((tokens[0]||'').toLowerCase()!=='social'){
+  await socialPreviousOpsExecute(raw);
+  if((tokens[0]||'').toLowerCase()==='help')opsPrint('SOCIAL\n  social github <username>    Look up an exact public GitHub profile\n  social gitlab <username>    Look up an exact public GitLab profile\n  social inspect [github|gitlab]    Inspect selected Username');
+  return;
+ }
+ opsPrint('atlas > '+String(raw||'').trim(),'prompt');
+ const action=(tokens[1]||'').toLowerCase();
+ if(action==='inspect'){
+  const n=selected?.kind==='node'?project.nodes.find(v=>v.id===selected.id):null;
+  if(!n||n.type!=='Username')return opsPrint('Select a Username entity first','error');
+  await socialInspect(n,(tokens[2]||'github').toLowerCase());return opsPrint('Public profile review opened','success');
+ }
+ if(['github','gitlab'].includes(action)&&tokens[2]){
+  try{const n=socialFindOrAdd(tokens[2]);select('node',n.id);
+  await socialInspect(n,action);return opsPrint('Review public profile before import','success');
+  }catch(err){return opsPrint(String(err.message||err),'error')}
+ }
+ opsPrint('Usage: social github <username> | social gitlab <username> | social inspect [provider]','error');
 };
 
 void initializeBackend();
