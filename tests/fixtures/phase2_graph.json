@@ -1,0 +1,387 @@
+{
+  "title": "OSINT Network · Demo",
+  "isDemo": true,
+  "nodes": [
+    {
+      "id": "n1",
+      "label": "Northwind Research (fictional)",
+      "type": "Organization",
+      "x": -278,
+      "y": -15,
+      "description": "Fictional organization to illustrate an investigation. Not a real-world attribution.",
+      "citation": "DEMO / fabricated example",
+      "url": ""
+    },
+    {
+      "id": "n2",
+      "label": "northwind.example",
+      "type": "Domain",
+      "x": -40,
+      "y": -140,
+      "description": "Reserved .example domain. This name does not represent live internet infrastructure.",
+      "citation": "DEMO / fabricated example",
+      "url": ""
+    },
+    {
+      "id": "n3",
+      "label": "https://www.northwind.example",
+      "type": "Website",
+      "x": 238,
+      "y": -132,
+      "description": "Illustrative URL only.",
+      "citation": "DEMO / fabricated example",
+      "url": ""
+    },
+    {
+      "id": "n4",
+      "label": "192.0.2.10",
+      "type": "IP Address",
+      "x": 268,
+      "y": 55,
+      "description": "Documentation-only IP address (TEST-NET-1). Not a live target.",
+      "citation": "DEMO / fabricated example",
+      "url": ""
+    },
+    {
+      "id": "n5",
+      "label": "research@northwind.example",
+      "type": "Email",
+      "x": -68,
+      "y": 86,
+      "description": "Fictional email address.",
+      "citation": "DEMO / fabricated example",
+      "url": ""
+    },
+    {
+      "id": "n6",
+      "label": "@northwind_demo",
+      "type": "Username",
+      "x": -266,
+      "y": 187,
+      "description": "Fictional username. Do not infer identity from matching names.",
+      "citation": "DEMO / fabricated example",
+      "url": ""
+    },
+    {
+      "id": "n7",
+      "label": "Investigation note #1",
+      "type": "Document",
+      "x": 165,
+      "y": 216,
+      "description": "Illustrative research note. All connections in this project are unverified demonstration claims.",
+      "citation": "DEMO / fabricated example",
+      "url": ""
+    },
+    {
+      "id": "nud0xam5kr",
+      "type": "Organization",
+      "label": "OpenAI Research Test",
+      "x": 205,
+      "y": 0,
+      "description": "",
+      "citation": "Researcher-confirmed Wikidata entity Q333",
+      "url": "https://www.wikidata.org/wiki/Q333",
+      "externalId": "Q333"
+    },
+    {
+      "id": "n4j5rusvn2",
+      "type": "Place",
+      "label": "Helsinki",
+      "x": 410,
+      "y": -168,
+      "description": "",
+      "citation": "Wikidata Q333 / P159 / Q333$A",
+      "url": "https://www.wikidata.org/wiki/Q900",
+      "externalId": "Q900"
+    },
+    {
+      "id": "nofrrk6f3q",
+      "type": "Website",
+      "label": "https://example.org/",
+      "x": 410,
+      "y": -84,
+      "description": "",
+      "citation": "Wikidata Q333 / P856 / Q333$B",
+      "url": "",
+      "externalId": ""
+    },
+    {
+      "id": "nifs1cknf5",
+      "type": "Domain",
+      "label": "example.net",
+      "x": 205,
+      "y": -184,
+      "description": "",
+      "citation": "",
+      "url": "",
+      "externalId": ""
+    },
+    {
+      "id": "naw1c6hrc5",
+      "type": "Domain",
+      "label": "ns1.example.net",
+      "x": 410,
+      "y": -100,
+      "description": "",
+      "citation": "RDAP registration object",
+      "url": "",
+      "externalId": ""
+    },
+    {
+      "id": "n7uyefamc3",
+      "type": "Domain",
+      "label": "ns2.example.net",
+      "x": 410,
+      "y": -16,
+      "description": "",
+      "citation": "RDAP registration object",
+      "url": "",
+      "externalId": ""
+    },
+    {
+      "id": "nmii0j77cg",
+      "type": "Organization",
+      "label": "Demo Registrar Inc",
+      "x": 410,
+      "y": 68,
+      "description": "",
+      "citation": "RDAP registrar entity",
+      "url": "",
+      "externalId": ""
+    },
+    {
+      "id": "nmds95tl1i",
+      "type": "Domain",
+      "label": "one.example.net",
+      "x": 410,
+      "y": -436,
+      "description": "",
+      "citation": "crt.sh certificate listing 555",
+      "url": "",
+      "externalId": ""
+    },
+    {
+      "id": "nvuedy10x7",
+      "type": "Domain",
+      "label": "two.example.net",
+      "x": 410,
+      "y": -352,
+      "description": "",
+      "citation": "crt.sh certificate listing 555",
+      "url": "",
+      "externalId": ""
+    },
+    {
+      "id": "nkabd0kk8f",
+      "type": "Domain",
+      "label": "research.example.org",
+      "x": 205,
+      "y": -92,
+      "description": "",
+      "citation": "",
+      "url": "",
+      "externalId": ""
+    },
+    {
+      "id": "nj1vulq7tg",
+      "type": "Domain",
+      "label": "ns.research.example.org",
+      "x": 410,
+      "y": -92,
+      "description": "",
+      "citation": "RDAP registration object",
+      "url": "",
+      "externalId": ""
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "n1",
+      "target": "n2",
+      "label": "hypothetical domain",
+      "confidence": "Unverified",
+      "citation": "FICTIONAL DEMO ONLY",
+      "url": "",
+      "notes": ""
+    },
+    {
+      "id": "e2",
+      "source": "n2",
+      "target": "n3",
+      "label": "hypothetical website",
+      "confidence": "Unverified",
+      "citation": "FICTIONAL DEMO ONLY",
+      "url": "",
+      "notes": ""
+    },
+    {
+      "id": "e3",
+      "source": "n2",
+      "target": "n4",
+      "label": "hypothetical A record",
+      "confidence": "Unverified",
+      "citation": "FICTIONAL DEMO ONLY",
+      "url": "",
+      "notes": "Not a DNS lookup. The IP is reserved for documentation."
+    },
+    {
+      "id": "e4",
+      "source": "n1",
+      "target": "n5",
+      "label": "hypothetical contact",
+      "confidence": "Unverified",
+      "citation": "FICTIONAL DEMO ONLY",
+      "url": "",
+      "notes": ""
+    },
+    {
+      "id": "e5",
+      "source": "n1",
+      "target": "n6",
+      "label": "hypothetical account",
+      "confidence": "Unverified",
+      "citation": "FICTIONAL DEMO ONLY",
+      "url": "",
+      "notes": ""
+    },
+    {
+      "id": "e6",
+      "source": "n7",
+      "target": "n1",
+      "label": "mentions",
+      "confidence": "Unverified",
+      "citation": "FICTIONAL DEMO ONLY",
+      "url": "",
+      "notes": ""
+    },
+    {
+      "id": "ex4jialmc8",
+      "source": "nud0xam5kr",
+      "target": "n4j5rusvn2",
+      "label": "headquarters location",
+      "confidence": "Documented",
+      "citation": "Wikidata Q333 / P159 / Q333$A",
+      "url": "https://www.wikidata.org/wiki/Q333",
+      "notes": "Observed 2026-11-02T20:58:15.123Z. Wikidata statement; may be incomplete, disputed or historical. Review qualifiers and references at source.",
+      "provider": "Wikidata",
+      "observedAt": "2026-11-02T20:58:15.123Z"
+    },
+    {
+      "id": "evis2yov7d",
+      "source": "nud0xam5kr",
+      "target": "nofrrk6f3q",
+      "label": "official website",
+      "confidence": "Documented",
+      "citation": "Wikidata Q333 / P856 / Q333$B",
+      "url": "https://www.wikidata.org/wiki/Q333",
+      "notes": "Observed 2026-11-02T20:58:15.123Z. Wikidata statement; may be incomplete, disputed or historical. Review qualifiers and references at source.",
+      "provider": "Wikidata",
+      "observedAt": "2026-11-02T20:58:15.123Z"
+    },
+    {
+      "id": "emweafa3pt",
+      "source": "nifs1cknf5",
+      "target": "naw1c6hrc5",
+      "label": "RDAP nameserver",
+      "confidence": "Documented",
+      "citation": "RDAP registration object",
+      "url": "https://rdap.org/domain/example.net",
+      "notes": "Observed 2026-11-02T20:58:15.507Z. Nameserver listed in registration response for example.net; does not establish ownership.",
+      "provider": "RDAP",
+      "observedAt": "2026-11-02T20:58:15.507Z"
+    },
+    {
+      "id": "eu5a8u9h4f",
+      "source": "nifs1cknf5",
+      "target": "n7uyefamc3",
+      "label": "RDAP nameserver",
+      "confidence": "Documented",
+      "citation": "RDAP registration object",
+      "url": "https://rdap.org/domain/example.net",
+      "notes": "Observed 2026-11-02T20:58:15.507Z. Nameserver listed in registration response for example.net; does not establish ownership.",
+      "provider": "RDAP",
+      "observedAt": "2026-11-02T20:58:15.507Z"
+    },
+    {
+      "id": "emyne0mefp",
+      "source": "nifs1cknf5",
+      "target": "nmii0j77cg",
+      "label": "domain registrar",
+      "confidence": "Documented",
+      "citation": "RDAP registrar entity",
+      "url": "https://rdap.org/domain/example.net",
+      "notes": "Observed 2026-11-02T20:58:15.507Z. Registrar is not necessarily the registrant or owner of example.net.",
+      "provider": "RDAP",
+      "observedAt": "2026-11-02T20:58:15.507Z"
+    },
+    {
+      "id": "edg437q6m7",
+      "source": "nifs1cknf5",
+      "target": "nmds95tl1i",
+      "label": "appears in certificate",
+      "confidence": "Documented",
+      "citation": "crt.sh certificate listing 555",
+      "url": "https://crt.sh/?q=%25.example.net",
+      "notes": "Observed 2026-11-02T20:58:15.689Z. A certificate was listed for this hostname (first seen in this response 2026-01-01). Certificates do not prove a hostname is currently active or owned by the same party.",
+      "provider": "crt.sh CT",
+      "observedAt": "2026-11-02T20:58:15.689Z"
+    },
+    {
+      "id": "ewomz03yuq",
+      "source": "nifs1cknf5",
+      "target": "nvuedy10x7",
+      "label": "appears in certificate",
+      "confidence": "Documented",
+      "citation": "crt.sh certificate listing 555",
+      "url": "https://crt.sh/?q=%25.example.net",
+      "notes": "Observed 2026-11-02T20:58:15.689Z. A certificate was listed for this hostname (first seen in this response 2026-01-01). Certificates do not prove a hostname is currently active or owned by the same party.",
+      "provider": "crt.sh CT",
+      "observedAt": "2026-11-02T20:58:15.689Z"
+    },
+    {
+      "id": "e71j5l66zv",
+      "source": "nkabd0kk8f",
+      "target": "nj1vulq7tg",
+      "label": "RDAP nameserver",
+      "confidence": "Documented",
+      "citation": "RDAP registration object",
+      "url": "https://rdap.org/domain/research.example.org",
+      "notes": "Observed 2026-11-02T20:58:16.257Z. Nameserver listed in registration response for research.example.org; does not establish ownership.",
+      "provider": "RDAP",
+      "observedAt": "2026-11-02T20:58:16.257Z"
+    }
+  ],
+  "history": [
+    {
+      "provider": "Wikidata",
+      "subject": "OpenAI Research Test",
+      "count": 2,
+      "at": "2026-11-02T20:58:15.123Z"
+    },
+    {
+      "provider": "Wikidata",
+      "subject": "OpenAI Research Test",
+      "count": 0,
+      "at": "2026-11-02T20:58:15.340Z"
+    },
+    {
+      "provider": "RDAP",
+      "subject": "example.net",
+      "count": 3,
+      "at": "2026-11-02T20:58:15.507Z"
+    },
+    {
+      "provider": "crt.sh CT",
+      "subject": "example.net",
+      "count": 2,
+      "at": "2026-11-02T20:58:15.689Z"
+    },
+    {
+      "provider": "RDAP",
+      "subject": "research.example.org",
+      "count": 1,
+      "at": "2026-11-02T20:58:16.257Z"
+    }
+  ]
+}

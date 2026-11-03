@@ -1,0 +1,77 @@
+"""Normalized research entities, links and import audit."""
+from datetime import datetime, timezone
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Float, String, Text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from .database import Base
+
+
+def utcnow():
+    return datetime.now(timezone.utc)
+
+
+class Project(Base):
+    __tablename__ = "projects"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    title: Mapped[str] = mapped_column(String(150), nullable=False)
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    nodes: Mapped[list["Node"]] = relationship(back_populates="project", cascade="all, delete-orphan", order_by="Node.ordinal")
+    edges: Mapped[list["Edge"]] = relationship(back_populates="project", cascade="all, delete-orphan", order_by="Edge.ordinal")
+    runs: Mapped[list["TransformRun"]] = relationship(back_populates="project", cascade="all, delete-orphan", order_by="TransformRun.ordinal")
+
+
+class Node(Base):
+    __tablename__ = "nodes"
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
+    type: Mapped[str] = mapped_column(String(40), nullable=False)
+    label: Mapped[str] = mapped_column(String(130), nullable=False)
+    x: Mapped[float] = mapped_column(Float, default=0)
+    y: Mapped[float] = mapped_column(Float, default=0)
+    description: Mapped[str] = mapped_column(Text, default="")
+    citation: Mapped[str] = mapped_column(String(600), default="")
+    url: Mapped[str] = mapped_column(String(1000), default="")
+    external_id: Mapped[str] = mapped_column(String(80), default="")
+    project: Mapped[Project] = relationship(back_populates="nodes")
+
+
+class Edge(Base):
+    __tablename__ = "edges"
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
+    source: Mapped[str] = mapped_column(String(100), nullable=False)
+    target: Mapped[str] = mapped_column(String(100), nullable=False)
+    label: Mapped[str] = mapped_column(String(130), nullable=False)
+    confidence: Mapped[str] = mapped_column(String(20), default="Unverified")
+    citation: Mapped[str] = mapped_column(String(600), default="")
+    url: Mapped[str] = mapped_column(String(1000), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    provider: Mapped[str] = mapped_column(String(60), default="")
+    observed_at: Mapped[str] = mapped_column(String(40), default="")
+    project: Mapped[Project] = relationship(back_populates="edges")
+
+
+class TransformRun(Base):
+    __tablename__ = "transform_runs"
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
+    provider: Mapped[str] = mapped_column(String(40), nullable=False)
+    subject: Mapped[str] = mapped_column(String(130), nullable=False)
+    count: Mapped[int] = mapped_column(Integer, default=0)
+    at: Mapped[str] = mapped_column(String(40), nullable=False)
+    project: Mapped[Project] = relationship(back_populates="runs")
+
+
+class AuditEvent(Base):
+    """Minimal change audit without sensitive entity labels or query strings."""
+    __tablename__ = "audit_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    operation: Mapped[str] = mapped_column(String(40), nullable=False)
+    project_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    details: Mapped[str] = mapped_column(String(200), default="")

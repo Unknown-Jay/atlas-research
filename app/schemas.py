@@ -1,0 +1,76 @@
+"""Phase 2 compatible external JSON graph schema with validation."""
+from typing import Literal
+from pydantic import BaseModel, Field, ConfigDict, model_validator
+
+TYPES = Literal["Domain", "Website", "IP Address", "Organization", "Person", "Place", "Event", "Email", "Username", "Document", "Dataset"]
+CONFIDENCE = Literal["Documented", "Probable", "Unverified"]
+
+
+class NodeData(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(min_length=1, max_length=100)
+    type: TYPES = "Document"
+    label: str = Field(min_length=1, max_length=130)
+    x: float = Field(default=0, ge=-50000, le=50000)
+    y: float = Field(default=0, ge=-50000, le=50000)
+    description: str = Field(default="", max_length=4000)
+    citation: str = Field(default="", max_length=600)
+    url: str = Field(default="", max_length=1000)
+    externalId: str = Field(default="", max_length=80)
+
+
+class EdgeData(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    id: str = Field(min_length=1, max_length=100)
+    source: str = Field(min_length=1, max_length=100)
+    target: str = Field(min_length=1, max_length=100)
+    label: str = Field(min_length=1, max_length=130)
+    confidence: CONFIDENCE = "Unverified"
+    citation: str = Field(default="", max_length=600)
+    url: str = Field(default="", max_length=1000)
+    notes: str = Field(default="", max_length=4000)
+    provider: str = Field(default="", max_length=60)
+    observedAt: str = Field(default="", max_length=40)
+
+
+class RunData(BaseModel):
+    provider: str = Field(max_length=40)
+    subject: str = Field(max_length=130)
+    count: int = Field(ge=0, le=8000)
+    at: str = Field(max_length=40)
+
+
+class GraphData(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    title: str = Field(default="Untitled research", min_length=1, max_length=150)
+    isDemo: bool = False
+    nodes: list[NodeData] = Field(default_factory=list, max_length=2000)
+    edges: list[EdgeData] = Field(default_factory=list, max_length=8000)
+    history: list[RunData] = Field(default_factory=list, max_length=80)
+    version: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def validate_graph(self):
+        ids = [n.id for n in self.nodes]
+        if len(ids) != len(set(ids)):
+            raise ValueError("Duplicate entity IDs")
+        eids = [e.id for e in self.edges]
+        if len(eids) != len(set(eids)):
+            raise ValueError("Duplicate relationship IDs")
+        node_set = set(ids)
+        if any(e.source not in node_set or e.target not in node_set for e in self.edges):
+            raise ValueError("A relationship refers to an unknown entity")
+        return self
+
+
+class CreateProject(BaseModel):
+    title: str = Field(default="Untitled research", min_length=1, max_length=150)
+    isDemo: bool = False
+
+
+class DomainQuery(BaseModel):
+    domain: str = Field(min_length=3, max_length=253)
+
+
+class WikidataQuery(BaseModel):
+    query: str = Field(min_length=2, max_length=130)

@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Atlas Research — OSINT Workbench</title>
+  <style>
+    :root { --bg:#0b111b; --panel:#111b29; --panel2:#162235; --stroke:#29384c; --muted:#91a2b6; --ink:#edf3fa; --accent:#7dd6c4; --accent2:#1f8d82; --shadow:0 18px 55px rgba(0,0,0,.35); }
+    * {box-sizing:border-box} [hidden]{display:none!important} html,body{margin:0;height:100%;font:14px/1.45 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg)} button,input,select,textarea{font:inherit} button{cursor:pointer} button:disabled{cursor:not-allowed;opacity:.45} button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px} a{color:#a3e7db} 
+    .app{height:100vh;min-height:640px;display:grid;grid-template-rows:68px 1fr} .top{display:flex;align-items:center;gap:18px;padding:0 22px;border-bottom:1px solid var(--stroke);background:#111b29;z-index:2} .brand{display:flex;align-items:center;gap:11px;min-width:244px} .brandicon{width:39px;height:39px;border-radius:12px;background:#1e514d;display:grid;place-items:center;color:#b2ffed;font-weight:850;font-size:20px;letter-spacing:-1px;border:1px solid #347269} .brandstrong{font-size:16px;font-weight:750;letter-spacing:-.4px}.brandsub{font-size:11px;color:var(--muted);line-height:1.25}.topbar{display:flex;gap:9px;align-items:center;flex:1;flex-wrap:wrap} .button{display:inline-flex;gap:7px;align-items:center;justify-content:center;border:1px solid #385068;border-radius:9px;background:#1b2c3e;color:var(--ink);padding:9px 12px;font-weight:640;white-space:nowrap;transition:.15s ease}.button:hover{background:#263b51}.button.primary{background:#247f74;border-color:#309c8e;color:#fff}.button.primary:hover{background:#299c8c}.button.quiet{background:transparent;border-color:#314256}.button.danger{color:#ffb5ad;border-color:#674742;background:#342425} .subtle{color:var(--muted);font-size:12px}.grow{flex:1}.workspace{display:grid;grid-template-columns:258px minmax(0,1fr) 298px;min-height:0}.sidebar,.inspector{background:var(--panel);min-height:0;overflow:auto}.sidebar{border-right:1px solid var(--stroke);padding:20px 16px}.inspector{border-left:1px solid var(--stroke);padding:20px 18px}.sectionhead{color:#cdd8e7;font-size:11px;letter-spacing:1.25px;text-transform:uppercase;font-weight:800;margin:2px 0 12px}.project{padding:14px;border-radius:12px;background:#1b2b3b;border:1px solid #30445a;margin-bottom:25px}.projecttitle{font-weight:750;letter-spacing:-.1px}.projectmeta{display:flex;gap:8px;align-items:center;margin-top:9px}.chip{display:inline-block;color:#a9e5d8;background:#1f4d4b;padding:4px 7px;font-size:10px;font-weight:730;border-radius:6px}.input{border:1px solid #394a61;border-radius:9px;background:#0e1826;color:var(--ink);padding:10px 11px;width:100%;outline:none}.input::placeholder{color:#72849b}.entitylist{margin-top:12px;display:grid;gap:3px}.entitybutton{width:100%;display:flex;align-items:center;gap:9px;text-align:left;border:1px solid transparent;border-radius:9px;padding:9px 8px;background:transparent;color:#dce7f1;min-width:0}.entitybutton:hover,.entitybutton.active{background:#23354a;border-color:#38516a}.entitybutton>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;flex:0 0 auto}.stats{border-top:1px solid var(--stroke);padding-top:15px;margin-top:20px;display:flex;gap:24px}.statvalue{display:block;font-size:20px;font-weight:800}.statlabel{color:var(--muted);font-size:11px}.canvaswrap{position:relative;min-height:0;background:radial-gradient(ellipse at 45% 40%,#172637 0%,#0c1522 65%,#0a121d 100%);overflow:hidden;touch-action:none}canvas{height:100%;width:100%;display:block;cursor:grab;touch-action:none}canvas.dragging{cursor:grabbing}.canvashead{position:absolute;top:19px;left:22px;pointer-events:none}.canvashead h1{margin:0 0 5px;font-size:18px;font-weight:720;letter-spacing:-.3px}.canvashead p{margin:0;color:var(--muted);font-size:12px}.canvasfoot{position:absolute;bottom:16px;left:19px;border:1px solid #314257;background:#101d2bd9;border-radius:9px;padding:8px 12px;font-size:11px;color:#a8b8cb;pointer-events:none}.zoomtools{position:absolute;right:18px;bottom:19px;display:flex;gap:7px}.zoomtools button{height:35px;min-width:35px;padding:0 10px;background:#1a2a3e;color:#f5f7fa;border:1px solid #3c526b;border-radius:8px;font-size:18px}.zoomtools button:hover{background:#273d54}.detailtop{display:flex;align-items:center;gap:11px;padding:15px 0;border-bottom:1px solid var(--stroke);margin-bottom:18px}.largeicon{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;font-size:18px;font-weight:800;background:#22515c;color:#dafbf7}.detailname{font-weight:780;font-size:18px;line-height:1.2;overflow-wrap:anywhere}.fieldlabel{color:#8da1b8;font-size:10px;font-weight:800;letter-spacing:1px;text-transform:uppercase;margin-bottom:6px}.detailvalue{font-size:13px;margin-bottom:17px;overflow-wrap:anywhere}.detailvalue.muted{color:#a2b3c5}.relation{padding:10px 0;border-top:1px solid #2a394d;display:block;width:100%;text-align:left;background:none;border-left:0;border-right:0;border-bottom:0;color:#d5e1ee}.relation:hover{color:#89e4d3}.relation small{display:block;color:#839ab0;margin-top:3px}.actionrow{display:flex;gap:8px;margin:19px 0;flex-wrap:wrap}.empty{padding:34px 8px;text-align:center;color:#97a9be}.empty strong{display:block;color:#e9f2fb;font-size:15px;margin-bottom:8px}.empty svg{margin-bottom:16px;opacity:.7}.hr{height:1px;background:var(--stroke);margin:18px 0}.banner{background:#162a34;color:#a5d4d0;border:1px solid #27514e;border-radius:10px;padding:10px 12px;font-size:11px;margin-top:24px}.kbd{background:#2a3b4f;padding:2px 5px;border-radius:4px;color:#b8cadd}.modalback{position:fixed;inset:0;background:#040912c9;display:none;align-items:center;justify-content:center;padding:20px;z-index:8}.modalback.open{display:flex}.modal{width:min(520px,100%);max-height:92vh;overflow:auto;background:#142033;border:1px solid #3b5066;box-shadow:var(--shadow);border-radius:16px;padding:24px}.modalhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:22px}.modaltitle{margin:0;font-weight:760;font-size:20px}.close{border:0;background:transparent;color:#b7c7da;font-size:25px;line-height:1}.formgrid{display:grid;gap:15px}.formlabel{display:block;font-size:12px;font-weight:680;color:#d6e2ee;margin-bottom:5px}textarea.input{resize:vertical;min-height:68px}.formactions{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:25px}.helper{font-size:11px;color:#879bb3;margin-top:5px}.status{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);padding:10px 18px;background:#29554e;border:1px solid #4a9a8e;border-radius:9px;box-shadow:var(--shadow);z-index:12;color:#fff;opacity:0;pointer-events:none;transition:opacity .15s}.status.show{opacity:1}.linkline{overflow-wrap:anywhere}.typecount{display:flex;align-items:center;justify-content:space-between;color:#b4c7d8;padding:7px 4px;font-size:12px}.typecount span:nth-child(1){display:flex;align-items:center;gap:9px}.fineprint{font-size:11px;line-height:1.5;color:var(--muted)}
+    .transformmodal{width:min(680px,100%)}.transformbody{max-height:47vh;overflow:auto;margin-top:13px}.transformitem{display:flex;align-items:flex-start;gap:10px;border:1px solid #33475c;border-radius:9px;background:#19293b;padding:10px;margin-bottom:7px;cursor:pointer}.transformitem:hover{border-color:#62b5a6}.transformitem input{margin-top:3px;accent-color:#6ad8c5}.transformitem span{min-width:0;overflow-wrap:anywhere}.transformitem strong{display:block}.transformitem small{display:block;color:#9aafc2;margin-top:2px;line-height:1.4}.transformnote{font-size:12px;color:#e1ba83;background:#342b24;border:1px solid #62503a;border-radius:9px;padding:10px;margin-top:12px}.runitem{padding:8px 0;border-bottom:1px solid #253549}.runitem strong{display:block;color:#d8e7ef}.runitem small{color:#91a6bd}.transformmeta{display:flex;gap:6px;flex-wrap:wrap;margin:9px 0}.transformmeta .chip{background:#244451;color:#c5e3ef}
+    @media(max-width:1080px){.workspace{grid-template-columns:215px minmax(0,1fr) 255px}.brand{min-width:180px}.top{padding:0 14px;gap:10px}.button{padding:8px 10px}.sidebar,.inspector{padding:15px 12px}}
+    @media(max-width:760px){.app{min-height:850px;height:auto;grid-template-rows:auto auto}.top{padding:13px;flex-wrap:wrap}.brand{min-width:100%}.topbar{gap:6px}.workspace{grid-template-columns:1fr;grid-template-rows:auto 460px auto}.sidebar{border:0;border-bottom:1px solid var(--stroke);max-height:300px}.inspector{border:0;border-top:1px solid var(--stroke);min-height:260px}.entitylist{display:flex;overflow-x:auto}.entitybutton{min-width:145px}.stats{margin-top:8px}.canvasfoot{display:none}.canvashead{top:12px;left:14px}}
+  </style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand"><div class="brandicon">A<span style="color:#7dd6c4">·</span></div><div><div class="brandstrong">Atlas Research</div><div class="brandsub">OSINT investigation workbench · v0.3</div></div></div>
+    <div class="topbar">
+      <button class="button primary" id="addEntity">＋ Entity</button>
+      <button class="button" id="addEdge">＋ Connection</button>
+      <button class="button quiet" id="fit">Fit graph</button>
+      <span class="grow"></span>
+      <button class="button quiet" id="exportJson">↓ JSON</button>
+      <button class="button quiet" id="exportCsv">↓ CSV</button>
+      <button class="button quiet" id="importButton">↑ Import</button>
+      <input id="importFile" type="file" accept="application/json,.json" hidden>
+    </div>
+  </header>
+  <div class="workspace">
+    <aside class="sidebar">
+      <div class="sectionhead">Workspace</div>
+      <div class="project"><div class="projecttitle" id="projectTitle">OSINT Network · Demo</div><div class="projectmeta"><span class="chip" id="demoChip">FICTIONAL EXAMPLE</span><span class="subtle">Stored locally</span></div></div>
+      <div class="sectionhead">Find entities</div>
+      <input class="input" placeholder="Search domains, IPs, organizations…" id="search" aria-label="Search entities">
+      <div class="entitylist" id="entityList"></div>
+      <div class="hr"></div>
+      <div class="sectionhead">Quick add a lead</div>
+      <div style="display:flex;gap:7px"><input class="input" id="leadInput" aria-label="Quick add a domain, URL, email or other lead" placeholder="example.org, https://…, @name" style="min-width:0"><button class="button primary" id="quickAdd" title="Create an entity from this lead">Add</button></div>
+      <div class="helper">Detects domains, URLs, IPs, emails and usernames. You can edit entity types.</div>
+      <div class="stats"><div><span class="statvalue" id="nodeCount">0</span><span class="statlabel">entities</span></div><div><span class="statvalue" id="edgeCount">0</span><span class="statlabel">connections</span></div></div>
+      <div class="hr"></div><div class="sectionhead">Research activity</div><div id="runLog" class="fineprint">No transforms run yet</div><div class="hr"></div><div class="sectionhead">Entity types</div><div id="typeCounts"></div>
+      <div class="banner">Evidence-first OSINT · Saved locally. DNS lookups contact <strong>Google Public DNS</strong> only when explicitly run. No port scanning or scraping. Export JSON backups regularly.</div>
+      <div style="margin-top:15px;display:flex;gap:8px;flex-wrap:wrap"><button class="button quiet" id="rename">Rename</button><button class="button quiet" id="newBlank">New blank project</button><button class="button quiet" id="sample">Demo data</button></div>
+    </aside>
+    <main class="canvaswrap" id="canvaswrap">
+      <canvas id="graph" aria-label="Interactive entity and relationship graph"></canvas>
+      <div class="canvashead"><h1>OSINT relationship map</h1><p>Explore leads · Record sources · Run passive DNS lookups</p></div>
+      <div class="canvasfoot">Double-click empty canvas to add an entity · Connections retain their evidence.</div>
+      <div class="zoomtools"><button id="zoomin" aria-label="Zoom in">+</button><button id="zoomout" aria-label="Zoom out">−</button><button id="zoomfit" aria-label="Fit to screen" style="font-size:12px">Fit</button></div>
+    </main>
+    <aside class="inspector"><div class="sectionhead">Inspector</div><div id="details"></div></aside>
+  </div>
+</div>
+<div class="modalback" id="modalback" role="presentation"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modalhead"><h2 class="modaltitle" id="modalTitle">Add entity</h2><button class="close" id="closeModal" aria-label="Close dialog">×</button></div>
+  <form id="entityForm" class="formgrid">
+    <div><label class="formlabel" for="entityLabel">Name *</label><input class="input" id="entityLabel" required maxlength="130" placeholder="e.g. National Archives"></div>
+    <div><label class="formlabel" for="entityType">Entity type</label><select class="input" id="entityType"><option>Domain</option><option>Website</option><option>IP Address</option><option>Organization</option><option>Person</option><option>Email</option><option>Username</option><option>Place</option><option>Document</option><option>Event</option><option>Dataset</option></select></div>
+    <div><label class="formlabel" for="entityDescription">Description / research notes</label><textarea class="input" id="entityDescription" maxlength="4000" placeholder="Context, relevant dates, alternate names…"></textarea></div>
+    <div><label class="formlabel" for="entityCitation">Source citation</label><input class="input" id="entityCitation" maxlength="600" placeholder="Book, archive reference, DOI…"></div>
+    <div><label class="formlabel" for="entityUrl">Source URL (optional)</label><input class="input" id="entityUrl" type="url" placeholder="https://…"></div>
+    <div class="formactions"><button class="button quiet" type="button" id="cancelEntity">Cancel</button><button class="button primary" type="submit">Save entity</button></div>
+  </form>
+  <form id="edgeForm" class="formgrid" hidden>
+    <div><label class="formlabel" for="edgeSource">From *</label><select class="input" id="edgeSource" required></select></div>
+    <div><label class="formlabel" for="edgeTarget">To *</label><select class="input" id="edgeTarget" required></select></div>
+    <div><label class="formlabel" for="edgeLabel">Relationship *</label><input class="input" id="edgeLabel" required maxlength="130" placeholder="e.g. worked at, authored, mentioned in"></div>
+    <div><label class="formlabel" for="edgeConfidence">Evidence strength</label><select class="input" id="edgeConfidence"><option>Documented</option><option>Probable</option><option>Unverified</option></select></div>
+    <div><label class="formlabel" for="edgeCitation">Evidence citation</label><input class="input" id="edgeCitation" maxlength="600" placeholder="Archive ID, bibliographic reference…"></div>
+    <div><label class="formlabel" for="edgeUrl">Evidence URL (optional)</label><input class="input" id="edgeUrl" type="url" placeholder="https://…"></div>
+    <div><label class="formlabel" for="edgeNotes">Notes / date range</label><textarea class="input" id="edgeNotes" maxlength="4000" placeholder="When did this relationship exist? Any caveats?"></textarea></div>
+    <div class="helper">A connection is an assertion, not automatically a fact. Record the evidence supporting it.</div>
+    <div class="formactions"><button class="button quiet" type="button" id="cancelEdge">Cancel</button><button class="button primary" type="submit">Save connection</button></div>
+  </form>
+</div></div>
+<div class="modalback" id="transformBack" role="presentation"><div class="modal transformmodal" role="dialog" aria-modal="true" aria-labelledby="transformTitle">
+  <div class="modalhead"><h2 class="modaltitle" id="transformTitle">Transform review</h2><button class="close" id="closeTransform" aria-label="Close transform review">×</button></div>
+  <div id="transformSummary" class="helper"></div>
+  <div id="transformBody" class="transformbody"></div>
+  <div id="transformFallback" hidden><div class="sectionhead">Import official JSON response manually</div><p class="fineprint">If the provider blocks browser requests, open the official response URL, copy its JSON text, paste it here, then review all findings before import.</p><textarea id="rawTransform" class="input" rows="5" placeholder="Paste the complete JSON response…" spellcheck="false"></textarea><button class="button quiet" id="parseTransform">Review pasted JSON</button></div>
+  <div class="formactions"><button class="button quiet" id="cancelTransform">Cancel</button><button class="button primary" id="commitTransform" disabled>Import selected findings</button></div>
+</div></div>
+<div class="status" id="status" role="status" aria-live="polite"></div>
+<script>
+(()=>{'use strict';
+const TYPES={Domain:'#60d0ad',Website:'#81bbff','IP Address':'#f0b568',Organization:'#8b9fe8',Person:'#73d4ca',Email:'#dc9ac9',Username:'#e4bf76',Place:'#b3c8a6',Document:'#f19b91',Event:'#c3a2ea',Dataset:'#80c9ed'};
+const SYMBOL={Domain:'D',Website:'W','IP Address':'IP',Organization:'O',Person:'P',Email:'@',Username:'U',Place:'L',Document:'F',Event:'E',Dataset:'S'};
+const STORAGE='atlas-research-v0.3',LEGACY_STORAGE='atlas-research-v0.2',OLDER_STORAGE='atlas-research-v0.1';
+const $=id=>document.getElementById(id);
+const demo=()=>({title:'OSINT Network · Demo',isDemo:true,nodes:[
+{id:'n1',label:'Northwind Research (fictional)',type:'Organization',x:-278,y:-15,description:'Fictional organization to illustrate an investigation. Not a real-world attribution.',citation:'DEMO / fabricated example',url:''},
+{id:'n2',label:'northwind.example',type:'Domain',x:-40,y:-140,description:'Reserved .example domain. This name does not represent live internet infrastructure.',citation:'DEMO / fabricated example',url:''},
+{id:'n3',label:'https://www.northwind.example',type:'Website',x:238,y:-132,description:'Illustrative URL only.',citation:'DEMO / fabricated example',url:''},
+{id:'n4',label:'192.0.2.10',type:'IP Address',x:268,y:55,description:'Documentation-only IP address (TEST-NET-1). Not a live target.',citation:'DEMO / fabricated example',url:''},
+{id:'n5',label:'research@northwind.example',type:'Email',x:-68,y:86,description:'Fictional email address.',citation:'DEMO / fabricated example',url:''},
+{id:'n6',label:'@northwind_demo',type:'Username',x:-266,y:187,description:'Fictional username. Do not infer identity from matching names.',citation:'DEMO / fabricated example',url:''},
+{id:'n7',label:'Investigation note #1',type:'Document',x:165,y:216,description:'Illustrative research note. All connections in this project are unverified demonstration claims.',citation:'DEMO / fabricated example',url:''}
+],edges:[
+{id:'e1',source:'n1',target:'n2',label:'hypothetical domain',confidence:'Unverified',citation:'FICTIONAL DEMO ONLY',url:'',notes:''},
+{id:'e2',source:'n2',target:'n3',label:'hypothetical website',confidence:'Unverified',citation:'FICTIONAL DEMO ONLY',url:'',notes:''},
+{id:'e3',source:'n2',target:'n4',label:'hypothetical A record',confidence:'Unverified',citation:'FICTIONAL DEMO ONLY',url:'',notes:'Not a DNS lookup. The IP is reserved for documentation.'},
+{id:'e4',source:'n1',target:'n5',label:'hypothetical contact',confidence:'Unverified',citation:'FICTIONAL DEMO ONLY',url:'',notes:''},
+{id:'e5',source:'n1',target:'n6',label:'hypothetical account',confidence:'Unverified',citation:'FICTIONAL DEMO ONLY',url:'',notes:''},
+{id:'e6',source:'n7',target:'n1',label:'mentions',confidence:'Unverified',citation:'FICTIONAL DEMO ONLY',url:'',notes:''}
+]});
+function validHttpUrl(s){try{let u=new URL(s);return u.protocol==='https:'||u.protocol==='http:'}catch{return false}}
+function decodeProject(v){if(!v||!Array.isArray(v.nodes)||!Array.isArray(v.edges))throw Error('This is not an Atlas graph JSON file.');if(v.nodes.length>2000||v.edges.length>8000)throw Error('Maximum 2,000 entities and 8,000 connections per project.');let seen=new Set();let nodes=v.nodes.map((n,i)=>{let id=String(n.id??'n'+i);if(seen.has(id))throw Error('Duplicate entity ID.');seen.add(id);return {id,label:String(n.label||'Untitled').slice(0,130),type:TYPES[n.type]?n.type:'Document',x:Number.isFinite(n.x)?Math.max(-50000,Math.min(50000,n.x)):Math.cos(i)*240,y:Number.isFinite(n.y)?Math.max(-50000,Math.min(50000,n.y)):Math.sin(i)*240,description:String(n.description||'').slice(0,4000),citation:String(n.citation||'').slice(0,600),url:String(n.url||'').slice(0,1000),externalId:String(n.externalId||'').slice(0,80)}});let edges=v.edges.filter(e=>seen.has(String(e.source))&&seen.has(String(e.target))).map((e,i)=>({id:String(e.id??'e'+i),source:String(e.source),target:String(e.target),label:String(e.label||'connected to').slice(0,130),confidence:['Documented','Probable','Unverified'].includes(e.confidence)?e.confidence:'Unverified',citation:String(e.citation||'').slice(0,600),url:String(e.url||'').slice(0,1000),notes:String(e.notes||'').slice(0,4000),provider:String(e.provider||'').slice(0,60),observedAt:String(e.observedAt||'').slice(0,40)}));return {title:String(v.title||'Untitled research').slice(0,150),isDemo:!!v.isDemo,nodes,edges,history:Array.isArray(v.history)?v.history.slice(-80).map(h=>({provider:String(h.provider||'').slice(0,40),subject:String(h.subject||'').slice(0,130),count:Number(h.count)||0,at:String(h.at||'').slice(0,40)})):[]}}
+let project;try{let saved=localStorage.getItem(STORAGE)||localStorage.getItem(LEGACY_STORAGE)||localStorage.getItem(OLDER_STORAGE);project=saved?decodeProject(JSON.parse(saved)):demo()}catch{project=demo()}
+let selected=null,mode=null,editingId=null,spawn=null,transformState=null,view={x:0,y:0,scale:1},stage={w:0,h:0},pointer=null,dirty=true,toastTimeout=null;
+const canvas=$('graph'),ctx=canvas.getContext('2d');
+function save(){try{localStorage.setItem(STORAGE,JSON.stringify(project))}catch{toast('Local storage unavailable: export your project as JSON.')}}
+function toast(msg){let el=$('status');el.textContent=msg;el.classList.add('show');clearTimeout(toastTimeout);toastTimeout=setTimeout(()=>el.classList.remove('show'),2800)}
+function refresh(){save();renderUI();draw();}
+function make(tag,className,text){let el=document.createElement(tag);if(className)el.className=className;if(text!=null)el.textContent=text;return el}
+function rowDetail(container,label,value){let l=make('div','fieldlabel',label),v=make('div','detailvalue',value||'—');if(!value)v.classList.add('muted');container.append(l,v)}
+function sourceLink(container,url){if(!validHttpUrl(url))return;let a=make('a','linkline','Open source ↗');a.href=url;a.target='_blank';a.rel='noopener noreferrer';container.append(a)}
+function renderUI(){
+$('projectTitle').textContent=project.title;$('demoChip').textContent=project.isDemo?'FICTIONAL EXAMPLE':'LOCAL PROJECT';$('nodeCount').textContent=project.nodes.length;$('edgeCount').textContent=project.edges.length;renderRunLog();
+const q=$('search').value.toLowerCase().trim();const list=$('entityList');list.replaceChildren();let matched=project.nodes.filter(n=>[n.label,n.type,n.description,n.citation].some(v=>String(v||'').toLowerCase().includes(q)));
+for(let n of matched){let btn=make('button','entitybutton'+(selected?.kind==='node'&&selected.id===n.id?' active':''));btn.type='button';btn.title=n.label;let dot=make('span','dot');dot.style.background=TYPES[n.type];btn.append(dot,make('span','',n.label));btn.onclick=()=>select('node',n.id);list.append(btn)}if(!matched.length){list.append(make('div','subtle',q?'No matching entities':'Your project is empty'))}
+const count=$('typeCounts');count.replaceChildren();for(let [type,color] of Object.entries(TYPES)){let r=make('div','typecount');let l=make('span');let dot=make('span','dot');dot.style.background=color;l.append(dot,document.createTextNode(type));r.append(l,make('span','',project.nodes.filter(n=>n.type===type).length));count.append(r)}
+renderDetails();}
+function renderDetails(){let root=$('details');root.replaceChildren();if(!selected){let e=make('div','empty');e.innerHTML='<svg width="65" height="65" viewBox="0 0 65 65" fill="none"><circle cx="16" cy="17" r="6" stroke="#7dd6c4" stroke-width="2"/><circle cx="48" cy="22" r="6" stroke="#8b9fe8" stroke-width="2"/><circle cx="30" cy="49" r="6" stroke="#f19b91" stroke-width="2"/><path d="M22 18l20 3M18 23l10 20M44 27L33 44" stroke="#66889a" stroke-width="2"/></svg>';e.append(make('strong','','Explore your research'),make('div','','Select a node or connection to inspect its metadata and evidence.'));root.append(e);return}
+if(selected.kind==='node'){
+let n=project.nodes.find(n=>n.id===selected.id);if(!n){selected=null;renderDetails();return};let hd=make('div','detailtop'),ico=make('div','largeicon',SYMBOL[n.type]);ico.style.background=TYPES[n.type]+'26';ico.style.color=TYPES[n.type];let header=make('div');header.append(make('div','detailname',n.label),make('div','subtle',n.type));hd.append(ico,header);root.append(hd);rowDetail(root,'Description',n.description);rowDetail(root,'Source citation',n.citation);if(n.externalId)rowDetail(root,'External identifier',n.externalId);sourceLink(root,n.url);
+let buttons=make('div','actionrow'),edit=make('button','button','Edit entity'),del=make('button','button danger','Delete');edit.onclick=()=>openModal('entity',n.id);del.onclick=()=>{if(confirm('Delete '+n.label+' and all its connections?')){project.edges=project.edges.filter(e=>e.source!==n.id&&e.target!==n.id);project.nodes=project.nodes.filter(v=>v.id!==n.id);selected=null;refresh();toast('Entity deleted.')}};buttons.append(edit,del);root.append(buttons);
+// Passive, explicit OSINT actions. Nothing is queried until the analyst clicks a button.
+let actions=make('div','actionrow');
+if(n.type==='Website'||n.type==='Email'){
+  let extract=make('button','button primary','Extract domain');extract.onclick=()=>extractDomain(n);actions.append(extract);
+}
+if(n.type==='Domain'){
+  let dns=make('button','button primary','Resolve DNS');dns.onclick=()=>resolveDns(n,dns);actions.append(dns);
+  let rdap=make('button','button quiet','RDAP registration');rdap.onclick=()=>runRegistration(n,'rdap');actions.append(rdap);
+  let ct=make('button','button quiet','CT subdomains');ct.onclick=()=>runRegistration(n,'ct');actions.append(ct);
+}
+if(['Organization','Person','Place','Event'].includes(n.type)){
+  let wikidata=make('button','button primary','Wikidata research');wikidata.onclick=()=>runWikidata(n);actions.append(wikidata);
+}
+if(n.type==='IP Address'){
+  let dns=make('button','button quiet','DNS reverse lookup');dns.onclick=()=>reverseDns(n,dns);actions.append(dns);
+}
+if(actions.children.length){root.append(make('div','sectionhead','Passive transforms'),actions);root.append(make('div','fineprint','Passive public-data lookups run only when clicked. Findings are not proof of shared ownership, identity or control; review evidence before importing.'))}
+let related=project.edges.filter(e=>e.source===n.id||e.target===n.id);root.append(make('div','sectionhead',`Connections (${related.length})`));for(let edge of related){let other=project.nodes.find(m=>m.id===(edge.source===n.id?edge.target:edge.source));if(!other)continue;let b=make('button','relation',`${edge.label} · ${other.label}`);b.append(make('small','',edge.confidence+(edge.citation?' · '+edge.citation:'')));b.onclick=()=>select('edge',edge.id);root.append(b)}
+}else{
+let e=project.edges.find(e=>e.id===selected.id);if(!e){selected=null;renderDetails();return}let a=project.nodes.find(n=>n.id===e.source),b=project.nodes.find(n=>n.id===e.target);let hd=make('div','detailtop'),ico=make('div','largeicon','↗');hd.append(ico,make('div','detailname',e.label));root.append(hd);rowDetail(root,'From',a?.label);rowDetail(root,'To',b?.label);rowDetail(root,'Evidence strength',e.confidence);rowDetail(root,'Evidence citation',e.citation);if(e.provider)rowDetail(root,'Research provider',e.provider);if(e.observedAt)rowDetail(root,'Observed UTC',e.observedAt);sourceLink(root,e.url);rowDetail(root,'Notes / temporal context',e.notes);
+if(!e.citation&&!e.url)root.append(make('div','banner','No evidence is recorded for this claim yet.'));let buttons=make('div','actionrow'),edit=make('button','button','Edit connection'),del=make('button','button danger','Delete');edit.onclick=()=>openModal('edge',e.id);del.onclick=()=>{if(confirm('Delete this connection?')){project.edges=project.edges.filter(v=>v.id!==e.id);selected=null;refresh();toast('Connection deleted.')}};buttons.append(edit,del);root.append(buttons)} }
+function select(kind,id){selected=kind?{kind,id}:null;renderUI();draw()}
+function fit(){if(!project.nodes.length){view={x:stage.w/2,y:stage.h/2,scale:1};draw();return}let xs=project.nodes.map(n=>n.x),ys=project.nodes.map(n=>n.y),a=Math.min(...xs),b=Math.max(...xs),c=Math.min(...ys),d=Math.max(...ys);let scale=Math.min(1.45,Math.max(.25,Math.min((stage.w-220)/(b-a+150),(stage.h-160)/(d-c+95))));view={scale,x:stage.w/2-(a+b)/2*scale,y:stage.h/2-(c+d)/2*scale};draw()}
+function resize(){let rect=canvas.getBoundingClientRect(),ratio=Math.min(2,devicePixelRatio||1);stage={w:rect.width,h:rect.height};canvas.width=Math.round(rect.width*ratio);canvas.height=Math.round(rect.height*ratio);ctx.setTransform(ratio,0,0,ratio,0,0);if(view.x===0&&view.y===0)fit();else draw()}
+function roundRect(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r)}
+function draw(){if(!ctx)return;ctx.clearRect(0,0,stage.w,stage.h);
+ctx.save();ctx.translate(view.x,view.y);ctx.scale(view.scale,view.scale);
+// grid of quiet dots, in world space
+const left=-view.x/view.scale,top=-view.y/view.scale,right=(stage.w-view.x)/view.scale,bottom=(stage.h-view.y)/view.scale,step=42;ctx.fillStyle='#3b4c6038';for(let x=Math.floor(left/step)*step;x<right;x+=step)for(let y=Math.floor(top/step)*step;y<bottom;y+=step){ctx.beginPath();ctx.arc(x,y,1.1,0,2*Math.PI);ctx.fill()}
+for(let e of project.edges){let a=project.nodes.find(n=>n.id===e.source),b=project.nodes.find(n=>n.id===e.target);if(!a||!b)continue;let selectedEdge=selected?.kind==='edge'&&selected.id===e.id,deltaX=b.x-a.x,deltaY=b.y-a.y,dist=Math.hypot(deltaX,deltaY)||1,ux=deltaX/dist,uy=deltaY/dist;let x1=a.x+ux*34,y1=a.y+uy*24,x2=b.x-ux*34,y2=b.y-uy*24;
+ctx.strokeStyle=selectedEdge?'#a9f8e9':e.confidence==='Unverified'?'#62718490':'#678a9bb0';ctx.lineWidth=selectedEdge?2.5:1.6;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();let angle=Math.atan2(y2-y1,x2-x1);ctx.fillStyle=ctx.strokeStyle;ctx.beginPath();ctx.moveTo(x2,y2);ctx.lineTo(x2-8*Math.cos(angle-.45),y2-8*Math.sin(angle-.45));ctx.lineTo(x2-8*Math.cos(angle+.45),y2-8*Math.sin(angle+.45));ctx.closePath();ctx.fill();let mx=(a.x+b.x)/2,my=(a.y+b.y)/2;ctx.font='11px system-ui';let text=e.label.length>24?e.label.slice(0,22)+'…':e.label;let width=ctx.measureText(text).width+16;roundRect(mx-width/2,my-11,width,22,7);ctx.fillStyle=selectedEdge?'#27574f':'#142234';ctx.fill();ctx.strokeStyle=selectedEdge?'#64b4a7':'#34485e';ctx.lineWidth=1;ctx.stroke();ctx.fillStyle=selectedEdge?'#dcfff6':'#abc1d3';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,mx,my)}
+for(let n of project.nodes){let sel=selected?.kind==='node'&&selected.id===n.id,color=TYPES[n.type],w=148,h=57;ctx.shadowColor=sel?'#52c6b050':'#00000038';ctx.shadowBlur=sel?22:12;roundRect(n.x-w/2,n.y-h/2,w,h,12);ctx.fillStyle=sel?'#243f4b':'#182839';ctx.fill();ctx.shadowBlur=0;ctx.lineWidth=sel?2.2:1;ctx.strokeStyle=sel?'#91f0de':'#3a5269';ctx.stroke();roundRect(n.x-w/2+9,n.y-15,29,30,9);ctx.fillStyle=color+'2c';ctx.fill();ctx.fillStyle=color;ctx.font='bold 13px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(SYMBOL[n.type],n.x-w/2+23.5,n.y+.2);ctx.fillStyle='#eaf4fb';ctx.font='600 12px system-ui';ctx.textAlign='left';let txt=n.label;while(ctx.measureText(txt).width>91&&txt.length>1)txt=txt.slice(0,-1);if(txt!==n.label)txt+='…';ctx.fillText(txt,n.x-w/2+45,n.y-6);ctx.fillStyle='#90a5bb';ctx.font='10px system-ui';ctx.fillText(n.type,n.x-w/2+45,n.y+11)}
+ctx.restore();}
+function point(ev){let r=canvas.getBoundingClientRect();return{x:ev.clientX-r.left,y:ev.clientY-r.top}}function world(p){return{x:(p.x-view.x)/view.scale,y:(p.y-view.y)/view.scale}}
+function nodeAt(p){let w=world(p);return [...project.nodes].reverse().find(n=>Math.abs(w.x-n.x)<=74&&Math.abs(w.y-n.y)<=29)}
+function segDist(p,a,b){let dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(p.x-(a.x+t*dx),p.y-(a.y+t*dy))}
+function edgeAt(p){let w=world(p),best=null,min=Infinity;for(let e of project.edges){let a=project.nodes.find(n=>n.id===e.source),b=project.nodes.find(n=>n.id===e.target);if(!a||!b)continue;let d=segDist(w,a,b);if(d<min){min=d;best=e}}return min<12/view.scale?best:null}
+canvas.addEventListener('pointerdown',ev=>{if(ev.button!==0)return;canvas.setPointerCapture(ev.pointerId);let p=point(ev),n=nodeAt(p),e=n?null:edgeAt(p);if(n)select('node',n.id);else if(e)select('edge',e.id);else select(null,null);pointer={kind:n?'node':'pan',id:n?.id,start:p,last:p,moved:false}});
+canvas.addEventListener('pointermove',ev=>{let p=point(ev);if(!pointer){canvas.style.cursor=nodeAt(p)?'pointer':edgeAt(p)?'pointer':'grab';return}let dx=p.x-pointer.last.x,dy=p.y-pointer.last.y;if(Math.hypot(p.x-pointer.start.x,p.y-pointer.start.y)>3)pointer.moved=true;if(pointer.kind==='node'){let n=project.nodes.find(n=>n.id===pointer.id);if(n){n.x+=dx/view.scale;n.y+=dy/view.scale}}else{view.x+=dx;view.y+=dy}pointer.last=p;canvas.classList.add('dragging');draw()});
+function endDrag(){if(pointer?.kind==='node'&&pointer.moved){save()}pointer=null;canvas.classList.remove('dragging')}
+canvas.addEventListener('pointerup',endDrag);canvas.addEventListener('pointercancel',endDrag);
+canvas.addEventListener('wheel',ev=>{ev.preventDefault();let p=point(ev),scale=Math.max(.25,Math.min(3,view.scale*(ev.deltaY<0?1.11:.90))),k=scale/view.scale;view.x=p.x-(p.x-view.x)*k;view.y=p.y-(p.y-view.y)*k;view.scale=scale;draw()},{passive:false});
+canvas.addEventListener('dblclick',ev=>{let p=point(ev);if(!nodeAt(p)&&!edgeAt(p)){spawn=world(p);openModal('entity')}});
+function zoom(f){let x=stage.w/2,y=stage.h/2,s=Math.max(.25,Math.min(3,view.scale*f)),k=s/view.scale;view.x=x-(x-view.x)*k;view.y=y-(y-view.y)*k;view.scale=s;draw()}
+function generateId(prefix){let id;do{id=prefix+Math.random().toString(36).slice(2,11)}while(project.nodes.some(n=>n.id===id)||project.edges.some(e=>e.id===id));return id}
+function cleanDomain(s){
+  s=String(s||'').trim().toLowerCase().replace(/\.$/,'');
+  if(!s||s.length>253||s.includes('/')||s.includes('@')||s.includes(' '))return null;
+  try{s=new URL('https://'+s).hostname}catch{return null}
+  if(!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}$/i.test(s))return null;
+  return s;
+}
+function classifyLead(value){
+  let raw=value.trim();if(!raw)return null;
+  if(/^https?:\/\//i.test(raw)){try{let u=new URL(raw);if(!cleanDomain(u.hostname))return null;return{type:'Website',label:u.href}}catch{return null}}
+  if(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw)){if(!cleanDomain(raw.split('@')[1]))return null;return{type:'Email',label:raw}}
+  if(/^@(?=.{2,80}$)[a-zA-Z0-9_.-]+$/.test(raw))return{type:'Username',label:raw};
+  if(/^(?:\d{1,3}\.){3}\d{1,3}$/.test(raw)&&raw.split('.').every(x=>+x>=0&&+x<=255))return{type:'IP Address',label:raw};
+  if(cleanDomain(raw))return{type:'Domain',label:cleanDomain(raw)};
+  return{type:'Organization',label:raw.slice(0,130)};
+}
+function findOrAdd(type,label,parent){
+  let node=project.nodes.find(n=>n.type===type&&n.label.toLowerCase()===label.toLowerCase());
+  if(node)return node;
+  let base=parent||project.nodes[project.nodes.length-1]||{x:0,y:0};
+  node={id:generateId('n'),type,label,x:base.x+205,y:base.y+((project.nodes.length%5)-2)*92,description:'',citation:'',url:'',externalId:''};
+  project.nodes.push(node);return node;
+}
+function addEvidenceEdge(source,target,label,sourceUrl,notes,citation){
+  if(source.id===target.id)return false;
+  if(project.edges.some(e=>e.source===source.id&&e.target===target.id&&e.label===label&&e.url===(sourceUrl||'')))return false;
+  project.edges.push({id:generateId('e'),source:source.id,target:target.id,label,confidence:'Documented',citation:citation||'Derived directly from researcher-provided input',url:sourceUrl||'',notes:notes||''});return true;
+}
+function extractDomain(n){
+  let domain=null;
+  if(n.type==='Website'){try{domain=cleanDomain(new URL(n.label).hostname)}catch{}}
+  else if(n.type==='Email')domain=cleanDomain((n.label.split('@')[1]||''));
+  if(!domain){toast('Unable to extract a valid domain.');return}
+  let node=findOrAdd('Domain',domain,n);
+  addEvidenceEdge(n,node,n.type==='Email'?'email domain':'website hostname',n.url,'Deterministically extracted from the entity value; this does not imply ownership.','Derived from input string');
+  select('node',node.id);refresh();fit();toast('Domain extracted and connected');
+}
+function createDNSNodeAndEdge(n,type,label,url,observation){
+  let linked=findOrAdd(type,label,n);
+  return addEvidenceEdge(n,linked,observation.record+' record',url,'Observed '+observation.time+' (UTC). DNS records can change; this does not prove a shared owner.','Google Public DNS JSON response');
+}
+async function fetchDNS(name,type){
+  let url='https://dns.google/resolve?name='+encodeURIComponent(name)+'&type='+encodeURIComponent(type);
+  let res=await fetch(url,{headers:{Accept:'application/dns-json'},signal:AbortSignal.timeout(12000)});
+  if(!res.ok)throw Error('HTTP '+res.status);
+  let data=await res.json();
+  if(data.Status!==0&&data.Status!==3)throw Error('DNS status '+data.Status);
+  return {url,records:Array.isArray(data.Answer)?data.Answer:[]};
+}
+async function resolveDns(n,button){
+  let domain=cleanDomain(n.label);if(!domain){toast('This entity is not a valid domain.');return}
+  button.disabled=true;button.textContent='Resolving…';
+  let saved=0,failed=0;
+  try{
+    let all=await Promise.allSettled(['A','AAAA','MX','NS','CNAME'].map(type=>fetchDNS(domain,type).then(data=>({type,...data}))));
+    for(let item of all){if(item.status==='rejected'){failed++;continue}
+      let result=item.value,now=new Date().toISOString();
+      for(let ans of result.records.slice(0,30)){
+        let type={1:'A',28:'AAAA',15:'MX',2:'NS',5:'CNAME'}[ans.type];if(!type||type!==result.type)continue;
+        let val=String(ans.data||'').trim(),destType=(type==='A'||type==='AAAA')?'IP Address':'Domain';
+        if(type==='MX')val=val.replace(/^\d+\s+/,'');
+        if(destType==='Domain')val=cleanDomain(val);
+        else if(type==='A'&&!/^(?:\d{1,3}\.){3}\d{1,3}$/.test(val))continue;
+        else if(type==='AAAA'&&!/^[a-f0-9:]+$/i.test(val))continue;
+        if(!val)continue;
+        if(createDNSNodeAndEdge(n,destType,val,result.url,{record:type,time:now}))saved++;
+      }
+    }
+    refresh();if(saved)fit();
+    toast(saved?'Added '+saved+' sourced DNS connection(s)'+(failed?' · some queries failed':''):(failed===5?'DNS unavailable — check connection or browser permissions':'No new DNS records found'));
+  }catch(err){toast('DNS lookup failed: '+err.message)}
+  finally{button.disabled=false;button.textContent='Resolve DNS'}
+}
+async function reverseDns(n,button){
+  let ip=n.label.trim().split('.');if(ip.length!==4||!ip.every(x=>/^\d{1,3}$/.test(x)&&Number(x)<256)){toast('Reverse lookup currently supports IPv4 addresses only');return}
+  let ptr=ip.reverse().join('.')+'.in-addr.arpa';button.disabled=true;button.textContent='Looking up…';
+  try{let r=await fetchDNS(ptr,'PTR'),saved=0;
+    for(let ans of r.records.slice(0,20)){if(ans.type!==12)continue;let name=cleanDomain(String(ans.data||'').replace(/\.$/,''));if(!name)continue;let node=findOrAdd('Domain',name,n);if(addEvidenceEdge(n,node,'PTR record',r.url,'Observed '+new Date().toISOString()+' UTC. PTR does not establish ownership.','Google Public DNS JSON response'))saved++}
+    refresh();if(saved)fit();toast(saved?'Added '+saved+' reverse-DNS connection(s)':'No new PTR records found');
+  }catch(err){toast('Reverse DNS unavailable: '+err.message)}finally{button.disabled=false;button.textContent='DNS reverse lookup'}
+}
+
+// Phase 2: evidence-first, reviewable public API transforms.
+const TRANSFORM_LIMIT=30, FETCH_TIMEOUT=15000;
+function renderRunLog(){
+  const root=$('runLog');root.replaceChildren();const entries=(project.history||[]).slice(-5).reverse();
+  if(!entries.length){root.textContent='No transforms imported yet';return}
+  for(const h of entries){const item=make('div','runitem');item.append(make('strong','',`${h.provider}: ${h.count} finding(s)`),make('small','',`${h.subject} · ${h.at.slice(0,16).replace('T',' ')} UTC`));root.append(item)}
+}
+function closeTransform(){transformState=null;$('transformBack').classList.remove('open');$('transformBody').replaceChildren();$('transformFallback').hidden=true;$('rawTransform').value=''}
+function showTransform(title,summary){$('transformTitle').textContent=title;$('transformSummary').textContent=summary;$('transformBack').classList.add('open');$('transformBody').replaceChildren();$('transformFallback').hidden=true;$('commitTransform').disabled=true}
+function failTransform(err){const msg=make('div','transformnote','Direct API request failed: '+String(err?.message||err).slice(0,160)+'. Some public providers block cross-origin browser requests. You can paste the official JSON response below.');$('transformBody').replaceChildren(msg);$('transformFallback').hidden=false;$('commitTransform').disabled=true}
+async function fetchPublicJSON(url){const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),FETCH_TIMEOUT);try{const res=await fetch(url,{method:'GET',credentials:'omit',signal:controller.signal,headers:{Accept:'application/json'}});if(!res.ok)throw Error('HTTP '+res.status);const text=await res.text();if(text.length>2000000)throw Error('Response exceeds 2 MB safety limit');return JSON.parse(text)}finally{clearTimeout(timer)}}
+function transformRecord(type,label,relation,sourceUrl,citation,notes,externalId=''){
+  return {type,label:String(label||'').slice(0,130),relation,sourceUrl,citation,notes,externalId};
+}
+function showTransformRows(rows,info){
+ const root=$('transformBody');root.replaceChildren();transformState.rows=rows.slice(0,TRANSFORM_LIMIT);
+ const meta=make('div','transformmeta');meta.append(make('span','chip',transformState.provider),make('span','chip',`${transformState.rows.length} candidate finding(s)`));root.append(meta);
+ if(info)root.append(make('p','fineprint',info));
+ if(!transformState.rows.length){root.append(make('div','transformnote','No supported relationships were found. Nothing was imported.'));$('commitTransform').disabled=true;return}
+ for(const [i,r] of transformState.rows.entries()){
+  const label=make('label','transformitem'),check=document.createElement('input');check.type='checkbox';check.checked=true;check.dataset.row=String(i);check.addEventListener('change',()=>{$('commitTransform').disabled=!root.querySelector('input[type=checkbox]:checked')});const wrap=make('span');wrap.append(make('strong','',`${r.relation} → ${r.label}`),make('small','',r.type+' · '+r.citation));label.append(check,wrap);root.append(label)
+ }
+ $('commitTransform').disabled=false;
+}
+function importReviewed(){const s=transformState;if(!s||!Array.isArray(s.rows))return;const chosen=[...$('transformBody').querySelectorAll('input[type=checkbox]:checked')].map(el=>s.rows[Number(el.dataset.row)]).filter(Boolean);if(!chosen.length)return;
+ if(project.nodes.length+chosen.length>2000||project.edges.length+chosen.length>8000){toast('Project size limit exceeded');return}
+ const parent=project.nodes.find(n=>n.id===s.nodeId);if(!parent){toast('Source entity no longer exists');closeTransform();return}
+ if(s.provider==='Wikidata'&&s.qid){if(parent.externalId&&parent.externalId!==s.qid){toast('This entity already has a different Wikidata ID');return}parent.externalId=s.qid;parent.url=parent.url||`https://www.wikidata.org/wiki/${s.qid}`;parent.citation=parent.citation||`Researcher-confirmed Wikidata entity ${s.qid}`}
+ let added=0;const when=new Date().toISOString();for(const r of chosen){
+  // Wikidata records use stable QIDs, never auto-merge unrelated names.
+  let node=r.externalId?project.nodes.find(n=>n.externalId===r.externalId):project.nodes.find(n=>n.type===r.type&&n.label.toLowerCase()===r.label.toLowerCase());
+  if(!node){const base=parent;node={id:generateId('n'),type:r.type,label:r.label,x:base.x+205+Math.floor(added/5)*95,y:base.y+((project.nodes.length%7)-3)*84,description:'',citation:r.citation,url:r.externalId?`https://www.wikidata.org/wiki/${r.externalId}`:'',externalId:r.externalId||''};project.nodes.push(node)}
+  if(node.id===parent.id)continue;
+  if(project.edges.some(e=>e.source===parent.id&&e.target===node.id&&e.label===r.relation&&e.url===r.sourceUrl))continue;
+  project.edges.push({id:generateId('e'),source:parent.id,target:node.id,label:r.relation,confidence:'Documented',citation:r.citation,url:r.sourceUrl,notes:`Observed ${when}. ${r.notes}`,provider:s.provider,observedAt:when});added++
+ }
+ if(!project.history)project.history=[];project.history.push({provider:s.provider,subject:parent.label,count:added,at:when});project.history=project.history.slice(-80);closeTransform();refresh();if(added)fit();toast(`Imported ${added} evidence-backed connection(s)`)
+}
+async function runWikidata(node){
+ transformState={provider:'Wikidata',nodeId:node.id,rows:[],phase:'search'};showTransform('Wikidata research','Search results must be disambiguated before any relationship is imported.');
+ const url='https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&language=en&limit=6&origin=*&search='+encodeURIComponent(node.label);
+ const root=$('transformBody');root.append(make('p','subtle','Searching Wikidata…'));
+ try{const data=await fetchPublicJSON(url);if(transformState?.nodeId!==node.id)return;showWikidataCandidates((Array.isArray(data.search)?data.search:[]).slice(0,6),node)}catch(err){failTransform(err);$('transformFallback').hidden=true}
+}
+function showWikidataCandidates(candidates,node){const root=$('transformBody');root.replaceChildren();$('commitTransform').disabled=true;
+ if(!candidates.length){root.append(make('div','transformnote','No Wikidata matches found. Try a more specific name.'));return}
+ root.append(make('p','fineprint','Choose the exact real-world identity. Similar names are not evidence of identity.'));
+ for(const item of candidates){if(!/^Q\d+$/.test(item.id||''))continue;const b=make('button','relation',`${item.label||item.id} (${item.id})`);b.append(make('small','',item.description||'No description available'));b.onclick=()=>loadWikidataEntity(node,item.id,item.label);root.append(b)}
+}
+const WIKI_PROPS={P17:['country','Place'],P159:['headquarters location','Place'],P131:['located in administrative entity','Place'],P112:['founded by','Person'],P169:['chief executive (Wikidata statement)','Person'],P127:['owned by (Wikidata statement)','Organization'],P749:['parent organization','Organization'],P355:['subsidiary','Organization'],P463:['member of','Organization'],P361:['part of','Organization'],P856:['official website','Website']};
+async function getWikidata(ids,props){const url='https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*&languages=en&props='+encodeURIComponent(props)+'&ids='+encodeURIComponent(ids.join('|'));return fetchPublicJSON(url)}
+async function loadWikidataEntity(node,qid,label){if(!/^Q\d+$/.test(qid))return;transformState={provider:'Wikidata',nodeId:node.id,qid,rows:[]};$('transformBody').replaceChildren(make('p','subtle','Loading statements for '+label+' ('+qid+')…'));
+ try{
+  const data=await getWikidata([qid],'claims|labels|descriptions');if(transformState?.qid!==qid)return;const entity=data?.entities?.[qid];if(!entity)throw Error('Wikidata item not found');
+  const claims=[];for(const [prop,[relation,type]] of Object.entries(WIKI_PROPS)){
+   for(const entry of (entity.claims?.[prop]||[]).slice(0,7)){if(entry.rank==='deprecated'||entry.mainsnak?.snaktype!=='value')continue;let val=entry.mainsnak.datavalue?.value;
+    if(prop==='P856'){const href=String(val||'');if(validHttpUrl(href))claims.push({qid:null,type,label:href,relation,prop,statementId:entry.id})}
+    else{const target=val?.id;if(/^Q\d+$/.test(target||''))claims.push({qid:target,type,label:target,relation,prop,statementId:entry.id})}
+   }
+  }
+  const targets=[...new Set(claims.map(x=>x.qid).filter(Boolean))].slice(0,40);let dict={};if(targets.length){const detail=await getWikidata(targets,'labels');dict=detail.entities||{}}
+  if(transformState?.qid!==qid)return;
+  const rows=claims.map(c=>{const caption=c.qid?(dict[c.qid]?.labels?.en?.value||c.qid):c.label;return transformRecord(c.type,caption,c.relation,`https://www.wikidata.org/wiki/${qid}`,`Wikidata ${qid} / ${c.prop}${c.statementId?' / '+c.statementId:''}`,`Wikidata statement; may be incomplete, disputed or historical. Review qualifiers and references at source.`,c.qid||'')}).filter(r=>r.label);
+  showTransformRows(rows,'Source: Wikidata '+qid+'. A Wikidata statement is not independent verification; inspect its qualifiers, references and dates before relying on it.');
+ }catch(err){failTransform(err);$('transformFallback').hidden=true}
+}
+function rdapCandidates(data,domain,url){
+ if(!data||typeof data!=='object'||Array.isArray(data))throw Error('RDAP response must be an object');
+ const rows=[];for(const ns of (Array.isArray(data.nameservers)?data.nameservers:[]).slice(0,25)){
+   const name=cleanDomain(ns.ldhName||ns.unicodeName||'');if(name)rows.push(transformRecord('Domain',name,'RDAP nameserver',url,'RDAP registration object',`Nameserver listed in registration response for ${domain}; does not establish ownership.`));
+ }
+ for(const ent of (Array.isArray(data.entities)?data.entities:[])){
+  if(!Array.isArray(ent.roles)||!ent.roles.includes('registrar'))continue;
+  const card=Array.isArray(ent.vcardArray?.[1])?ent.vcardArray[1]:[];
+  const fn=card.find(field=>Array.isArray(field)&&field[0]==='fn');const org=card.find(field=>Array.isArray(field)&&field[0]==='org');
+  const name=String(fn?.[3]||org?.[3]||ent.handle||'').slice(0,130);
+  if(name)rows.push(transformRecord('Organization',name,'domain registrar',url,'RDAP registrar entity',`Registrar is not necessarily the registrant or owner of ${domain}.`));
+ }
+ return rows.slice(0,TRANSFORM_LIMIT)
+}
+function ctCandidates(data,domain,url){
+ if(!Array.isArray(data))throw Error('Certificate response must be an array');
+ const seen=new Set(),rows=[];for(const rec of data.slice(0,3000)){
+  for(const field of String(rec?.name_value||rec?.common_name||'').split(/[\n,]/)){
+   const raw=field.trim().replace(/^\*\./,'');const name=cleanDomain(raw);if(!name||name===domain||!name.endsWith('.'+domain)||seen.has(name))continue;seen.add(name);
+   rows.push(transformRecord('Domain',name,'appears in certificate',`https://crt.sh/?q=${encodeURIComponent('%.'+domain)}`,`crt.sh certificate listing ${rec.id||'unknown id'}`,`A certificate was listed for this hostname (first seen in this response ${rec.entry_timestamp||'date unspecified'}). Certificates do not prove a hostname is currently active or owned by the same party.`));
+   if(rows.length>=TRANSFORM_LIMIT)return rows;
+  }
+ }
+ return rows
+}
+async function runRegistration(node,kind){const domain=cleanDomain(node.label);if(!domain){toast('Invalid domain');return}
+ const provider=kind==='rdap'?'RDAP':'crt.sh CT';const url=kind==='rdap'?`https://rdap.org/domain/${encodeURIComponent(domain)}`:`https://crt.sh/?q=${encodeURIComponent('%.'+domain)}&output=json`;
+ transformState={provider,nodeId:node.id,url,kind,domain,rows:[]};showTransform(kind==='rdap'?'Domain registration (RDAP)':'Certificate Transparency','Review findings before they enter the graph. Browser-only access depends on the provider’s CORS policy.');
+ const link=make('a','linkline','Open provider JSON response ↗');link.href=url;link.target='_blank';link.rel='noopener noreferrer';$('transformSummary').append(' ',link);
+ const root=$('transformBody');root.append(make('p','subtle','Requesting public records…'));
+ try{const data=await fetchPublicJSON(url);if(transformState?.domain!==domain||transformState?.kind!==kind)return;showTransformRows(kind==='rdap'?rdapCandidates(data,domain,url):ctCandidates(data,domain,url),kind==='rdap'?'Only public nameserver and registrar records are extracted. Registrant contact information is ignored.':'Up to 30 unique subdomain names from certificate records are offered for review. A certificate does not prove current DNS or ownership.');$('transformFallback').hidden=false}catch(err){if(transformState?.domain!==domain||transformState?.kind!==kind)return;failTransform(err)}
+}
+function parseTransformJSON(){const s=transformState;if(!s||!['rdap','ct'].includes(s.kind))return;let input=$('rawTransform').value;if(input.length>2000000){toast('JSON exceeds 2 MB');return}try{const data=JSON.parse(input);showTransformRows(s.kind==='rdap'?rdapCandidates(data,s.domain,s.url):ctCandidates(data,s.domain,s.url),'Manual JSON imported from the official provider page. Always verify the URL and response authenticity.');toast('Response parsed. Review before importing.')}catch(err){toast('Invalid response: '+err.message)}}
+$('closeTransform').onclick=$('cancelTransform').onclick=closeTransform;
+$('transformBack').addEventListener('click',ev=>{if(ev.target===$('transformBack'))closeTransform()});
+$('commitTransform').onclick=importReviewed;$('parseTransform').onclick=parseTransformJSON;
+
+function quickAddLead(){let raw=$('leadInput').value,lead=classifyLead(raw);if(!lead){toast('Enter a domain, URL, email, username or name');return}
+  let before=project.nodes.length,node=findOrAdd(lead.type,lead.label,{x:0,y:0});
+  $('leadInput').value='';select('node',node.id);refresh();if(project.nodes.length!==before)fit();toast(project.nodes.length>before?'Lead added':'Lead already exists');
+}
+function openModal(which,id=null){mode=which;editingId=id;$('modalTitle').textContent=(id?'Edit ':'Add ')+(which==='entity'?'entity':'connection');$('entityForm').hidden=which!=='entity';$('edgeForm').hidden=which!=='edge';$('modalback').classList.add('open');
+if(which==='entity'){let n=project.nodes.find(n=>n.id===id);$('entityLabel').value=n?.label||'';$('entityType').value=n?.type||'Domain';$('entityDescription').value=n?.description||'';$('entityCitation').value=n?.citation||'';$('entityUrl').value=n?.url||'';$('entityLabel').focus()}
+else{if(project.nodes.length<2){closeModal();toast('Add at least two entities to make a connection.');return}let e=project.edges.find(e=>e.id===id);for(let key of ['edgeSource','edgeTarget']){$(key).replaceChildren();for(let n of project.nodes){let opt=document.createElement('option');opt.value=n.id;opt.textContent=n.label;$(key).append(opt)}}$('edgeSource').value=e?.source||selected?.kind==='node'&&selected.id||project.nodes[0].id;$('edgeTarget').value=e?.target||project.nodes[1].id;$('edgeLabel').value=e?.label||'';$('edgeConfidence').value=e?.confidence||'Documented';$('edgeCitation').value=e?.citation||'';$('edgeUrl').value=e?.url||'';$('edgeNotes').value=e?.notes||'';$('edgeLabel').focus()}}
+function closeModal(){$('modalback').classList.remove('open');mode=null;editingId=null;spawn=null}
+$('entityForm').addEventListener('submit',ev=>{ev.preventDefault();let label=$('entityLabel').value.trim();if(!label)return;let existing=project.nodes.find(n=>n.id===editingId),pos=spawn||{x:(Math.random()-.5)*360,y:(Math.random()-.5)*280},n={id:existing?.id||generateId('n'),label,type:$('entityType').value,x:existing?.x??pos.x,y:existing?.y??pos.y,description:$('entityDescription').value.trim(),citation:$('entityCitation').value.trim(),url:$('entityUrl').value.trim(),externalId:existing?.externalId||''};if(n.url&&!validHttpUrl(n.url)){toast('Source URL must begin with https:// or http://');return}if(existing)Object.assign(existing,n);else project.nodes.push(n);closeModal();select('node',n.id);refresh();toast('Entity saved')});
+$('edgeForm').addEventListener('submit',ev=>{ev.preventDefault();let source=$('edgeSource').value,target=$('edgeTarget').value;if(source===target){toast('Choose two different entities.');return}let label=$('edgeLabel').value.trim();if(!label)return;let old=project.edges.find(e=>e.id===editingId),e={id:old?.id||generateId('e'),source,target,label,confidence:$('edgeConfidence').value,citation:$('edgeCitation').value.trim(),url:$('edgeUrl').value.trim(),notes:$('edgeNotes').value.trim()};if(e.url&&!validHttpUrl(e.url)){toast('Evidence URL must begin with https:// or http://');return}if(old)Object.assign(old,e);else project.edges.push(e);closeModal();select('edge',e.id);refresh();toast('Connection saved')});
+function download(name,body,type){let a=document.createElement('a'),u=URL.createObjectURL(new Blob([body],{type}));a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),3000)}
+function csv(rows){return rows.map(row=>row.map(x=>'"'+String(x??'').replace(/"/g,'""')+'"').join(',')).join('\r\n')+'\r\n'}
+$('exportJson').onclick=()=>{download('atlas-research.json',JSON.stringify(project,null,2),'application/json');toast('Project exported')};
+$('exportCsv').onclick=()=>{download('atlas-entities.csv',csv([['id','name','type','description','citation','url'],...project.nodes.map(n=>[n.id,n.label,n.type,n.description,n.citation,n.url])]),'text/csv;charset=utf-8');download('atlas-connections.csv',csv([['id','from_id','to_id','relationship','confidence','evidence_citation','evidence_url','notes'],...project.edges.map(e=>[e.id,e.source,e.target,e.label,e.confidence,e.citation,e.url,e.notes])]),'text/csv;charset=utf-8');toast('Two CSV tables exported')};
+$('importButton').onclick=()=>$('importFile').click();$('importFile').onchange=async ev=>{let f=ev.target.files[0];if(!f)return;try{let loaded=decodeProject(JSON.parse(await f.text()));project=loaded;selected=null;$('search').value='';refresh();fit();toast('Project imported')}catch(error){alert('Unable to import: '+error.message)}ev.target.value=''};
+$('rename').onclick=()=>{let name=prompt('Project title:',project.title);if(name&&name.trim()){project.title=name.trim().slice(0,150);refresh();toast('Project renamed')}};
+$('newBlank').onclick=()=>{if(confirm('Start a blank project? Export your existing work first if you need a backup.')){project={title:'Untitled research',isDemo:false,nodes:[],edges:[],history:[]};selected=null;$('search').value='';refresh();fit();toast('Blank project created')}};
+$('sample').onclick=()=>{if(confirm('Replace the current project with fictional demo data?')){project=demo();selected=null;$('search').value='';refresh();fit();toast('Demo loaded')}};
+$('quickAdd').onclick=quickAddLead;$('leadInput').addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();quickAddLead()}});$('addEntity').onclick=()=>openModal('entity');$('addEdge').onclick=()=>openModal('edge');$('fit').onclick=$('zoomfit').onclick=fit;$('zoomin').onclick=()=>zoom(1.2);$('zoomout').onclick=()=>zoom(.83);
+$('search').addEventListener('input',()=>{renderUI();draw()});$('closeModal').onclick=$('cancelEntity').onclick=$('cancelEdge').onclick=closeModal;$('modalback').addEventListener('click',ev=>{if(ev.target===$('modalback'))closeModal()});document.addEventListener('keydown',ev=>{if(ev.key==='Escape'){if(transformState)closeTransform();else if(mode)closeModal();else select(null,null)}if((ev.metaKey||ev.ctrlKey)&&ev.key==='s'){ev.preventDefault();$('exportJson').click()}});
+new ResizeObserver(resize).observe($('canvaswrap'));renderUI();setTimeout(()=>{resize();fit()},20);
+})();
+</script>
+</body>
+</html>
