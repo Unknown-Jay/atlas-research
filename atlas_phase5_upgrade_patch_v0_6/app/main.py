@@ -1,0 +1,189 @@
+"""Atlas Research Phase 4 — local-first API with optional single-operator token."""
+from collections import defaultdict, deque
+from contextlib import asynccontextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+import os
+import time
+import uuid
+
+from fastapi import FastAPI, Depends, HTTPException, Request
+from fastapi.responses import FileResponse, Response
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session, selectinload
+
+from .database import get_db
+from .models import Project, Node, Edge, TransformRun, AuditEvent
+from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery
+from . import providers
+from .analysis import analyze_project
+from .security import auth_config, security_middleware
+from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+CALLS = defaultdict(deque)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    # Fail closed before accepting requests when deployment requires a token.
+    auth_config()
+    yield
+
+
+app = FastAPI(title="Atlas Research", description="Evidence-first OSINT research workbench", version="0.6.0", lifespan=lifespan)
+app.middleware("http")(security_middleware)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"] +
+                   [h.strip() for h in os.environ.get("ATLAS_ALLOWED_HOSTS", "").split(",") if h.strip()])
+
+
+def rate_limit(request: Request):
+    """Small in-process limit on third-party provider requests per local client."""
+    key = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    hits = CALLS[key]
+    while hits and hits[0] < now - 60:
+        hits.popleft()
+    if len(hits) >= 30:
+        raise HTTPException(429, "Please wait before requesting further public-data transforms")
+    hits.append(now)
+
+
+def get_project(db: Session, pid: str) -> Project:
+    value = db.scalars(select(Project).options(selectinload(Project.nodes), selectinload(Project.edges),
+                                             selectinload(Project.runs)).where(Project.id == pid)).first()
+    if not value:
+        raise HTTPException(404, "Project not found")
+    return value
+
+
+def serialize_project(project: Project):
+    return {"id": project.id, "version": project.version, "title": project.title, "isDemo": project.is_demo,
+            "nodes": [{"id": n.id, "type": n.type, "label": n.label, "x": n.x, "y": n.y,
+                       "description": n.description, "citation": n.citation, "url": n.url, "externalId": n.external_id}
+                      for n in project.nodes],
+            "edges": [{"id": e.id, "source": e.source, "target": e.target, "label": e.label,
+                       "confidence": e.confidence, "citation": e.citation, "url": e.url,
+                       "notes": e.notes, "provider": e.provider, "observedAt": e.observed_at}
+                      for e in project.edges],
+            "history": [{"provider": r.provider, "subject": r.subject, "count": r.count, "at": r.at}
+                        for r in project.runs]}
+
+
+@app.get("/")
+def home():
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "version": app.version}
+
+
+@app.get("/api/ready")
+def ready(db: Session = Depends(get_db)):
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception:
+        raise HTTPException(503, "Database not ready") from None
+    return {"status": "ready", "database": "connected"}
+
+
+@app.get("/api/metrics", include_in_schema=False)
+def metrics():
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+@app.get("/api/audit")
+def audit_events(limit: int = 50, db: Session = Depends(get_db)):
+    if not 1 <= limit <= 200:
+        raise HTTPException(422, "limit must be between 1 and 200")
+    rows = db.scalars(select(AuditEvent).order_by(AuditEvent.id.desc()).limit(limit)).all()
+    return [{"id": e.id, "at": e.at.isoformat() if e.at else "", "operation": e.operation,
+             "projectId": e.project_id, "details": e.details} for e in rows]
+
+
+@app.get("/api/projects")
+def list_projects(db: Session = Depends(get_db)):
+    rows = db.scalars(select(Project).order_by(Project.updated_at.desc())).all()
+    return [{"id": p.id, "title": p.title, "version": p.version,
+             "updatedAt": p.updated_at.isoformat() if p.updated_at else ""} for p in rows]
+
+
+@app.post("/api/projects", status_code=201)
+def create_project(payload: CreateProject, db: Session = Depends(get_db)):
+    p = Project(id=str(uuid.uuid4()), title=payload.title, is_demo=payload.isDemo, version=1)
+    db.add(p)
+    db.add(AuditEvent(operation="project_created", project_id=p.id, details=""))
+    db.commit()
+    return serialize_project(get_project(db, p.id))
+
+
+@app.get("/api/projects/{project_id}")
+def read_project(project_id: str, db: Session = Depends(get_db)):
+    return serialize_project(get_project(db, project_id))
+
+
+@app.get("/api/projects/{project_id}/analysis")
+def read_graph_analysis(project_id: str, db: Session = Depends(get_db)):
+    # Same access-control boundary as the project read endpoint.
+    return analyze_project(get_project(db, project_id))
+
+
+@app.put("/api/projects/{project_id}")
+def save_project(project_id: str, graph: GraphData, db: Session = Depends(get_db)):
+    p = get_project(db, project_id)
+    if graph.version is None or graph.version != p.version:
+        raise HTTPException(409, "Another version of this project is stored on the server. Export your local edits before reloading.")
+    # One transaction: full graph replacement preserves exact v0.3 JSON semantics.
+    # For a larger graph use incremental graph commands in a later phase.
+    p.edges.clear()
+    p.nodes.clear()
+    p.runs.clear()
+    db.flush()
+    for i, n in enumerate(graph.nodes):
+        p.nodes.append(Node(project_id=p.id, ordinal=i, id=n.id, type=n.type,
+                            label=n.label, x=n.x, y=n.y, description=n.description,
+                            citation=n.citation, url=n.url, external_id=n.externalId))
+    for i, e in enumerate(graph.edges):
+        p.edges.append(Edge(project_id=p.id, ordinal=i, id=e.id, source=e.source,
+                            target=e.target, label=e.label, confidence=e.confidence,
+                            citation=e.citation, url=e.url, notes=e.notes,
+                            provider=e.provider, observed_at=e.observedAt))
+    for i, r in enumerate(graph.history):
+        p.runs.append(TransformRun(project_id=p.id, ordinal=i, provider=r.provider,
+                                   subject=r.subject, count=r.count, at=r.at))
+    p.title = graph.title
+    p.is_demo = graph.isDemo
+    p.version += 1
+    p.updated_at = datetime.now(timezone.utc)
+    db.add(AuditEvent(operation="project_saved", project_id=p.id,
+                      details=f"nodes={len(graph.nodes)} edges={len(graph.edges)} version={p.version}"))
+    db.commit()
+    return {"id": p.id, "version": p.version, "saved": True}
+
+
+@app.post("/api/transforms/wikidata/search", dependencies=[Depends(rate_limit)])
+async def wikidata_search(payload: WikidataQuery):
+    return await providers.wikidata_search(payload.query)
+
+
+@app.get("/api/transforms/wikidata/{qid}", dependencies=[Depends(rate_limit)])
+async def wikidata_entity(qid: str):
+    return await providers.wikidata_entity(qid)
+
+
+@app.post("/api/transforms/rdap", dependencies=[Depends(rate_limit)])
+async def rdap(payload: DomainQuery):
+    return await providers.rdap(payload.domain)
+
+
+@app.post("/api/transforms/ct", dependencies=[Depends(rate_limit)])
+async def certificate_transparency(payload: DomainQuery):
+    return await providers.certificate_transparency(payload.domain)
+
+
+@app.get("/api/transforms/dns", dependencies=[Depends(rate_limit)])
+async def dns_lookup(name: str, record: str):
+    return await providers.dns_lookup(name, record)

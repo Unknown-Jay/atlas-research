@@ -1,0 +1,209 @@
+# Atlas Research v0.6 — Evidence Review (Phase 5 pilot)
+
+An evidence-first, locally hosted OSINT graph research application. Phase 4
+provides token-based access control, monitoring, backups, Docker, and CI.
+Version 0.6 adds a **read-only Evidence review** panel and a private analysis
+API that flag missing citations, unverified relationships, duplicate graph
+links and disconnected entities. The report is deterministic: **no LLM,
+remote AI call, source verification, or automatic graph modification**.
+
+**Scope:** a single-operator research workstation and learning project. This is
+**not** a hardened, internet-facing, multi-tenant OSINT service: it does not
+have user accounts, RBAC, TLS termination, a CSP that forbids inline scripts,
+or a managed secret store. Never publish port 8000 to the internet.
+
+## What's new in the Phase 5 pilot
+
+Click **Evidence review** in the top bar of an open project. Atlas first saves
+pending edits, then inspects the persisted graph. It reports metadata counts,
+research checks, and specific edges/entities to revisit. The analysis has
+important limitations: presence of a citation is not proof of truth,
+identically named links may deliberately contain separate evidence, and a
+relationship does not establish identity, ownership, or wrongdoing.
+
+The read-only API endpoint is `GET /api/projects/{project_id}/analysis`. Like
+all other project endpoints, it requires the bearer token when authentication
+is configured. No database migrations or third-party AI credentials are needed.
+
+If upgrading your existing v0.6 GitHub project, see
+[PHASE5_UPGRADE.md](PHASE5_UPGRADE.md).
+
+## Get started on macOS, Linux or WSL (SQLite, no Docker)
+
+Requires Python **3.11+** and an internet connection only for live provider
+transforms. From the extracted `atlas-research-phase4` directory:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+./start.sh
+```
+
+Open **http://127.0.0.1:8000**. The local development command binds only to
+127.0.0.1 and uses `atlas.db` by default. Local mode has **no API token unless
+you set one**; this is convenient for a private workstation only. Configure
+one explicitly to test the protected browser login:
+
+```bash
+python3 -c 'import secrets; print(secrets.token_urlsafe(32))'
+# Copy the generated value into the next command, and store it safely.
+export ATLAS_API_TOKEN='paste_your_generated_token_here'
+export ATLAS_REQUIRE_TOKEN=1
+./start.sh
+```
+
+Use the same generated token for subsequent browser logins. Do not commit it
+to Git or copy it into a shared document. When a token is configured, Atlas prompts for it in the
+sidebar. The token stays in **browser tab session storage** (not permanent
+local storage); clearing site data or closing the tab may require signing in
+again.
+
+On Windows without WSL, run the migrations and server manually:
+
+```powershell
+python -m alembic upgrade head
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+## Docker Compose with PostgreSQL (local-only)
+
+Docker deployment requires a **database password and a separate access token**.
+Copy the example environment file and replace BOTH placeholder values with
+unique random values of sufficient length:
+
+```bash
+cp .env.example .env
+python3 -c 'import secrets; print(secrets.token_urlsafe(32))'
+# Run a second time for a different secret. Edit .env with the two values.
+docker compose up --build -d
+```
+
+Open **http://127.0.0.1:8000** and enter `ATLAS_API_TOKEN` when prompted.
+The container API has a non-root user, a read-only root filesystem, dropped
+Linux capabilities, `no-new-privileges`, a health check, and a loopback-only
+published port. PostgreSQL persists in a named volume; `docker compose down`
+keeps it, whereas `docker compose down -v` **deletes it**.
+
+The Docker setup is included **but was not run in the build environment**.
+Verify it on a computer with Docker before trusting it for important research.
+See [docs/OPERATIONS.md](docs/OPERATIONS.md) for threat model and production
+limitations.
+
+## Status, monitoring and audit
+
+| Endpoint | Purpose | Needs token when configured? |
+|---|---|---|
+| `GET /api/health` | Process liveness / version | No |
+| `GET /api/ready` | Database connection check | No |
+| `GET /api/metrics` | Prometheus-format HTTP count and latency | Yes |
+| `GET /api/audit` | Last 50 (max 200) project create/save events | Yes |
+| `GET /api/projects` | Saved research projects | Yes |
+| `GET /docs` | Interactive FastAPI API specification | No; API calls still require token |
+
+All API routes other than the two health checks require `Authorization: Bearer
+<TOKEN>` **when `ATLAS_API_TOKEN` is set**. Static HTML is publicly readable
+by anyone who can reach the port, but graph data is protected by the token.
+A sample token-protected request:
+
+```bash
+curl -H "Authorization: Bearer $ATLAS_API_TOKEN" http://127.0.0.1:8000/api/audit
+```
+
+The HTTP logger writes one JSON line per request (path **template**, method,
+status, timing, random request ID). It deliberately avoids logging raw query
+strings, entity names, or bearer tokens. Prometheus metrics are in-process:
+run a single worker; a multi-process production deployment needs a different
+collection design. The database audit keeps only timestamps, action types,
+project IDs, counts, and version numbers; it does not log old entity content.
+
+## Back up and restore
+
+**SQLite backup — safe while Atlas is running:**
+
+```bash
+python scripts/backup_sqlite.py
+# Saved as backups/atlas-<UTC timestamp>.sqlite3
+```
+
+The script uses SQLite's online backup API (not a raw copy), checks database
+integrity, creates restrictive file permissions, and prints a SHA-256 hash.
+To restore, **stop Atlas first** and preferably restore to a new file:
+
+```bash
+python scripts/restore_sqlite.py backups/atlas-YYYYMMDDTHHMMSSZ.sqlite3 recovered.db
+DATABASE_URL=sqlite:///$(pwd)/recovered.db ./start.sh
+```
+
+To overwrite an existing `atlas.db`, pass `--overwrite` **only after the server
+is stopped** and ensure no stale `-wal` or `-shm` sidecars exist. The restore
+script refuses overwrite if it sees such sidecars. Backup files contain
+research data: protect them like the main database.
+
+**PostgreSQL Compose backup:**
+
+```bash
+bash scripts/backup_postgres.sh
+# Creates backups/atlas-pg-<UTC timestamp>.dump
+```
+
+See [docs/OPERATIONS.md](docs/OPERATIONS.md) for the PostgreSQL restoration
+procedure. Backups are manually initiated; **there is no scheduled backup job
+or automated offsite storage** yet. Test restores periodically.
+
+## Existing research data and transforms
+
+- Phase 2 and 3 JSON exports still import via the **↑ Import** button.
+- Existing v0.4 SQLite databases are upgraded by Alembic migration `0002`;
+  **back up your existing `atlas.db` first**.
+- The graph retains sources, confidence labels, observed dates, citations,
+  reviewed transforms, and version-conflict protection.
+- Public transform providers include Wikidata, RDAP, crt.sh certificate
+  transparency and DNS-over-HTTPS. External calls are made only on explicit
+  user actions. They were mocked during local tests; live provider reliability
+  varies by network, provider availability and quotas.
+- A technical relationship is **not proof** of identity, ownership or wrongdoing.
+  Verify findings against original sources.
+
+## Development / CI
+
+```bash
+python -m pip install -r requirements-dev.txt
+python -m pytest -q tests
+python make_frontend.py
+python tests/browser_smoke.py   # optional: requires Playwright and Chromium
+```
+
+The GitHub Actions workflow in `.github/workflows/ci.yml` runs Python tests on
+3.11, 3.12, and 3.13, checks syntax, regenerates the frontend, tests a fresh
+SQLite migration, and attempts a Docker image build. The workflow **has not
+been run on GitHub**; local automated tests and the optional browser test are
+separate validations.
+
+## Project layout
+
+```text
+app/main.py                FastAPI projects, transforms, analysis, readiness, metrics, audit
+app/analysis.py            Evidence quality checks (no remote provider calls)
+app/security.py            Bearer authentication, response headers, request logs
+app/models.py              Projects, graph entities, relationship evidence, audit
+app/providers.py           Bounded passive transforms
+app/static/index.html      Browser OSINT graph and single-operator login
+alembic/versions/          v0.4 base migration + v0.6 audit migration
+scripts/                   SQLite/PG backup and SQLite restoration helpers
+.github/workflows/ci.yml   GitHub Actions quality-check pipeline
+compose.yaml, Dockerfile   Local-only PostgreSQL deployment
+make_frontend.py           Rebuilds UI from Phase 2 source and Phase 3/4 patches
+frontend_phase4_patch.py   Browser token login patch
+frontend_phase5_patch.py   Browser evidence review panel patch
+legacy/                    Original v0.3 research workbench source
+tests/                     API, providers, security, backups, browser smoke test
+```
+
+## Development roadmap
+
+Atlas v0.6 does not yet include durable transform queues, worker separation, a
+reverse proxy with TLS, user management, RBAC, high-availability deployment,
+secure secret rotation, or independent automated backup verification. A future Phase 5 iteration could add an optional LLM-based research assistant,
+but it must present citations for all claims, avoid inventing graph relationships,
+and keep human review in control.
