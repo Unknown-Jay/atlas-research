@@ -1,16 +1,31 @@
-# Atlas Research v0.6 — Evidence Review (Phase 5 pilot)
+# Atlas Research v0.7 — AI Research Assistant (Phase 5.2)
 
 An evidence-first, locally hosted OSINT graph research application. Phase 4
 provides token-based access control, monitoring, backups, Docker, and CI.
-Version 0.6 adds a **read-only Evidence review** panel and a private analysis
+Version 0.6 added a **read-only Evidence review** panel and a private analysis
 API that flag missing citations, unverified relationships, duplicate graph
-links and disconnected entities. The report is deterministic: **no LLM,
-remote AI call, source verification, or automatic graph modification**.
+links and disconnected entities. That report remains deterministic.
+Version **0.7 adds an optional, read-only AI assistant**, configured to use
+OpenAI or a local Ollama model. It answers questions from bounded, saved graph
+records and displays record references; it never silently creates new facts.
+AI is **off by default**. Read [docs/AI_ASSISTANT.md](docs/AI_ASSISTANT.md)
+for provider selection, privacy cautions, Docker configuration, and a safe
+GitHub feature-branch upgrade workflow.
 
 **Scope:** a single-operator research workstation and learning project. This is
 **not** a hardened, internet-facing, multi-tenant OSINT service: it does not
 have user accounts, RBAC, TLS termination, a CSP that forbids inline scripts,
 or a managed secret store. Never publish port 8000 to the internet.
+
+## What's new in v0.7
+
+Click **AI assistant** beside **Evidence review** to analyze the current saved
+investigation after configuring a model provider in `.env`. It cites graph
+relationship IDs and source references when available, distinguishes uncertain
+links and sends nothing to any model while the provider is off. This is
+assistance with **existing evidence**, not new autonomous OSINT collection.
+No database schema migration is required. The assistant does not save chat
+histories or modify graph data. See [AI assistant setup](docs/AI_ASSISTANT.md).
 
 ## What's new in the Phase 5 pilot
 

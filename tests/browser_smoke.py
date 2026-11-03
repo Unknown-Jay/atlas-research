@@ -139,6 +139,32 @@ async def main():
                 assert "Review source quality" in review_text or "Unverified relationship" in review_text
                 await page.screenshot(path=str(ROOT / "atlas_phase5_preview.png"), full_page=True)
                 await page.get_by_role("button", name="Close evidence review").click()
+                # Offline simulated model responses: verifies UI and evidence references
+                # without requiring an external AI subscription or disclosing research.
+                prior_bridge = bridge_state[0]
+                async def mock_ai(path, opts):
+                    if path == '/api/assistant/status':
+                        return {'status': 200, 'payload': {'provider':'openai','configured':True,'model':'mock-model'}}
+                    if path.endswith('/assistant') and opts.get('method') == 'POST':
+                        return {'status': 200, 'payload': {
+                            'provider':'openai','model':'mock-model','graphVersion':3,'partialGraph':False,
+                            'answer':'The nameserver relationship is cited [R1]. <script>not executable</script>',
+                            'references':[{'ref':'R1','edgeId':'test','from':'example.org',
+                                           'to':'ns1.example.org','relationship':'RDAP nameserver',
+                                           'citation':'RDAP nameserver record','confidence':'Unverified',
+                                           'url':'https://example.org/registry'}],
+                            'note':'AI interpretation requires human review.'}}
+                    return await prior_bridge(path, opts)
+                bridge_state[0] = mock_ai
+                await page.get_by_role('button', name='AI assistant').click()
+                await page.locator('#aiQuestion').fill('What supports this relationship?')
+                await page.get_by_role('button', name='Analyze saved graph').click()
+                await page.locator('.ai-answer').wait_for(timeout=8000)
+                assert '[R1]' in await page.locator('.ai-answer').inner_text()
+                assert await page.locator('.ai-output .evidence-item').count() == 1
+                assert await page.locator('.ai-answer script').count() == 0
+                await page.screenshot(path=str(ROOT / 'atlas_phase5_ai_preview.png'), full_page=True)
+                await page.get_by_role('button', name='Close research assistant').click()
                 latest_graph=(await bridge_fetch("/api/projects/"+record["id"],
                     {"method": "GET", "headers": {"Authorization": "Bearer "+TOKEN}}))["payload"]
                 assert latest_graph["version"] == graph["version"]
@@ -153,7 +179,7 @@ async def main():
                 await page.screenshot(path=str(ROOT / "atlas_phase4_preview.png"), full_page=True)
                 if errors:
                     raise AssertionError("JS errors: " + str(errors))
-                print("PASS: browser login, graph persistence, RDAP import, evidence review, no graph mutation")
+                print("PASS: browser login, graph persistence, RDAP import, evidence review, AI assistant, no graph mutation")
                 await browser.close()
         finally:
             server.terminate()
