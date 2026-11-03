@@ -1,6 +1,8 @@
-# Atlas Research v0.7 — AI Research Assistant (Phase 5.2)
+# Atlas Research v0.9 — Refined Intelligence Workstation
 
-An evidence-first, locally hosted OSINT graph research application. Phase 4
+An evidence-first, locally hosted OSINT graph research application.
+
+**v0.9 UI update:** The professional cyan/violet interface provides real-data analytics, a sidebar minimap, source-focused inspector tabs, and a confirmed radial/grid/hierarchical graph layout selector. No schema migration or new runtime dependencies. See [docs/PREMIUM_UI.md](docs/PREMIUM_UI.md). Phase 4
 provides token-based access control, monitoring, backups, Docker, and CI.
 Version 0.6 added a **read-only Evidence review** panel and a private analysis
 API that flag missing citations, unverified relationships, duplicate graph
@@ -222,3 +224,27 @@ reverse proxy with TLS, user management, RBAC, high-availability deployment,
 secure secret rotation, or independent automated backup verification. A future Phase 5 iteration could add an optional LLM-based research assistant,
 but it must present citations for all claims, avoid inventing graph relationships,
 and keep human review in control.
+
+
+## Phase 5.3 — Neon Operations interface (v0.8)
+
+Atlas now includes a command palette, confidence-aware graph styling, a clickable minimap, entity-type navigation filter, evidence-coverage indicator, and responsive layout refinements. The frontend build runs `frontend_phase6_ui_patch.py` after the Phase 5.2 patch. No database migrations or new services are required. See [UI guide](docs/UI_V08.md) for keyboard shortcuts, testing, and limitations.
+
+## v0.10 — Luminous Intelligence UI
+
+Atlas now has a graph-first, cyan/violet intelligence interface with an upgraded
+Canvas 2D graph renderer, genuine node-type icons, selective glow, an inspector
+with source coverage, a pinned desktop minimap, and saved-project analytics.
+These UI changes do not require any database migration. Run `python3
+make_frontend.py` to regenerate the bundled page, then rebuild the Docker web
+service. See [Luminous UI guide](docs/LUMINOUS_UI.md) for installation,
+feature details, verification, limitations, and the Git branch workflow.
+
+## v0.11 — Operations Console and graph group editing
+
+The application now includes a functional desktop-style menu bar, rectangular
+multi-node selection, group dragging with undo/redo, and a restricted Atlas
+command console with docked, floating and expanded window modes. Its command
+tabs are separate sessions, not operating-system shells. New graph positions
+are saved using the existing database project API. No schema migration is
+needed. See [Operations Console documentation](docs/OPERATIONS_CONSOLE.md).
