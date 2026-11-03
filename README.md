@@ -248,3 +248,11 @@ command console with docked, floating and expanded window modes. Its command
 tabs are separate sessions, not operating-system shells. New graph positions
 are saved using the existing database project API. No schema migration is
 needed. See [Operations Console documentation](docs/OPERATIONS_CONSOLE.md).
+
+## Blacksite v0.12 visual skin
+
+The v0.12 Blacksite UI keeps the complete v0.11 Operations Console while
+introducing matte black panels, sharper components, muted link colors, and
+selective cyan graph focus. See [`docs/BLACKSITE_UI.md`](docs/BLACKSITE_UI.md).
+The build is reproducible via `python3 make_frontend.py`; no database migration
+or secrets change is needed.
