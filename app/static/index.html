@@ -664,12 +664,30 @@ button:focus-visible,[tabindex]:focus-visible,.input:focus-visible{outline:2px s
 @media(max-width:600px){.workspace{display:flex!important;flex-direction:column!important}.top{gap:7px!important}.atlas-primary-nav{width:100%!important;overflow-x:auto!important;min-height:35px!important}.atlas-primary-nav button{min-height:35px!important}.canvaswrap{min-height:460px!important;height:460px!important}.sidebar,.inspector{width:100%!important;max-height:none!important}.atlas-bottom{grid-template-columns:1fr!important}.atlas-console.mode-max{inset:10px!important}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition-duration:.01ms!important}}
 
+
+/* Atlas v0.13 / Contact Intelligence: Blacksite-compatible controls. */
+.atlas-contact-backdrop[hidden]{display:none!important}
+.atlas-contact-backdrop{position:fixed;inset:0;z-index:1050;background:rgba(0,0,0,.73);display:grid;place-items:center;padding:18px}
+.atlas-contact-dialog{width:min(520px,100%);background:#090e12;border:1px solid #32424a;box-shadow:0 22px 90px #000d,0 0 0 1px #21323a;border-radius:5px;padding:20px;color:#e6eef1}
+.atlas-contact-dialog h2{margin:0 0 6px;font:600 17px/1.3 system-ui}
+.atlas-contact-dialog p{margin:0 0 18px;color:#95aab3;font-size:12px;line-height:1.5}
+.atlas-contact-dialog label{display:block;color:#bed3db;font-size:12px;font-weight:600;margin:12px 0 7px}
+.atlas-contact-dialog input,.atlas-contact-dialog select{box-sizing:border-box;width:100%;border:1px solid #31444c;background:#070c0f;color:#e6f4f6;border-radius:3px;padding:10px 11px;font:13px ui-monospace,SFMono-Regular,Menlo,monospace;outline-offset:2px}
+.atlas-contact-dialog input:focus,.atlas-contact-dialog select:focus{outline:1px solid #46d0d9}
+.atlas-contact-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:18px}
+.atlas-contact-actions button{padding:9px 13px;background:#0d191e;border:1px solid #3b5860;color:#dbe9ee;border-radius:3px;cursor:pointer}
+.atlas-contact-actions button[type=submit]{background:#123139;border-color:#46b7c3;color:#c7f9ff}
+.atlas-contact-inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 0 2px}
+.atlas-contact-inline button{font-size:12px}
+.atlas-contact-result{padding:12px 14px;margin:8px 0 10px;border-left:2px solid #53b9c7;background:#0d171c;color:#dce8ee;font:12px/1.55 system-ui;white-space:pre-line}
+.atlas-contact-result strong{color:#85e3ed}
+
 </style>
 </head>
 <body>
 <div class="app">
   <header class="top">
-    <div class="brand"><div class="brandicon">A<span style="color:#7dd6c4">·</span></div><div><div class="brandstrong">Atlas Research</div><div class="brandsub">OSINT investigation workbench · v0.12 · blacksite edition</div></div></div>
+    <div class="brand"><div class="brandicon">A<span style="color:#7dd6c4">·</span></div><div><div class="brandstrong">Atlas Research</div><div class="brandsub">OSINT investigation workbench · v0.13 · contact intelligence</div></div></div>
     <div class="topbar">
       <button class="button primary" id="addEntity">＋ Entity</button>
       <button class="button" id="addEdge">＋ Connection</button>
@@ -710,7 +728,7 @@ button:focus-visible,[tabindex]:focus-visible,.input:focus-visible{outline:2px s
   <div class="modalhead"><h2 class="modaltitle" id="modalTitle">Add entity</h2><button class="close" id="closeModal" aria-label="Close dialog">×</button></div>
   <form id="entityForm" class="formgrid">
     <div><label class="formlabel" for="entityLabel">Name *</label><input class="input" id="entityLabel" required maxlength="130" placeholder="e.g. National Archives"></div>
-    <div><label class="formlabel" for="entityType">Entity type</label><select class="input" id="entityType"><option>Domain</option><option>Website</option><option>IP Address</option><option>Organization</option><option>Person</option><option>Email</option><option>Username</option><option>Place</option><option>Document</option><option>Event</option><option>Dataset</option></select></div>
+    <div><label class="formlabel" for="entityType">Entity type</label><select class="input" id="entityType"><option>Domain</option><option>Website</option><option>IP Address</option><option>Organization</option><option>Person</option><option>Email</option><option>Phone</option><option>Username</option><option>Place</option><option>Document</option><option>Event</option><option>Dataset</option></select></div>
     <div><label class="formlabel" for="entityDescription">Description / research notes</label><textarea class="input" id="entityDescription" maxlength="4000" placeholder="Context, relevant dates, alternate names…"></textarea></div>
     <div><label class="formlabel" for="entityCitation">Source citation</label><input class="input" id="entityCitation" maxlength="600" placeholder="Book, archive reference, DOI…"></div>
     <div><label class="formlabel" for="entityUrl">Source URL (optional)</label><input class="input" id="entityUrl" type="url" placeholder="https://…"></div>
@@ -738,8 +756,8 @@ button:focus-visible,[tabindex]:focus-visible,.input:focus-visible{outline:2px s
 <div class="status" id="status" role="status" aria-live="polite"></div>
 <script>
 (()=>{'use strict';
-const TYPES={Domain:'#ad85d6',Website:'#86b4dd','IP Address':'#a499cf',Organization:'#4bc7d5',Person:'#c18edb',Email:'#6ec4d0',Username:'#af9bd7',Place:'#86afbc',Document:'#a5b5d4',Event:'#c38dad',Dataset:'#7daacd'};
-const SYMBOL={Domain:'D',Website:'W','IP Address':'IP',Organization:'O',Person:'P',Email:'@',Username:'U',Place:'L',Document:'F',Event:'E',Dataset:'S'};
+const TYPES={Phone:'#6ca9b8',Domain:'#ad85d6',Website:'#86b4dd','IP Address':'#a499cf',Organization:'#4bc7d5',Person:'#c18edb',Email:'#6ec4d0',Username:'#af9bd7',Place:'#86afbc',Document:'#a5b5d4',Event:'#c38dad',Dataset:'#7daacd'};
+const SYMBOL={Phone:'☎',Domain:'D',Website:'W','IP Address':'IP',Organization:'O',Person:'P',Email:'@',Username:'U',Place:'L',Document:'F',Event:'E',Dataset:'S'};
 const STORAGE='atlas-research-v0.10',LEGACY_STORAGE='atlas-research-v0.2',OLDER_STORAGE='atlas-research-v0.1';
 const $=id=>document.getElementById(id);
 const demo=()=>({title:'OSINT Network · Demo',isDemo:true,nodes:[
@@ -1612,10 +1630,11 @@ function atlasDrawIcon(type,x,y){
  const globe=()=>{ctx.beginPath();ctx.arc(0,0,11,0,Math.PI*2);ctx.moveTo(-11,0);ctx.lineTo(11,0);ctx.moveTo(0,-11);ctx.bezierCurveTo(-8,-5,-8,5,0,11);ctx.bezierCurveTo(8,5,8,-5,0,-11);ctx.stroke()};
  const mail=()=>{ctx.strokeRect(-12,-8,24,16);ctx.beginPath();ctx.moveTo(-12,-8);ctx.lineTo(0,1);ctx.lineTo(12,-8);ctx.stroke()};
  const server=()=>{ctx.strokeRect(-10,-10,20,7);ctx.strokeRect(-10,2,20,7);for(const p of [-6,-2]){ctx.beginPath();ctx.arc(6,p,1,0,Math.PI*2);ctx.fill()}};
+ const phone=()=>{ctx.beginPath();ctx.moveTo(-7,-10);ctx.lineTo(-10,-6);ctx.bezierCurveTo(-7,4,1,11,6,10);ctx.lineTo(10,6);ctx.lineTo(5,2);ctx.lineTo(2,5);ctx.bezierCurveTo(-1,3,-4,0,-5,-3);ctx.lineTo(-2,-6);ctx.closePath();ctx.stroke()};
  const doc=()=>{ctx.beginPath();ctx.moveTo(-8,-11);ctx.lineTo(5,-11);ctx.lineTo(9,-7);ctx.lineTo(9,11);ctx.lineTo(-8,11);ctx.closePath();ctx.stroke();ctx.beginPath();ctx.moveTo(-3,-3);ctx.lineTo(5,-3);ctx.moveTo(-3,2);ctx.lineTo(5,2);ctx.stroke()};
  const pin=()=>{ctx.beginPath();ctx.moveTo(0,12);ctx.bezierCurveTo(-14,-4,-9,-11,0,-11);ctx.bezierCurveTo(9,-11,14,-4,0,12);ctx.stroke();ctx.beginPath();ctx.arc(0,-3,3,0,Math.PI*2);ctx.stroke()};
  ctx.save();ctx.translate(x,y);ctx.scale(1.18,1.18);ctx.lineWidth=1.7;ctx.lineCap='round';ctx.lineJoin='round';
- (type==='Person'?person:['Organization'].includes(type)?building:['Domain','Website'].includes(type)?globe:type==='Email'?mail:type==='IP Address'?server:['Place'].includes(type)?pin:doc)();ctx.restore()
+ (type==='Person'?person:['Organization'].includes(type)?building:['Domain','Website'].includes(type)?globe:type==='Email'?mail:type==='Phone'?phone:type==='IP Address'?server:['Place'].includes(type)?pin:doc)();ctx.restore()
 }
 const atlasPriorDraw=draw;
 draw=function(){
@@ -1927,7 +1946,127 @@ document.addEventListener('keydown',ev=>{
 opsNewSession();opsMenuInit();
 // Keep the application chrome synchronized with this generated release.
 const opsBrandCaption=document.querySelector('.brandsub');
-if(opsBrandCaption)opsBrandCaption.textContent='OSINT / INVESTIGATION / ANALYSIS · v0.12';
+if(opsBrandCaption)opsBrandCaption.textContent='OSINT / INVESTIGATION / ANALYSIS · v0.13';
+
+// Atlas v0.13 — explicit, reviewable contact transforms; no automatic identity matching.
+const atlasContactLayer=document.createElement('div');
+atlasContactLayer.className='atlas-contact-backdrop';
+atlasContactLayer.hidden=true;
+atlasContactLayer.innerHTML=`<form class="atlas-contact-dialog" id="atlasContactForm" role="dialog" aria-modal="true" aria-labelledby="atlasContactTitle">
+<h2 id="atlasContactTitle">Contact Intelligence</h2>
+<p>Investigate numbering-plan metadata or public email-domain DNS. No mailbox or social-account enumeration. Findings require review before graph import.</p>
+<label for="atlasContactKind">Entity type</label><select id="atlasContactKind"><option value="Email">Email address</option><option value="Phone">Phone number</option></select>
+<label for="atlasContactValue">Address / number</label><input id="atlasContactValue" required maxlength="254" autocomplete="off" placeholder="research@example.org" />
+<div id="atlasContactRegionWrap" hidden><label for="atlasContactRegion">Region for numbers without +country code (optional)</label><input id="atlasContactRegion" maxlength="2" placeholder="FI" autocomplete="off" /></div>
+<div class="atlas-contact-actions"><button type="button" id="atlasContactCancel">Cancel</button><button type="submit">Create / inspect</button></div></form>`;
+document.body.append(atlasContactLayer);
+const contactKind=$('atlasContactKind'),contactValue=$('atlasContactValue'),contactRegion=$('atlasContactRegion');
+const contactRegionWrap=$('atlasContactRegionWrap');
+function contactKindSync(){contactRegionWrap.hidden=contactKind.value!=='Phone';contactValue.placeholder=contactKind.value==='Phone'?'+358401234567':'research@example.org'}
+contactKind.addEventListener('change',contactKindSync);
+function contactOpen(kind='Email',value=''){
+ contactKind.value=kind==='Phone'?'Phone':'Email';contactKindSync();contactValue.value=value;
+ atlasContactLayer.hidden=false;contactValue.focus();
+}
+function contactClose(){atlasContactLayer.hidden=true}
+$('atlasContactCancel').onclick=contactClose;
+atlasContactLayer.addEventListener('pointerdown',ev=>{if(ev.target===atlasContactLayer)contactClose()});
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&!atlasContactLayer.hidden){ev.preventDefault();ev.stopImmediatePropagation();contactClose()}},true);
+function contactFindOrAdd(type,label){
+ let n=project.nodes.find(n=>n.type===type&&n.label.toLowerCase()===label.toLowerCase());
+ if(n)return n;
+ if(project.nodes.length>=2000)throw Error('Project entity limit reached');
+ const pos={x:Math.round((Math.random()-.5)*380),y:Math.round((Math.random()-.5)*220)};
+ n={id:generateId('n'),type,label,x:pos.x,y:pos.y,description:'Analyst-entered contact lead; identity and service have not been verified.',citation:'Analyst-entered lead',url:'',externalId:''};
+ project.nodes.push(n);refresh();return n;
+}
+function contactMetadataText(data){
+ const m=data.metadata||{};
+ if(data.provider==='Phone Intelligence')return [
+  `E.164: ${m.e164||'—'}`,
+  `Numbering region: ${m.numberingRegion||'unknown'} · +${m.countryCallingCode||'?'}`,
+  `Possible length: ${m.possible?'Yes':'No'} · Valid numbering pattern: ${m.validNumberingPattern?'Yes':'No'}`,
+  `Line type: ${m.lineType||'Unknown'}`,
+  'Owner, service activation, location and app usage: NOT DETERMINED'
+ ].join('\n');
+ return [
+  `Email domain: ${m.domain||'—'}`,
+  `MX status: ${(m.mxStatus||'unknown').replaceAll('_',' ')}`,
+  `Public MX hosts: ${(m.mxHosts||[]).join(', ')||'None observed'}`,
+  'Mailbox existence and account usage: NOT CHECKED'
+ ].join('\n');
+}
+async function contactInspect(node,region=''){
+ if(!node||!['Email','Phone'].includes(node.type))return toast('Select an email or phone entity');
+ transformState={provider:node.type==='Email'?'Email Intelligence':'Phone Intelligence',nodeId:node.id,rows:[],kind:'contact'};
+ showTransform(node.type==='Email'?'Email Intelligence':'Phone Intelligence',
+   'These transforms return candidate findings only. Confirm each relationship before importing it into the network.');
+ $('transformBody').append(make('p','subtle','Inspecting data using Atlas backend…'));
+ const body=node.type==='Email'?{email:node.label}:{number:node.label,region:region||null};
+ try{
+  const response=await api(`/api/transforms/contact/${node.type==='Email'?'email':'phone'}`,
+      {method:'POST',body:JSON.stringify(body)});
+  if(transformState?.nodeId!==node.id||transformState?.kind!=='contact')return;
+  showTransformRows(response.findings||[],response.notice||'');
+  const summary=make('div','atlas-contact-result',contactMetadataText(response));
+  $('transformBody').prepend(summary);
+  $('transformFallback').hidden=true;
+ }catch(err){
+  if(transformState?.nodeId!==node.id||transformState?.kind!=='contact')return;
+  $('transformBody').replaceChildren(make('div','transformnote','Contact lookup failed: '+String(err.message||err)));
+  $('commitTransform').disabled=true;$('transformFallback').hidden=true;
+ }
+}
+$('atlasContactForm').addEventListener('submit',ev=>{
+ ev.preventDefault();const type=contactKind.value,label=contactValue.value.trim(),region=contactRegion.value.trim();
+ if(!label){contactValue.focus();return}
+ try{const n=contactFindOrAdd(type,label);contactClose();select('node',n.id);void contactInspect(n,region)}
+ catch(err){toast(err.message)}
+});
+// Supplement existing inspector actions without rewriting its selection or save logic.
+const contactPreviousRenderDetails=renderDetails;
+renderDetails=function(){
+ contactPreviousRenderDetails();
+ const n=selected?.kind==='node'?project.nodes.find(n=>n.id===selected.id):null;
+ if(!n||!['Phone','Email'].includes(n.type))return;
+ const actions=make('div','actionrow atlas-contact-inline');
+ const inspect=make('button','button primary',n.type==='Phone'?'Inspect phone':'Inspect email');
+ inspect.type='button';inspect.onclick=()=>void contactInspect(n);
+ actions.append(inspect);$('details').append(actions);
+};
+// Add a genuine Research-menu action; maintain all existing menu items.
+const contactResearchMenu=opsMenuRefs.find(item=>item.button.textContent==='Research');
+if(contactResearchMenu){
+ const item=document.createElement('button');item.type='button';item.className='atlas-menu-item';item.setAttribute('role','menuitem');
+ const title=document.createElement('span');title.textContent='Contact Intelligence';
+ const hint=document.createElement('small');hint.textContent='Email / phone';
+ item.append(title,hint);item.onclick=()=>{opsCloseMenus();contactOpen()};
+ contactResearchMenu.popup.append(item);
+}
+opsCompletions.push('contact email','contact phone','contact inspect');
+const contactPreviousOpsExecute=opsExecute;
+opsExecute=async function(raw){
+ const args=opsTokens(String(raw||'').trim());
+ if((args[0]||'').toLowerCase()!=='contact'){
+  await contactPreviousOpsExecute(raw);
+  if(args[0]==='help')opsPrint('CONTACT\n  contact email <address>\n  contact phone <+number> [region]\n  contact inspect    Inspect selected Email or Phone entity');
+  return;
+ }
+ opsPrint('atlas > '+String(raw||'').trim(),'prompt');
+ const action=(args[1]||'').toLowerCase();
+ if(action==='inspect'){
+  const n=selected?.kind==='node'?project.nodes.find(v=>v.id===selected.id):null;
+  if(!n||!['Email','Phone'].includes(n.type))return opsPrint('Select an Email or Phone entity first','error');
+  await contactInspect(n);return opsPrint('Contact review opened','success');
+ }
+ if(['email','phone'].includes(action)&&args[2]){
+  try{
+   const type=action==='email'?'Email':'Phone';const n=contactFindOrAdd(type,args[2]);select('node',n.id);
+   await contactInspect(n,args[3]||'');return opsPrint('Contact review opened; approve findings before importing','success');
+  }catch(err){return opsPrint(String(err.message||err),'error')}
+ }
+ opsPrint('Usage: contact email <address> | contact phone <+number> [region] | contact inspect','error');
+};
 
 void initializeBackend();
 

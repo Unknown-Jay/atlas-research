@@ -1,0 +1,16 @@
+/* Atlas v0.13 / Contact Intelligence: Blacksite-compatible controls. */
+.atlas-contact-backdrop[hidden]{display:none!important}
+.atlas-contact-backdrop{position:fixed;inset:0;z-index:1050;background:rgba(0,0,0,.73);display:grid;place-items:center;padding:18px}
+.atlas-contact-dialog{width:min(520px,100%);background:#090e12;border:1px solid #32424a;box-shadow:0 22px 90px #000d,0 0 0 1px #21323a;border-radius:5px;padding:20px;color:#e6eef1}
+.atlas-contact-dialog h2{margin:0 0 6px;font:600 17px/1.3 system-ui}
+.atlas-contact-dialog p{margin:0 0 18px;color:#95aab3;font-size:12px;line-height:1.5}
+.atlas-contact-dialog label{display:block;color:#bed3db;font-size:12px;font-weight:600;margin:12px 0 7px}
+.atlas-contact-dialog input,.atlas-contact-dialog select{box-sizing:border-box;width:100%;border:1px solid #31444c;background:#070c0f;color:#e6f4f6;border-radius:3px;padding:10px 11px;font:13px ui-monospace,SFMono-Regular,Menlo,monospace;outline-offset:2px}
+.atlas-contact-dialog input:focus,.atlas-contact-dialog select:focus{outline:1px solid #46d0d9}
+.atlas-contact-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:18px}
+.atlas-contact-actions button{padding:9px 13px;background:#0d191e;border:1px solid #3b5860;color:#dbe9ee;border-radius:3px;cursor:pointer}
+.atlas-contact-actions button[type=submit]{background:#123139;border-color:#46b7c3;color:#c7f9ff}
+.atlas-contact-inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 0 2px}
+.atlas-contact-inline button{font-size:12px}
+.atlas-contact-result{padding:12px 14px;margin:8px 0 10px;border-left:2px solid #53b9c7;background:#0d171c;color:#dce8ee;font:12px/1.55 system-ui;white-space:pre-line}
+.atlas-contact-result strong{color:#85e3ed}

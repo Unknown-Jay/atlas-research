@@ -177,3 +177,5 @@ runpy.run_path(str(Path(__file__).parent / 'frontend_phase8_luminous_patch.py'))
 runpy.run_path(str(Path(__file__).parent / 'frontend_phase9_operations_patch.py'))
 # Blacksite visual skin: always last so the generated HTML remains reproducible.
 runpy.run_path(str(Path(__file__).parent / 'frontend_phase10_blacksite_patch.py'))
+# Contact Intelligence v0.13 extends the graph and the reviewable transforms.
+runpy.run_path(str(Path(__file__).parent / 'frontend_phase11_contact_patch.py'))

@@ -256,3 +256,7 @@ introducing matte black panels, sharper components, muted link colors, and
 selective cyan graph focus. See [`docs/BLACKSITE_UI.md`](docs/BLACKSITE_UI.md).
 The build is reproducible via `python3 make_frontend.py`; no database migration
 or secrets change is needed.
+
+### v0.13 — Contact Intelligence
+
+Atlas can now create **Phone** and **Email** investigation entities and run conservative metadata lookups through **Research → Contact Intelligence** or the Operations Console (`contact email`, `contact phone`, `contact inspect`). Results open in the existing **review findings** window, and approved domain, MX, or numbering-region relationships are added to the graph with provenance. This release does not enumerate accounts, verify mailboxes, identify phone subscribers, or infer physical location. See [Contact Intelligence documentation](docs/CONTACT_INTELLIGENCE.md).
