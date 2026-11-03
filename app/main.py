@@ -15,11 +15,12 @@ from sqlalchemy.orm import Session, selectinload
 
 from .database import get_db
 from .models import Project, Node, Edge, TransformRun, AuditEvent
-from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery
+from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery
 from . import providers
 from .contact_intel import inspect_email, inspect_phone
 from .social_intel import inspect_username
 from .analysis import analyze_project
+from .graph_intelligence import intelligence_overview, intelligence_path, intelligence_shared
 from .assistant import ai_status, build_context, call_ai
 from .security import auth_config, security_middleware
 from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
@@ -35,7 +36,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="Atlas Research", description="Evidence-first OSINT research workbench", version="0.14.0", lifespan=lifespan)
+app = FastAPI(title="Atlas Research", description="Evidence-first OSINT research workbench", version="0.15.0", lifespan=lifespan)
 app.middleware("http")(security_middleware)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"] +
                    [h.strip() for h in os.environ.get("ATLAS_ALLOWED_HOSTS", "").split(",") if h.strip()])
@@ -147,6 +148,23 @@ def read_project(project_id: str, db: Session = Depends(get_db)):
 def read_graph_analysis(project_id: str, db: Session = Depends(get_db)):
     # Same access-control boundary as the project read endpoint.
     return analyze_project(get_project(db, project_id))
+
+
+@app.get("/api/projects/{project_id}/graph-intelligence")
+def read_graph_intelligence(project_id: str, db: Session = Depends(get_db)):
+    return intelligence_overview(get_project(db, project_id))
+
+
+@app.post("/api/projects/{project_id}/graph-intelligence/path")
+def read_intelligence_path(project_id: str, payload: GraphPathQuery, db: Session = Depends(get_db)):
+    return intelligence_path(get_project(db, project_id), payload.sourceId, payload.targetId,
+                             payload.documentedOnly, payload.maxHops)
+
+
+@app.get("/api/projects/{project_id}/graph-intelligence/shared")
+def read_intelligence_shared(project_id: str, entity_id: str, documented_only: bool = False,
+                             db: Session = Depends(get_db)):
+    return intelligence_shared(get_project(db, project_id), entity_id, documented_only)
 
 
 @app.get("/api/assistant/status")

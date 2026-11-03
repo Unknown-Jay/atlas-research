@@ -182,3 +182,6 @@ runpy.run_path(str(Path(__file__).parent / 'frontend_phase11_contact_patch.py'))
 
 # Exact public GitHub/GitLab social profiles (v0.14).
 runpy.run_path(str(Path(__file__).parent / 'frontend_phase12_social_patch.py'))
+
+# Read-only graph correlation & network analysis (v0.15).
+runpy.run_path(str(Path(__file__).parent / 'frontend_phase13_graph_intelligence_patch.py'))
