@@ -129,3 +129,23 @@ class CaseSource(Base):
     entity_ids: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
     observed_at: Mapped[str] = mapped_column(String(50), default='', nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class TemporalObservation(Base):
+    """Analyst-entered dated/geolocated observation, independent of graph placement."""
+    __tablename__ = 'temporal_observations'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    kind: Mapped[str] = mapped_column(String(35), nullable=False)
+    start_at: Mapped[str] = mapped_column(String(40), nullable=False)
+    end_at: Mapped[str] = mapped_column(String(40), default='', nullable=False)
+    location_label: Mapped[str] = mapped_column(String(160), default='', nullable=False)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    entity_ids: Mapped[list] = mapped_column(JSON, nullable=False)
+    confidence: Mapped[str] = mapped_column(String(20), nullable=False)
+    citation: Mapped[str] = mapped_column(String(600), default='', nullable=False)
+    source_url: Mapped[str] = mapped_column(String(1000), default='', nullable=False)
+    notes: Mapped[str] = mapped_column(String(2000), default='', nullable=False)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

@@ -11,13 +11,13 @@ from sqlalchemy.orm import sessionmaker
 from fastapi import FastAPI, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from sqlalchemy import select, text, delete
+from sqlalchemy import select, text, delete, func
 from sqlalchemy.orm import Session, selectinload
 
 from .database import get_db
-from .models import Project, Node, Edge, TransformRun, AuditEvent, WorkflowRun, CaseSnapshot, CaseCollection, CaseSource
+from .models import Project, Node, Edge, TransformRun, AuditEvent, WorkflowRun, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation
 from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest, DataImportRequest, CommitDataImport
-from . import providers, workflows, data_integration, integration_registry
+from . import providers, workflows, data_integration, integration_registry, temporal_intel
 from .contact_intel import inspect_email, inspect_phone
 from .social_intel import inspect_username
 from .analysis import analyze_project
@@ -38,7 +38,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="Atlas Research", description="Evidence-first OSINT research workbench", version="0.18.0", lifespan=lifespan)
+app = FastAPI(title="Atlas Research", description="Evidence-first OSINT research workbench", version="0.19.0", lifespan=lifespan)
 app.middleware("http")(security_middleware)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"] +
                    [h.strip() for h in os.environ.get("ATLAS_ALLOWED_HOSTS", "").split(",") if h.strip()])
@@ -575,3 +575,68 @@ def commit_bulk_import(project_id: str, payload: CommitDataImport, db: Session =
 @app.get('/api/connectors')
 def list_registered_connectors():
     return integration_registry.catalog()
+
+
+# Atlas v0.19 — temporal and geographical observations. No external geocoding.
+@app.get('/api/projects/{project_id}/spacetime')
+def read_spacetime(project_id: str, db: Session = Depends(get_db)):
+    project = get_project(db, project_id)
+    rows = db.scalars(select(TemporalObservation).where(TemporalObservation.project_id == project_id)
+                      .order_by(TemporalObservation.start_at, TemporalObservation.id)).all()
+    sources = db.scalars(select(CaseSource).where(CaseSource.project_id == project_id)).all()
+    response = temporal_intel.timeline(project, rows, sources)
+    response['projectVersion'] = project.version
+    response['observations'] = [temporal_intel.serialize_observation(o) for o in rows]
+    return response
+
+
+@app.post('/api/projects/{project_id}/spacetime/observations', status_code=201)
+def create_temporal_observation(project_id: str, payload: temporal_intel.ObservationInput,
+                                db: Session = Depends(get_db)):
+    project = get_project(db, project_id)
+    if project.version != payload.projectVersion:
+        raise HTTPException(409, 'Project changed; reload before saving observation')
+    if set(payload.entityIds) - {n.id for n in project.nodes}:
+        raise HTTPException(422, 'Linked entity no longer exists')
+    count = db.scalar(select(func.count()).select_from(TemporalObservation)
+                      .where(TemporalObservation.project_id == project_id)) or 0
+    if count >= 2000:
+        raise HTTPException(422, 'Maximum 2,000 manual observations per project')
+    row = TemporalObservation(id=str(uuid.uuid4()), project_id=project_id, title=payload.title,
+        kind=payload.kind, start_at=temporal_intel.canonical_date(payload.startAt),
+        end_at=temporal_intel.canonical_date(payload.endAt) if payload.endAt else '',
+        location_label=payload.locationLabel, latitude=payload.latitude, longitude=payload.longitude,
+        entity_ids=payload.entityIds, confidence=payload.confidence,
+        citation=payload.citation, source_url=payload.sourceUrl, notes=payload.notes)
+    db.add(row)
+    project.version += 1
+    project.updated_at = datetime.now(timezone.utc)
+    db.add(AuditEvent(operation='temporal_observation_created', project_id=project_id, details=''))
+    db.commit()
+    return {'observation': temporal_intel.serialize_observation(row), 'version': project.version}
+
+
+@app.post('/api/projects/{project_id}/spacetime/observations/{observation_id}/delete')
+def delete_temporal_observation(project_id: str, observation_id: str,
+                                payload: temporal_intel.ObservationDelete, db: Session = Depends(get_db)):
+    project = get_project(db, project_id)
+    if project.version != payload.projectVersion:
+        raise HTTPException(409, 'Project changed; reload before deleting observation')
+    row = db.get(TemporalObservation, observation_id)
+    if not row or row.project_id != project_id:
+        raise HTTPException(404, 'Observation not found')
+    db.delete(row)
+    project.version += 1
+    project.updated_at = datetime.now(timezone.utc)
+    db.add(AuditEvent(operation='temporal_observation_deleted', project_id=project_id, details=''))
+    db.commit()
+    return {'deleted': True, 'version': project.version}
+
+
+@app.get('/api/projects/{project_id}/spacetime/compare/{snapshot_id}')
+def compare_temporal_snapshot(project_id: str, snapshot_id: str, db: Session = Depends(get_db)):
+    project = get_project(db, project_id)
+    snapshot = db.get(CaseSnapshot, snapshot_id)
+    if not snapshot or snapshot.project_id != project_id:
+        raise HTTPException(404, 'Snapshot not found')
+    return temporal_intel.snapshot_difference(project, snapshot)

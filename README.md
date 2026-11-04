@@ -1,3 +1,11 @@
+## Atlas v0.19 — Temporal & Geospatial Intelligence
+
+Open **Spacetime** in the menu or run `time timeline`, `geo map`, `time add`, or `time compare` in the Operations Console. v0.19 introduces explicit dated observations, a bundled offline world map for manually entered latitude/longitude, timeline aggregation from graph/source/transform records, and historical comparison of saved graph snapshots. The graph's screen coordinates are never interpreted as geographic locations. See [Temporal & Geospatial Intelligence](docs/TEMPORAL_GEOSPATIAL.md).
+
+**Migration:** Alembic `0005_temporal_observations`. Back up PostgreSQL before upgrading; your existing graph, cases, workflows and credentials remain unchanged. Source-linked findings remain observations, not verified real-world facts.
+
+---
+
 ## Atlas v0.17 — Case Management
 
 - **Delete investigation:** `Investigation → Delete investigation…` (requires exact project name and revision confirmation). Export a backup first.

@@ -194,3 +194,6 @@ runpy.run_path(str(Path(__file__).parent / 'frontend_phase15_case_patch.py'))
 
 # v0.18: local dataset import + reviewed graph changes + network smart layouts.
 runpy.run_path(str(Path(__file__).parent / 'frontend_phase16_integration_patch.py'))
+
+# v0.19: explicitly dated observations, local map and historical snapshot comparisons.
+runpy.run_path(str(Path(__file__).parent / 'frontend_phase17_spacetime_patch.py'))
