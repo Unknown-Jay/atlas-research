@@ -1,0 +1,5 @@
+/* v0.18: purposeful information hierarchy for large imports */
+.atlas-stage-layout{min-width:170px}
+.atlas-group-count{white-space:nowrap}
+.atlas-stage-head{gap:7px}
+@media(max-width:1200px){.atlas-stage-layout{min-width:120px;max-width:190px}}

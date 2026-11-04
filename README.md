@@ -289,3 +289,7 @@ explicit review** before writing graph relationships. Open **Workflows** in the 
 or type `workflow open` in the Operations Console. A new Alembic migration (`0003`)
 persists workflow runs. See [Workflow Engine documentation](docs/WORKFLOW_ENGINE.md)
 for supported templates, limits, API routes, restart behavior and security notes.
+
+## v0.18 — Data Integration & Smart Layouts
+
+Import local CSV entity/relationship tables or GraphML through **Data → Import CSV / GraphML**. Each import is previewed and requires explicit approval. New graph tools add **Mind map**, **Web**, and **Connected islands** layouts while retaining Radial, Grid, and Hierarchy. Connected hubs use larger symbols, and graph entity types have more distinct colors. See [Data Integration & Smart Layouts](docs/DATA_INTEGRATION_AND_LAYOUTS.md).

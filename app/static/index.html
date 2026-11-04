@@ -819,12 +819,61 @@ button:focus-visible,[tabindex]:focus-visible,.input:focus-visible{outline:2px s
 .atlas-case-highlight{color:#75d5df}.atlas-case-section{margin-bottom:24px}.atlas-case-section h3{font-size:14px;margin:0 0 12px;font-weight:600}
 @media(max-width:700px){.atlas-case-overlay{padding:5px}.atlas-case-dialog{width:100%;max-height:98vh}.atlas-case-body{padding:13px}.atlas-case-row{display:block}.atlas-case-actions{margin-top:8px}}
 
+
+/* Atlas v0.18: source-review dialog, inherits Blacksite palette. */
+.atlas-integration-overlay{position:fixed;inset:0;background:#000b;z-index:1200;display:grid;place-items:center;padding:20px;backdrop-filter:blur(5px)}
+.atlas-integration-overlay[hidden]{display:none}
+.atlas-integration-dialog{display:flex;flex-direction:column;width:min(920px,97vw);max-height:91vh;min-height:390px;background:#090f17;border:1px solid #344554;border-radius:7px;box-shadow:0 24px 90px #000e;color:#dee9ef;overflow:hidden}
+.atlas-integration-dialog header{display:flex;justify-content:space-between;align-items:start;gap:20px;padding:20px 24px 12px;border-bottom:1px solid #25343f}
+.atlas-integration-dialog h2{font-size:18px;margin:0 0 5px;letter-spacing:.01em}
+.atlas-integration-dialog h3{font-size:13px;margin:11px 0}
+.atlas-integration-dialog h4{font-size:11px;margin:9px 0}
+.atlas-integration-dialog p{margin:3px 0;color:#a6b6bf;font-size:12px}
+.atlas-integration-dialog header button{font-size:25px;color:#b6c9d2;border:0;background:transparent;cursor:pointer}
+.atlas-integration-tabs{display:flex;border-bottom:1px solid #27343c;padding:0 20px;gap:12px}
+.atlas-integration-tabs button{padding:13px 9px;background:none;color:#98aebb;border:0;border-bottom:2px solid transparent;font:600 12px system-ui;cursor:pointer}
+.atlas-integration-tabs button.active{color:#b5f7fc;border-bottom-color:#20c3d2}
+.atlas-integration-body{overflow:auto;flex:1;padding:20px 24px;scrollbar-color:#2b4655 transparent}
+.atlas-integration-toolbar{display:flex;justify-content:space-between;margin-bottom:17px}
+.atlas-integration-toolbar label{display:flex;gap:10px;align-items:center;color:#b8c9d2;font-size:12px}
+.atlas-integration-dialog select{background:#101e28;color:#dcebf3;padding:8px;border:1px solid #355060;border-radius:3px}
+.atlas-integration-files{display:flex;flex-wrap:wrap;gap:12px}
+.atlas-integration-file{display:flex;flex-direction:column;gap:10px;flex:1;min-width:220px;border:1px dashed #3a5565;background:#101922;padding:15px;border-radius:4px;font-size:12px;color:#cfdee5}
+.atlas-integration-file input{max-width:100%;font-size:11px;color:#a4c6d3}
+.atlas-integration-mapping{display:flex;flex-wrap:wrap;gap:9px;margin:12px 0}
+.atlas-integration-mapping h3,.atlas-integration-mapping p{flex-basis:100%}
+.atlas-integration-map{display:flex;flex-direction:column;gap:4px;min-width:145px;flex:1;color:#b9cbd4;font-size:11px}
+.atlas-integration-actions{display:flex;flex-wrap:wrap;gap:9px;margin:18px 0}
+.atlas-integration-btn{padding:8px 12px;color:#cbdce5;background:#131e28;border:1px solid #34505f;border-radius:3px;font:600 12px system-ui;cursor:pointer}
+.atlas-integration-btn:hover{border-color:#37c5d3}
+.atlas-integration-btn.primary{background:#12353e;border-color:#27b4bf;color:#dbfcff}
+.atlas-integration-hint{font-size:11px;line-height:1.6;color:#9daeb8}
+.atlas-integration-preview{border-top:1px solid #273842;padding-top:12px}
+.atlas-integration-review{display:grid;grid-template-columns:1fr 1fr;gap:14px;max-height:340px;overflow:auto}
+.atlas-integration-review section{border:1px solid #263a46;padding:10px;min-width:0}
+.atlas-integration-choice{display:flex;gap:8px;align-items:center;font-size:11px;line-height:1.4;padding:6px 0;border-bottom:1px solid #23313a}
+.atlas-integration-choice span{flex:1;overflow-wrap:anywhere}
+.atlas-integration-choice small{color:#68c6d0}
+.atlas-integration-issue{color:#e0bf85!important;overflow-wrap:anywhere}
+.atlas-integration-dialog footer{padding:12px 22px;border-top:1px solid #293947;color:#9eb8c4;font-size:11px;min-height:35px}
+.atlas-integration-dialog footer[data-kind=error]{color:#ffb8a4}
+.atlas-integration-provider-list{display:grid;gap:6px;margin-top:20px}
+.atlas-integration-provider{display:grid;grid-template-columns:170px 1fr 120px;gap:12px;align-items:center;padding:12px;border:1px solid #283943;font-size:11px}
+.atlas-integration-provider small{color:#52c4cf}
+@media(max-width:660px){.atlas-integration-review{grid-template-columns:1fr}.atlas-integration-provider{grid-template-columns:1fr}.atlas-integration-dialog{max-height:96vh}}
+
+/* v0.18: purposeful information hierarchy for large imports */
+.atlas-stage-layout{min-width:170px}
+.atlas-group-count{white-space:nowrap}
+.atlas-stage-head{gap:7px}
+@media(max-width:1200px){.atlas-stage-layout{min-width:120px;max-width:190px}}
+
 </style>
 </head>
 <body>
 <div class="app">
   <header class="top">
-    <div class="brand"><div class="brandicon">A<span style="color:#7dd6c4">·</span></div><div><div class="brandstrong">Atlas Research</div><div class="brandsub">OSINT investigation workbench · v0.17 · evidence and case management</div></div></div>
+    <div class="brand"><div class="brandicon">A<span style="color:#7dd6c4">·</span></div><div><div class="brandstrong">Atlas Research</div><div class="brandsub">OSINT investigation workbench · v0.18 · data integration</div></div></div>
     <div class="topbar">
       <button class="button primary" id="addEntity">＋ Entity</button>
       <button class="button" id="addEdge">＋ Connection</button>
@@ -1786,15 +1835,16 @@ draw=function(){
   const dx=b.x-a.x,dy=b.y-a.y,dist=Math.hypot(dx,dy)||1,ux=dx/dist,uy=dy/dist;
   const sx=a.x+ux*34,sy=a.y-11+uy*25,ex=b.x-ux*34,ey=b.y-11-uy*25;
   ctx.save();ctx.lineWidth=chosen?2.2:1.15;ctx.strokeStyle=chosen?'#c4f8ff':col;ctx.shadowBlur=chosen?10:2;ctx.shadowColor=col;ctx.globalAlpha=chosen?1:.78;ctx.setLineDash(isUnverified?[6,6]:[]);ctx.beginPath();ctx.moveTo(sx,sy);ctx.lineTo(ex,ey);ctx.stroke();ctx.setLineDash([]);ctx.restore();
-  const mx=(a.x+b.x)/2,my=(a.y+b.y)/2-10;ctx.font='500 10px system-ui';const name=edge.label.length>22?edge.label.slice(0,21)+'…':edge.label;const tw=ctx.measureText(name).width+18;
-  ctx.save();ctx.shadowColor=chosen?col:'#020507';ctx.shadowBlur=chosen?6:1;roundRect(mx-tw/2,my-12,tw,24,3);ctx.fillStyle=chosen?'#10232be8':'#0a1217f5';ctx.fill();ctx.shadowBlur=0;ctx.strokeStyle=chosen?'#80dce7':col+'8c';ctx.lineWidth=.8;ctx.stroke();ctx.fillStyle=chosen?'#f5fcff':'#b7c7d0';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(name,mx,my);ctx.restore();
+  if(chosen||(project.edges.length<90&&view.scale>=.78)){const mx=(a.x+b.x)/2,my=(a.y+b.y)/2-10;ctx.font='500 10px system-ui';const name=edge.label.length>22?edge.label.slice(0,21)+'…':edge.label;const tw=ctx.measureText(name).width+18;
+  ctx.save();ctx.shadowColor=chosen?col:'#020507';ctx.shadowBlur=chosen?6:1;roundRect(mx-tw/2,my-12,tw,24,3);ctx.fillStyle=chosen?'#10232be8':'#0a1217f5';ctx.fill();ctx.shadowBlur=0;ctx.strokeStyle=chosen?'#80dce7':col+'8c';ctx.lineWidth=.8;ctx.stroke();ctx.fillStyle=chosen?'#f5fcff':'#b7c7d0';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(name,mx,my);ctx.restore();}
  }
- for(const n of project.nodes){const selectedNode=selected?.kind==='node'&&selected.id===n.id;const color=selectedNode?'#3ed3e2':n.type==='Organization'?'#9c8bcf':n.type==='Person'?'#89bacb':n.type==='Domain'?'#5baaba':n.type==='Email'?'#5eb7bd':n.type==='IP Address'?'#7c9cae':'#a6b0c3';const radius=selectedNode?34:26;
+ const atlasNodeDegree=new Map(project.nodes.map(n=>[n.id,0]));for(const e of project.edges){atlasNodeDegree.set(e.source,(atlasNodeDegree.get(e.source)||0)+1);atlasNodeDegree.set(e.target,(atlasNodeDegree.get(e.target)||0)+1)}
+ for(const n of project.nodes){const selectedNode=selected?.kind==='node'&&selected.id===n.id;const color=atlasSmartColors[n.type]||'#a6b0c3';const degree=atlasNodeDegree.get(n.id)||0;const radius=26+Math.min(16,Math.log2(1+degree)*4)+(selectedNode?6:0);
   ctx.save();ctx.shadowColor=color;ctx.shadowBlur=selectedNode?23:5;ctx.fillStyle='#091219ee';ctx.beginPath();ctx.arc(n.x,n.y-12,radius,0,Math.PI*2);ctx.fill();ctx.lineWidth=selectedNode?2:1.2;ctx.strokeStyle=selectedNode?'#baf3f9':color;ctx.stroke();
   ctx.shadowBlur=0;ctx.beginPath();ctx.arc(n.x,n.y-12,radius-5,0,Math.PI*2);ctx.fillStyle=selectedNode?'#12343d99':'#0e1e2488';ctx.fill();ctx.globalAlpha=selectedNode?1:.9;ctx.strokeStyle=selectedNode?'#91dfeb':color;ctx.fillStyle=color;atlasDrawIcon(n.type,n.x,n.y-12);
   ctx.globalAlpha=1;let label=n.label;ctx.font=(selectedNode?'650 ':'550 ')+'13px system-ui';while(ctx.measureText(label).width>166&&label.length>1)label=label.slice(0,-1);if(label!==n.label)label+='…';const nameWidth=Math.max(87,Math.min(194,ctx.measureText(label).width+22));
-  roundRect(n.x-nameWidth/2,n.y+18,nameWidth,27,3);ctx.fillStyle=selectedNode?'#12232af5':'#0b1217f5';ctx.shadowColor=selectedNode?color:'#000';ctx.shadowBlur=selectedNode?8:0;ctx.fill();ctx.shadowBlur=0;ctx.lineWidth=1;ctx.strokeStyle=selectedNode?color:'#344954';ctx.stroke();ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#e4edf2';ctx.fillText(label,n.x,n.y+33);
-  const badge=n.type.toUpperCase();ctx.font='700 10px ui-monospace,monospace';const bw=ctx.measureText(badge).width+18;roundRect(n.x-bw/2,n.y+50,bw,16,3);ctx.fillStyle='#080e13';ctx.fill();ctx.strokeStyle=selectedNode?color:'#304750';ctx.lineWidth=.8;ctx.stroke();ctx.fillStyle=selectedNode?'#c5f6fa':'#97abb8';ctx.fillText(badge,n.x,n.y+58);ctx.restore();
+  roundRect(n.x-nameWidth/2,n.y+18+(radius-26),nameWidth,27,3);ctx.fillStyle=selectedNode?'#12232af5':'#0b1217f5';ctx.shadowColor=selectedNode?color:'#000';ctx.shadowBlur=selectedNode?8:0;ctx.fill();ctx.shadowBlur=0;ctx.lineWidth=1;ctx.strokeStyle=selectedNode?color:'#344954';ctx.stroke();ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#e4edf2';ctx.fillText(label,n.x,n.y+33+(radius-26));
+  const badge=n.type.toUpperCase();ctx.font='700 10px ui-monospace,monospace';const bw=ctx.measureText(badge).width+18;roundRect(n.x-bw/2,n.y+50+(radius-26),bw,16,3);ctx.fillStyle='#080e13';ctx.fill();ctx.strokeStyle=selectedNode?color:'#304750';ctx.lineWidth=.8;ctx.stroke();ctx.fillStyle=selectedNode?'#c5f6fa':'#97abb8';ctx.fillText(badge,n.x,n.y+58+(radius-26));ctx.restore();
  }
  ctx.restore();
  const label=selected?.kind==='node'?nodeMap.get(selected.id)?.label:selected?.kind==='edge'?project.edges.find(e=>e.id===selected.id)?.label:null;
@@ -2084,7 +2134,7 @@ document.addEventListener('keydown',ev=>{
 opsNewSession();opsMenuInit();
 // Keep the application chrome synchronized with this generated release.
 const opsBrandCaption=document.querySelector('.brandsub');
-if(opsBrandCaption)opsBrandCaption.textContent='OSINT / INVESTIGATION / ANALYSIS · v0.17';
+if(opsBrandCaption)opsBrandCaption.textContent='OSINT / INVESTIGATION / ANALYSIS · v0.18';
 
 // Atlas v0.13 — explicit, reviewable contact transforms; no automatic identity matching.
 const atlasContactLayer=document.createElement('div');
@@ -2777,6 +2827,198 @@ opsExecute=async function(raw){const args=opsTokens(String(raw||'').trim());cons
  return opsPrint('Usage: case open | snapshots | collections | sources | report | delete | graph delete selected','error');
 };
 opsCompletions.push('case open','case snapshots','case collections','case sources','case report','case delete','graph delete selected');
+
+// v0.18 / Bounded deterministic graph layouts. Does not modify graph metadata.
+const atlasSmartColors={Person:'#65c8dd',Organization:'#a894d9',Domain:'#45d6b5',Website:'#72aaf0',
+ 'IP Address':'#eab67f',Email:'#e094b9',Phone:'#dcaa77',Username:'#bf94e3',
+ Document:'#b8c4d4',Place:'#78bc97',Event:'#e49692',Dataset:'#54b7c6'};
+Object.assign(TYPES,atlasSmartColors);
+for(const [key,label] of [['mindmap','Mind map (connections)'],['web','Web (force + spacing)'],['community','Connected islands']]){
+ const o=new Option(label,key);atlasLayout.append(o)
+}
+function atlasSmartComponents(nodes,edges){
+ const lookup=new Map(nodes.map(n=>[n.id,[]]));
+ for(const e of edges)if(lookup.has(e.source)&&lookup.has(e.target)&&e.source!==e.target){lookup.get(e.source).push(e.target);lookup.get(e.target).push(e.source)}
+ const groups=[],seen=new Set();for(const node of nodes){if(seen.has(node.id))continue;const comp=[],queue=[node.id];seen.add(node.id);
+ for(let i=0;i<queue.length;i++){const id=queue[i];comp.push(id);for(const nb of lookup.get(id)){if(!seen.has(nb)){seen.add(nb);queue.push(nb)}}}
+ groups.push(comp)}
+ groups.sort((a,b)=>b.length-a.length||a[0].localeCompare(b[0]));return {groups,adj:lookup}
+}
+function atlasSmartPlan(nodes,edges,mode){
+ const result=new Map(),degree=new Map(nodes.map(n=>[n.id,0]));
+ for(const e of edges){if(degree.has(e.source)&&degree.has(e.target)){degree.set(e.source,degree.get(e.source)+1);degree.set(e.target,degree.get(e.target)+1)}}
+ const {groups,adj}=atlasSmartComponents(nodes,edges);
+ const lookup=new Map(nodes.map(n=>[n.id,n]));
+ let offset=0;
+ if(mode==='mindmap'){
+  for(const comp of groups){const root=[...comp].sort((a,b)=>degree.get(b)-degree.get(a)||a.localeCompare(b))[0];
+   const depth=new Map([[root,0]]),queue=[root];
+   for(let i=0;i<queue.length;i++){for(const nb of adj.get(queue[i]))if(!depth.has(nb)){depth.set(nb,depth.get(queue[i])+1);queue.push(nb)}}
+   const rows=new Map();for(const id of comp){const d=depth.get(id)||0;if(!rows.has(d))rows.set(d,[]);rows.get(d).push(id)}
+   const maxWidth=Math.max(...[...rows.values()].map(r=>Math.max(1,r.length)*215),215);
+   for(const [level,row] of rows){row.sort((a,b)=>degree.get(b)-degree.get(a)||a.localeCompare(b));
+    for(let j=0;j<row.length;j++)result.set(row[j],{x:offset+maxWidth/2+(j-(row.length-1)/2)*215,y:level*155})}
+   offset+=maxWidth+330;
+  }
+ }else{
+  // Connected islands begin in compact, independent blocks.
+  let cursorX=0;
+  for(const comp of groups){const size=Math.max(240,Math.ceil(Math.sqrt(comp.length))*206);
+   comp.forEach((id,i)=>{const theta=i*2.399963229728653;const radius=Math.sqrt(i)*120;result.set(id,{x:cursorX+size/2+radius*Math.cos(theta),y:size/2+radius*Math.sin(theta)})});
+   cursorX+=size+260;
+  }
+  if(mode==='web'){
+   const ids=nodes.map(n=>n.id),index=new Map(ids.map((id,i)=>[id,i]));const p=ids.map(id=>result.get(id));
+   const vx=new Float64Array(ids.length),vy=new Float64Array(ids.length);
+   const links=edges.map(e=>[index.get(e.source),index.get(e.target)]).filter(([a,b])=>a!==undefined&&b!==undefined&&a!==b);
+   const rounds=nodes.length>900?65:nodes.length>350?90:115,cell=260;
+   for(let t=0;t<rounds;t++){
+    const fx=new Float64Array(ids.length),fy=new Float64Array(ids.length),bins=new Map();
+    for(let i=0;i<p.length;i++){const key=`${Math.floor(p[i].x/cell)}:${Math.floor(p[i].y/cell)}`;if(!bins.has(key))bins.set(key,[]);bins.get(key).push(i)}
+    for(let i=0;i<p.length;i++){
+     const cx=Math.floor(p[i].x/cell),cy=Math.floor(p[i].y/cell);
+     for(let x=cx-1;x<=cx+1;x++)for(let y=cy-1;y<=cy+1;y++)for(const j of bins.get(`${x}:${y}`)||[]){if(j<=i)continue;
+      let dx=p[i].x-p[j].x,dy=p[i].y-p[j].y;let d2=dx*dx+dy*dy;
+      if(d2>cell*cell*2)continue;if(d2<1){dx=1+(i%5)*2;dy=1+(j%7)*2;d2=dx*dx+dy*dy}
+      const d=Math.sqrt(d2),m=Math.min(25,85000/d2);fx[i]+=dx/d*m;fy[i]+=dy/d*m;fx[j]-=dx/d*m;fy[j]-=dy/d*m;
+     }
+    }
+    for(const [i,j] of links){const dx=p[j].x-p[i].x,dy=p[j].y-p[i].y,d=Math.max(1,Math.hypot(dx,dy));
+     const f=Math.max(-8,Math.min(8,(d-230)*.013));fx[i]+=dx/d*f;fy[i]+=dy/d*f;fx[j]-=dx/d*f;fy[j]-=dy/d*f}
+    const temperature=1-t/rounds;
+    for(let i=0;i<p.length;i++){
+     vx[i]=(vx[i]+fx[i])*.77;vy[i]=(vy[i]+fy[i])*.77;
+     p[i].x+=Math.max(-35,Math.min(35,vx[i]))*(.4+temperature*.6);
+     p[i].y+=Math.max(-35,Math.min(35,vy[i]))*(.4+temperature*.6);
+    }
+   }
+  }
+ }
+ // Spatial-binned ellipse separation: larger horizontal spacing protects labels.
+ const ids=nodes.map(n=>n.id),cell=260;
+ for(let pass=0;pass<14;pass++){
+  let changed=false;const bins=new Map();for(const id of ids){const p=result.get(id);const key=`${Math.floor(p.x/cell)}:${Math.floor(p.y/cell)}`;if(!bins.has(key))bins.set(key,[]);bins.get(key).push(id)}
+  for(const id of ids){const p=result.get(id),cx=Math.floor(p.x/cell),cy=Math.floor(p.y/cell);
+   for(let a=cx-1;a<=cx+1;a++)for(let b=cy-1;b<=cy+1;b++)for(const other of bins.get(`${a}:${b}`)||[]){if(id>=other)continue;const q=result.get(other);
+    const dx=p.x-q.x,dy=p.y-q.y,norm=Math.sqrt((dx/175)**2+(dy/122)**2);
+    if(norm>=1)continue;const theta=norm<.001?(id.charCodeAt(0)%5)*.8:Math.atan2(dy/122,dx/175);
+    const amount=(1-norm)*.52;p.x+=Math.cos(theta)*175*amount;p.y+=Math.sin(theta)*122*amount;q.x-=Math.cos(theta)*175*amount;q.y-=Math.sin(theta)*122*amount;changed=true;
+   }
+  }if(!changed)break;
+ }
+ let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+ for(const p of result.values()){minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y)}
+ const centerX=(minX+maxX)/2,centerY=(minY+maxY)/2;
+ for(const p of result.values()){p.x=Math.max(-45000,Math.min(45000,p.x-centerX));p.y=Math.max(-45000,Math.min(45000,p.y-centerY))}
+ return result;
+}
+const atlasPreviousArrange=atlasArrange;
+atlasArrange=function(mode){if(!['web','mindmap','community'].includes(mode))return atlasPreviousArrange(mode);
+ if(!project.nodes.length)return;
+ if(project.nodes.length>1500){toast('Smart layouts support up to 1,500 entities');return}
+ const before=new Map(project.nodes.map(n=>[n.id,{x:n.x,y:n.y}]));
+ const planned=atlasSmartPlan(project.nodes,project.edges,mode);
+ for(const n of project.nodes){const p=planned.get(n.id);if(p){n.x=p.x;n.y=p.y}}
+ opsSaveMove(before);fit();toast((mode==='web'?'Web':mode==='mindmap'?'Mind map':'Connected islands')+' layout saved. Use Undo to restore previous positions.');
+};
+const smartGraphMenu=opsMenuRefs.find(x=>x.button.textContent==='Graph');
+if(smartGraphMenu)for(const [mode,label] of [['web','Web: force + overlap reduction'],['mindmap','Mind map: connections'],['community','Connected islands']]){
+ const b=document.createElement('button');b.type='button';b.className='atlas-menu-item';b.textContent=label;b.onclick=()=>{opsCloseMenus();if(confirm(`Apply ${label} layout? Changes can be undone.`))atlasArrange(mode)};smartGraphMenu.popup.append(b)
+}
+const smartPrevExecute=opsExecute;
+opsExecute=async function(raw){const args=opsTokens(String(raw||'').trim());if(args[0]==='graph'&&args[1]==='layout'&&['web','mindmap','community'].includes(args[2])){
+ opsPrint('atlas > '+raw,'prompt');atlasArrange(args[2]);return opsPrint(`Applied ${args[2]} layout.`, 'success')}
+ return smartPrevExecute(raw)};
+opsCompletions.push('graph layout mindmap','graph layout web','graph layout community');
+
+// v0.18 — reviewed dataset ingestion, bounded file sizes, no executable plugins.
+const integrationOverlay=document.createElement('div');integrationOverlay.className='atlas-integration-overlay';integrationOverlay.id='atlasIntegrationOverlay';integrationOverlay.hidden=true;
+integrationOverlay.innerHTML=`<section class="atlas-integration-dialog" role="dialog" aria-modal="true" aria-label="Dataset integration">
+<header><div><h2>Data integration</h2><p>Import local CSV or GraphML files. Review before modifying the graph.</p></div><button type="button" id="integrationClose" aria-label="Close">×</button></header>
+<nav class="atlas-integration-tabs"><button type="button" data-tab="import" class="active">Import dataset</button><button type="button" data-tab="providers">Connectors & providers</button></nav>
+<div class="atlas-integration-body" id="integrationBody"></div><footer id="integrationStatus" role="status">No data has been imported.</footer></section>`;
+document.body.append(integrationOverlay);
+const integrationBody=integrationOverlay.querySelector('#integrationBody');
+const integrationStatus=integrationOverlay.querySelector('#integrationStatus');
+const integrationClose=()=>integrationOverlay.hidden=true;
+integrationOverlay.querySelector('#integrationClose').onclick=integrationClose;
+integrationOverlay.addEventListener('pointerdown',e=>{if(e.target===integrationOverlay)integrationClose()});
+let integrationFiles={nodesCsv:'',edgesCsv:'',graphml:''},integrationPreview=null,integrationFormat='csv';
+let integrationMapping={},integrationTab='import';
+function integrationEl(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el}
+function integrationNote(t,kind=''){integrationStatus.textContent=t;integrationStatus.dataset.kind=kind}
+function integrationButton(label,fn,cls=''){const btn=integrationEl('button','atlas-integration-btn '+cls,label);btn.type='button';btn.onclick=fn;return btn}
+function integrationField(label,accept,callback){const wrap=integrationEl('label','atlas-integration-file');wrap.append(integrationEl('span','',label));const input=document.createElement('input');input.type='file';input.accept=accept;input.onchange=async()=>{const file=input.files?.[0];if(!file)return;if(file.size>500000){integrationNote('Maximum file size is 500 KB.','error');return}callback(await file.text());integrationPreview=null;integrationNote('File loaded: '+file.name)};wrap.append(input);return wrap}
+function integrationCurrentPayload(){return {format:integrationFormat,...integrationFiles,mapping:integrationMapping}}
+function integrationRenderMapping(){
+ const container=document.getElementById('integrationMapping');if(!container)return;container.replaceChildren();
+ if(integrationFormat!=='csv')return;
+ const header=(integrationFiles.nodesCsv.split(/\r?\n/)[0]||'').replace(/^\uFEFF/,'');const values=header.split(',').map(x=>x.replace(/^"|"$/g,'').trim()).filter(Boolean).slice(0,80);
+ if(!values.length)return;
+ container.append(integrationEl('h3','','Column mapping (nodes CSV)'));
+ for(const key of ['id','label','type','citation','url','externalId']){
+  const label=integrationEl('label','atlas-integration-map');label.append(integrationEl('span','',key));const sel=document.createElement('select');
+  const opts=['',...values];for(const val of opts){const op=document.createElement('option');op.value=val;op.textContent=val||'Auto / not provided';sel.append(op)}
+  sel.value=integrationMapping[key]||((values.find(v=>v.toLowerCase()===key.toLowerCase()))||'');
+  sel.onchange=()=>{if(sel.value)integrationMapping[key]=sel.value;else delete integrationMapping[key];integrationPreview=null};label.append(sel);container.append(label);
+ }
+ container.append(integrationEl('p','atlas-integration-hint','For relationship CSV, use source, target, label, confidence, citation and url columns. IDs should reference node IDs, not display names.'));
+}
+function integrationRenderForm(){integrationBody.replaceChildren();integrationNote('Changes are not saved until you approve the findings.');
+ const toolbar=integrationEl('div','atlas-integration-toolbar');const mode=integrationEl('label','');mode.append(integrationEl('span','','Format '));const format=document.createElement('select');for(const f of ['csv','graphml']){const o=new Option(f==='csv'?'CSV (entities + relationships)':'GraphML network',f);format.append(o)}format.value=integrationFormat;format.onchange=()=>{integrationFormat=format.value;integrationPreview=null;integrationRenderForm()};mode.append(format);toolbar.append(mode);integrationBody.append(toolbar);
+ const files=integrationEl('div','atlas-integration-files');
+ if(integrationFormat==='csv'){
+  files.append(integrationField('Entities CSV', '.csv,text/csv',text=>{integrationFiles.nodesCsv=text;integrationRenderMapping()}));
+  files.append(integrationField('Relationships CSV (optional)', '.csv,text/csv',text=>{integrationFiles.edgesCsv=text}));
+ }else files.append(integrationField('GraphML network (.graphml)', '.graphml,.xml,text/xml',text=>{integrationFiles.graphml=text}));
+ integrationBody.append(files);
+ const map=integrationEl('div','atlas-integration-mapping');map.id='integrationMapping';integrationBody.append(map);integrationRenderMapping();
+ const actions=integrationEl('div','atlas-integration-actions');actions.append(integrationButton('Preview import',()=>void integrationLoadPreview(),'primary'));
+ actions.append(integrationButton('Download CSV templates',()=>integrationDownloadTemplates()));integrationBody.append(actions);
+ integrationBody.append(integrationEl('div','atlas-integration-preview','Choose files to review a bounded, source-aware import.'));
+}
+function integrationDownloadTemplates(){
+ const files={'atlas-nodes.csv':'id,type,label,citation,url,description\norg1,Organization,Example Organization,,https://example.org,Research example\ndom1,Domain,example.org,,https://example.org,\n',
+ 'atlas-edges.csv':'id,source,target,label,confidence,citation,url\nlink1,org1,dom1,operates,Unverified,,\n'};
+ for(const [name,body] of Object.entries(files)){const url=URL.createObjectURL(new Blob([body],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+}
+async function integrationLoadPreview(){if(!activeProjectId){integrationNote('Open an investigation first.','error');return}
+ integrationNote('Validating import…');try{await settleWrites();const r=await api(`/api/projects/${encodeURIComponent(activeProjectId)}/imports/preview`,{method:'POST',body:JSON.stringify(integrationCurrentPayload())});integrationPreview=r;integrationRenderPreview(r)}catch(err){integrationNote('Preview failed: '+err.message,'error')}
+}
+function integrationRenderPreview(r){const root=integrationBody.querySelector('.atlas-integration-preview');root.replaceChildren();
+ root.append(integrationEl('h3','',`Review · ${r.summary.newNodes} new entities · ${r.summary.newEdges} new relationships`));
+ root.append(integrationEl('p','atlas-integration-hint',`Existing entities and exact duplicate relationships are reused or skipped. ${r.issues.length} validation notice(s). Select the findings you want to import.`));
+ if(r.issues.length){const details=integrationEl('details','');details.append(integrationEl('summary','',`Review ${r.issues.length} validation notices`));for(const issue of r.issues.slice(0,80))details.append(integrationEl('p','atlas-integration-issue',issue));root.append(details)}
+ const list=integrationEl('div','atlas-integration-review');const names=new Map(r.nodes.map(n=>[n.id,n.label]));
+ function group(title,items,kind){const section=integrationEl('section','');section.append(integrationEl('h4','',`${title} (${items.length})`));const bulk=integrationButton('Select all new',()=>{for(const ch of section.querySelectorAll('input[type=checkbox]:not(:disabled)'))ch.checked=true});section.append(bulk);
+  for(const item of items){const label=integrationEl('label','atlas-integration-choice');const cb=document.createElement('input');cb.type='checkbox';cb.dataset.kind=kind;cb.value=item.sourceKey;cb.checked=item.status==='new';cb.disabled=item.status==='existing';label.append(cb);label.append(integrationEl('span','',kind==='node'?`${item.label} · ${item.type}`:`${item.label} · ${names.get(item.source)||item.source} → ${names.get(item.target)||item.target}`));label.append(integrationEl('small','',item.status));section.append(label)}
+  list.append(section)}
+ group('Entities',r.nodes,'node');group('Relationships',r.edges,'edge');root.append(list);
+ const actions=integrationEl('div','atlas-integration-actions');actions.append(integrationButton('Import selected into investigation',()=>void integrationCommit(),'primary'));actions.append(integrationButton('Cancel',integrationClose));root.append(actions);integrationNote('Preview ready. No database changes have been made.')
+}
+async function integrationCommit(){if(!integrationPreview)return;const r=integrationPreview;
+ const checked=kind=>[...integrationBody.querySelectorAll(`input[data-kind="${kind}"]:checked`)].map(x=>x.value);
+ const nodeKeys=checked('node'),edgeKeys=checked('edge');if(!nodeKeys.length&&!edgeKeys.length){integrationNote('Select at least one new finding.','error');return}
+ if(!window.confirm(`Import ${nodeKeys.length} selected entities and ${edgeKeys.length} selected relationships? Only approved findings will be written.`))return;
+ integrationNote('Importing approved findings…');try{
+  const result=await api(`/api/projects/${encodeURIComponent(activeProjectId)}/imports/commit`,{method:'POST',body:JSON.stringify({...integrationCurrentPayload(),fingerprint:r.fingerprint,projectVersion:r.projectVersion,nodeKeys,edgeKeys})});
+  await activateServerProject(activeProjectId);integrationPreview=null;integrationClose();toast(`Imported ${result.addedNodes} entities and ${result.addedEdges} relationships.`);
+  if(result.addedNodes>1&&window.confirm('Arrange the network with Web layout now? This will reposition graph nodes; Undo can restore their previous positions.'))atlasArrange('web')
+ }catch(err){integrationNote('Import blocked: '+err.message+' · Preview again if the project changed.','error')}
+}
+async function integrationRenderProviders(){integrationBody.replaceChildren(integrationEl('p','atlas-integration-hint','Provider configuration is server-side; API secrets are never stored in the browser. File connectors are enabled by default.'));
+ try{const response=await api('/api/connectors');const list=integrationEl('div','atlas-integration-provider-list');for(const p of response.connectors){const row=integrationEl('div','atlas-integration-provider');row.append(integrationEl('strong','',p.name),integrationEl('span','',p.description),integrationEl('small','',p.enabled?'Available':'Disabled by server configuration'));list.append(row)}integrationBody.append(list)}catch(err){integrationNote('Cannot load connector registry: '+err.message,'error')}
+}
+function integrationOpen(tab='import'){integrationTab=tab;integrationOverlay.hidden=false;for(const b of integrationOverlay.querySelectorAll('[data-tab]'))b.classList.toggle('active',b.dataset.tab===tab);if(tab==='providers')void integrationRenderProviders();else integrationRenderForm()}
+for(const b of integrationOverlay.querySelectorAll('[data-tab]'))b.onclick=()=>integrationOpen(b.dataset.tab);
+opsMenu('Data', [['Import CSV / GraphML…',()=>integrationOpen('import'),''],['Connectors & providers…',()=>integrationOpen('providers'),'']]);
+const invRef=opsMenuRefs.find(x=>x.button.textContent==='Investigation');if(invRef){const b=integrationButton('Import research dataset…',()=>{opsCloseMenus();integrationOpen('import')});b.className='atlas-menu-item';invRef.popup.append(b)}
+const integrationPrevExecute=opsExecute;
+opsExecute=async function(raw){const args=opsTokens(String(raw||'').trim());if(args[0]?.toLowerCase()==='data'){opsPrint('atlas > '+raw,'prompt');if(args[1]==='import'){integrationOpen('import');return opsPrint('Opened dataset import panel.');}if(args[1]==='providers'){integrationOpen('providers');return opsPrint('Opened connector registry.')}return opsPrint('Usage: data import | data providers','error')}return integrationPrevExecute(raw)};
+opsCompletions.push('data import','data providers');
+// The v0.15 graph intelligence layer sets an older caption during initialization.
+// Always set the current release label last in the reproducible frontend pipeline.
+if(typeof opsBrandCaption!=='undefined'&&opsBrandCaption)opsBrandCaption.textContent='OSINT / INVESTIGATION / ANALYSIS · v0.18';
 
 void initializeBackend();
 
