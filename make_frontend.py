@@ -188,3 +188,6 @@ runpy.run_path(str(Path(__file__).parent / 'frontend_phase13_graph_intelligence_
 
 # Bounded, review-gated background research workflows (v0.16).
 runpy.run_path(str(Path(__file__).parent / 'frontend_phase14_workflow_patch.py'))
+
+# v0.17: saved case snapshots, collections, evidence records, reports and safe deletion.
+runpy.run_path(str(Path(__file__).parent / 'frontend_phase15_case_patch.py'))

@@ -11,18 +11,19 @@ from sqlalchemy.orm import sessionmaker
 from fastapi import FastAPI, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from sqlalchemy import select, text
+from sqlalchemy import select, text, delete
 from sqlalchemy.orm import Session, selectinload
 
 from .database import get_db
-from .models import Project, Node, Edge, TransformRun, AuditEvent, WorkflowRun
-from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, StartWorkflow, ApproveWorkflow
+from .models import Project, Node, Edge, TransformRun, AuditEvent, WorkflowRun, CaseSnapshot, CaseCollection, CaseSource
+from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest
 from . import providers, workflows
 from .contact_intel import inspect_email, inspect_phone
 from .social_intel import inspect_username
 from .analysis import analyze_project
 from .graph_intelligence import intelligence_overview, intelligence_path, intelligence_shared
 from .assistant import ai_status, build_context, call_ai
+from .case_reports import build_report
 from .security import auth_config, security_middleware
 from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 
@@ -37,7 +38,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="Atlas Research", description="Evidence-first OSINT research workbench", version="0.16.0", lifespan=lifespan)
+app = FastAPI(title="Atlas Research", description="Evidence-first OSINT research workbench", version="0.17.0", lifespan=lifespan)
 app.middleware("http")(security_middleware)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"] +
                    [h.strip() for h in os.environ.get("ATLAS_ALLOWED_HOSTS", "").split(",") if h.strip()])
@@ -338,3 +339,170 @@ def approve_workflow(project_id: str, run_id: str, payload: ApproveWorkflow, db:
     if not run or run.project_id != project_id:
         raise HTTPException(404, 'Workflow not found')
     return workflows.approve_run(run, p, payload.indices, payload.projectVersion, db)
+
+
+# ============== v0.17 Evidence & Case Management ==============
+def case_clock(value):
+    return value.isoformat() if value else ''
+
+
+def case_revision(project, version):
+    if project.version != version:
+        raise HTTPException(409, 'The project has changed. Reload and review the latest version before retrying.')
+
+
+def case_snapshot(db, project, name, note=''):
+    record = CaseSnapshot(id=str(uuid.uuid4()), project_id=project.id, name=name, note=note,
+                          graph_version=project.version, graph=serialize_project(project))
+    db.add(record)
+    return record
+
+
+@app.delete('/api/projects/{project_id}')
+def delete_project(project_id: str, payload: DeleteProjectRequest, db: Session = Depends(get_db)):
+    project = get_project(db, project_id)
+    case_revision(project, payload.projectVersion)
+    if payload.title != project.title:
+        raise HTTPException(422, 'The confirmation title does not match this investigation')
+    running = db.scalars(select(WorkflowRun).where(WorkflowRun.project_id == project_id,
+                                                 WorkflowRun.status.in_(['queued', 'running']))).first()
+    if running:
+        raise HTTPException(409, 'Cancel active workflows before deleting this investigation')
+    # Explicit child cleanup makes SQLite test behavior independent of FK PRAGMA;
+    # PostgreSQL also has cascade constraints as a second safety net.
+    for table in (WorkflowRun, CaseSnapshot, CaseCollection, CaseSource):
+        db.execute(delete(table).where(table.project_id == project_id))
+    db.delete(project)
+    db.add(AuditEvent(operation='project_deleted', project_id=project_id,
+                      details=f'previous_version={payload.projectVersion}'))
+    db.commit()
+    return {'deleted': True, 'id': project_id}
+
+
+@app.post('/api/projects/{project_id}/nodes/bulk-delete')
+def bulk_delete_nodes(project_id: str, payload: DeleteNodesRequest, db: Session = Depends(get_db)):
+    project = get_project(db, project_id)
+    case_revision(project, payload.projectVersion)
+    ids = set(payload.ids)
+    existing = {n.id for n in project.nodes}
+    if ids - existing:
+        raise HTTPException(422, f'Unknown entity IDs: {len(ids - existing)}')
+    # A recovery point is written in the same transaction as the deletion.
+    case_snapshot(db, project, f'Before deleting {len(ids)} nodes', 'Automatic pre-deletion snapshot')
+    dropped_edges = sum(e.source in ids or e.target in ids for e in project.edges)
+    project.edges[:] = [e for e in project.edges if e.source not in ids and e.target not in ids]
+    project.nodes[:] = [n for n in project.nodes if n.id not in ids]
+    for item in db.scalars(select(CaseCollection).where(CaseCollection.project_id == project_id)).all():
+        item.entity_ids = [x for x in item.entity_ids if x not in ids]
+    # Preserve original case source records as historical evidence; linked references
+    # are pruned so the UI never claims links to nonexistent live entities.
+    for item in db.scalars(select(CaseSource).where(CaseSource.project_id == project_id)).all():
+        item.entity_ids = [x for x in item.entity_ids if x not in ids]
+    project.version += 1
+    project.updated_at = datetime.now(timezone.utc)
+    db.add(AuditEvent(operation='nodes_bulk_deleted', project_id=project_id,
+                      details=f'nodes={len(ids)} edges={dropped_edges} version={project.version}'))
+    db.commit()
+    return {'deletedNodes': len(ids), 'deletedRelationships': dropped_edges, 'version': project.version,
+            'recoverySnapshotCreated': True}
+
+
+@app.get('/api/projects/{project_id}/snapshots')
+def list_case_snapshots(project_id: str, db: Session = Depends(get_db)):
+    get_project(db, project_id)
+    rows = db.scalars(select(CaseSnapshot).where(CaseSnapshot.project_id == project_id)
+                      .order_by(CaseSnapshot.created_at.desc())).all()
+    return [{'id': s.id, 'name': s.name, 'note': s.note, 'graphVersion': s.graph_version,
+             'entities': len(s.graph.get('nodes', [])), 'createdAt': case_clock(s.created_at)} for s in rows]
+
+
+@app.post('/api/projects/{project_id}/snapshots', status_code=201)
+def create_case_snapshot(project_id: str, payload: CreateSnapshotRequest, db: Session = Depends(get_db)):
+    project = get_project(db, project_id)
+    case_revision(project, payload.projectVersion)
+    record = case_snapshot(db, project, payload.name, payload.note)
+    db.add(AuditEvent(operation='snapshot_created', project_id=project_id, details=''))
+    db.commit()
+    return {'id': record.id, 'name': record.name, 'graphVersion': record.graph_version}
+
+
+@app.post('/api/projects/{project_id}/snapshots/{snapshot_id}/restore')
+def restore_case_snapshot(project_id: str, snapshot_id: str, payload: RestoreSnapshotRequest,
+                          db: Session = Depends(get_db)):
+    project = get_project(db, project_id)
+    case_revision(project, payload.projectVersion)
+    snapshot = db.get(CaseSnapshot, snapshot_id)
+    if not snapshot or snapshot.project_id != project_id:
+        raise HTTPException(404, 'Snapshot not found')
+    # Restoring must not lose the current state. Save it as a new recovery point.
+    case_snapshot(db, project, 'Before snapshot restoration', f'Restoring {snapshot.name}')
+    data = GraphData.model_validate({**snapshot.graph, 'version': project.version})
+    # Reuse the existing validated full-graph writer and optimistic revision checks.
+    result = save_project(project_id, data, db)
+    return {'restored': True, 'version': result['version']}
+
+
+@app.get('/api/projects/{project_id}/collections')
+def list_case_collections(project_id: str, db: Session = Depends(get_db)):
+    project = get_project(db, project_id)
+    valid = {n.id for n in project.nodes}
+    records = db.scalars(select(CaseCollection).where(CaseCollection.project_id == project_id)
+                         .order_by(CaseCollection.created_at.desc())).all()
+    return [{'id': c.id, 'name': c.name, 'entityIds': [x for x in c.entity_ids if x in valid],
+             'createdAt': case_clock(c.created_at)} for c in records]
+
+
+@app.post('/api/projects/{project_id}/collections', status_code=201)
+def create_case_collection(project_id: str, payload: CreateCollectionRequest, db: Session = Depends(get_db)):
+    project = get_project(db, project_id)
+    case_revision(project, payload.projectVersion)
+    if set(payload.entityIds) - {n.id for n in project.nodes}:
+        raise HTTPException(422, 'A selected entity no longer exists')
+    record = CaseCollection(id=str(uuid.uuid4()), project_id=project_id, name=payload.name,
+                            entity_ids=payload.entityIds)
+    db.add(record)
+    db.add(AuditEvent(operation='collection_created', project_id=project_id, details=''))
+    db.commit()
+    return {'id': record.id, 'name': record.name, 'entityIds': record.entity_ids}
+
+
+@app.delete('/api/projects/{project_id}/collections/{collection_id}')
+def delete_case_collection(project_id: str, collection_id: str, db: Session = Depends(get_db)):
+    get_project(db, project_id)
+    record = db.get(CaseCollection, collection_id)
+    if not record or record.project_id != project_id:
+        raise HTTPException(404, 'Collection not found')
+    db.delete(record)
+    db.commit()
+    return {'deleted': True}
+
+
+@app.get('/api/projects/{project_id}/sources')
+def list_case_sources(project_id: str, db: Session = Depends(get_db)):
+    get_project(db, project_id)
+    rows = db.scalars(select(CaseSource).where(CaseSource.project_id == project_id)
+                      .order_by(CaseSource.created_at.desc())).all()
+    return [{'id': s.id, 'title': s.title, 'url': s.url, 'citation': s.citation,
+             'notes': s.notes, 'entityIds': s.entity_ids, 'observedAt': s.observed_at,
+             'createdAt': case_clock(s.created_at)} for s in rows]
+
+
+@app.post('/api/projects/{project_id}/sources', status_code=201)
+def create_case_source(project_id: str, payload: CreateSourceRequest, db: Session = Depends(get_db)):
+    project = get_project(db, project_id)
+    if set(payload.entityIds) - {n.id for n in project.nodes}:
+        raise HTTPException(422, 'Unknown linked entity')
+    record = CaseSource(id=str(uuid.uuid4()), project_id=project_id, title=payload.title,
+                        url=payload.url, citation=payload.citation, notes=payload.notes,
+                        entity_ids=payload.entityIds, observed_at=payload.observedAt)
+    db.add(record)
+    db.add(AuditEvent(operation='source_record_added', project_id=project_id, details=''))
+    db.commit()
+    return {'id': record.id, 'title': record.title}
+
+
+@app.get('/api/projects/{project_id}/report')
+def report_case(project_id: str, db: Session = Depends(get_db)):
+    project = get_project(db, project_id)
+    source_rows = db.scalars(select(CaseSource).where(CaseSource.project_id == project_id)).all()
+    return build_report(project, source_rows)

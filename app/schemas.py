@@ -110,3 +110,61 @@ class StartWorkflow(BaseModel):
 class ApproveWorkflow(BaseModel):
     indices: list[int] = Field(default_factory=list, max_length=80)
     projectVersion: int = Field(ge=1)
+
+
+class DeleteProjectRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=150)
+    projectVersion: int = Field(ge=1)
+
+
+class DeleteNodesRequest(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=2000)
+    projectVersion: int = Field(ge=1)
+
+    @model_validator(mode='after')
+    def unique_ids(self):
+        if len(self.ids) != len(set(self.ids)):
+            raise ValueError('Duplicate entity IDs')
+        return self
+
+
+class CreateSnapshotRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=150)
+    note: str = Field(default='', max_length=1000)
+    projectVersion: int = Field(ge=1)
+
+
+class RestoreSnapshotRequest(BaseModel):
+    projectVersion: int = Field(ge=1)
+
+
+class CreateCollectionRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=150)
+    entityIds: list[str] = Field(min_length=1, max_length=2000)
+    projectVersion: int = Field(ge=1)
+
+    @model_validator(mode='after')
+    def unique_ids(self):
+        if len(self.entityIds) != len(set(self.entityIds)):
+            raise ValueError('Duplicate entity IDs')
+        return self
+
+
+class CreateSourceRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    url: str = Field(default='', max_length=1000)
+    citation: str = Field(default='', max_length=600)
+    notes: str = Field(default='', max_length=2000)
+    entityIds: list[str] = Field(default_factory=list, max_length=2000)
+    observedAt: str = Field(default='', max_length=50)
+
+    @model_validator(mode='after')
+    def validate_source(self):
+        from urllib.parse import urlsplit
+        if self.url:
+            parsed = urlsplit(self.url)
+            if parsed.scheme not in ('https', 'http') or not parsed.netloc:
+                raise ValueError('Source URL must be HTTP(S)')
+        if len(self.entityIds) != len(set(self.entityIds)):
+            raise ValueError('Duplicate linked entity IDs')
+        return self
