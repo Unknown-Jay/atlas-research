@@ -16,8 +16,8 @@ from sqlalchemy.orm import Session, selectinload
 
 from .database import get_db
 from .models import Project, Node, Edge, TransformRun, AuditEvent, WorkflowRun, CaseSnapshot, CaseCollection, CaseSource
-from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest
-from . import providers, workflows
+from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest, DataImportRequest, CommitDataImport
+from . import providers, workflows, data_integration, integration_registry
 from .contact_intel import inspect_email, inspect_phone
 from .social_intel import inspect_username
 from .analysis import analyze_project
@@ -38,7 +38,7 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="Atlas Research", description="Evidence-first OSINT research workbench", version="0.17.0", lifespan=lifespan)
+app = FastAPI(title="Atlas Research", description="Evidence-first OSINT research workbench", version="0.18.0", lifespan=lifespan)
 app.middleware("http")(security_middleware)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"] +
                    [h.strip() for h in os.environ.get("ATLAS_ALLOWED_HOSTS", "").split(",") if h.strip()])
@@ -506,3 +506,72 @@ def report_case(project_id: str, db: Session = Depends(get_db)):
     project = get_project(db, project_id)
     source_rows = db.scalars(select(CaseSource).where(CaseSource.project_id == project_id)).all()
     return build_report(project, source_rows)
+
+
+@app.post("/api/projects/{project_id}/imports/preview")
+def preview_bulk_import(project_id: str, payload: DataImportRequest, db: Session = Depends(get_db)):
+    p = get_project(db, project_id)
+    if payload.format in {s.strip() for s in os.getenv('ATLAS_DISABLED_CONNECTORS', '').split(',')}:
+        raise HTTPException(403, 'Connector disabled on this server')
+    try:
+        result = data_integration.prepare(payload, p)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    result["projectVersion"] = p.version
+    return result
+
+
+@app.post("/api/projects/{project_id}/imports/commit")
+def commit_bulk_import(project_id: str, payload: CommitDataImport, db: Session = Depends(get_db)):
+    # Reparse the exact data on commit. No trusting browser-supplied graph records.
+    if payload.format in {s.strip() for s in os.getenv('ATLAS_DISABLED_CONNECTORS', '').split(',')}:
+        raise HTTPException(403, 'Connector disabled on this server')
+    p = get_project(db, project_id)
+    if p.version != payload.projectVersion:
+        raise HTTPException(409, "Project was modified since import preview; review again")
+    try:
+        candidate = data_integration.prepare(payload, p)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if payload.fingerprint != candidate['fingerprint']:
+        raise HTTPException(409, "Import content changed since preview")
+    node_ids=set(payload.nodeKeys);edge_ids=set(payload.edgeKeys)
+    if len(node_ids)!=len(payload.nodeKeys) or len(edge_ids)!=len(payload.edgeKeys):
+        raise HTTPException(422, 'Repeated selection key')
+    if node_ids-set(n['sourceKey'] for n in candidate['nodes']):
+        raise HTTPException(422, 'Unknown selected node')
+    if edge_ids-set(e['sourceKey'] for e in candidate['edges']):
+        raise HTTPException(422, 'Unknown selected relationship')
+    chosen_nodes=[n for n in candidate['nodes'] if n['sourceKey'] in node_ids]
+    chosen_edges=[e for e in candidate['edges'] if e['sourceKey'] in edge_ids]
+    admissible={n.id for n in p.nodes}
+    admissible.update(n['id'] for n in chosen_nodes)
+    if any(e['source'] not in admissible or e['target'] not in admissible for e in chosen_edges):
+        raise HTTPException(422,'Select both endpoints of each imported relationship')
+    to_add_nodes=[n for n in chosen_nodes if n['status']=='new']
+    to_add_edges=[e for e in chosen_edges if e['status']=='new']
+    if len(p.nodes)+len(to_add_nodes)>2000 or len(p.edges)+len(to_add_edges)>8000:
+        raise HTTPException(422,'Project node/edge limits exceeded')
+    for n in to_add_nodes:
+        d=n['data'];p.nodes.append(Node(project_id=p.id,ordinal=len(p.nodes),id=d['id'],
+                        type=d['type'],label=d['label'],x=float(d.get('x',0)),y=float(d.get('y',0)),
+                        description=d.get('description',''),citation=d.get('citation',''),
+                        url=d.get('url',''),external_id=d.get('externalId','')))
+    for e in to_add_edges:
+        d=e['data'];p.edges.append(Edge(project_id=p.id,ordinal=len(p.edges),id=d['id'],
+                        source=d['source'],target=d['target'],label=d['label'],
+                        confidence=d['confidence'],citation=d.get('citation',''),
+                        url=d.get('url',''),notes=d.get('notes',''),provider=d.get('provider','Bulk import'),
+                        observed_at=d.get('observedAt','')))
+    if to_add_nodes or to_add_edges:
+        p.version+=1;p.updated_at=datetime.now(timezone.utc)
+        db.add(AuditEvent(operation='bulk_data_import',project_id=p.id,
+                          details=f"format={payload.format} nodes={len(to_add_nodes)} edges={len(to_add_edges)}"))
+        db.commit()
+    return {'addedNodes':len(to_add_nodes),'addedEdges':len(to_add_edges),'version':p.version,
+            'ignoredExisting':len(chosen_nodes)+len(chosen_edges)-len(to_add_nodes)-len(to_add_edges)}
+
+
+@app.get('/api/connectors')
+def list_registered_connectors():
+    return integration_registry.catalog()

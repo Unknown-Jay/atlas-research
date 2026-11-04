@@ -168,3 +168,19 @@ class CreateSourceRequest(BaseModel):
         if len(self.entityIds) != len(set(self.entityIds)):
             raise ValueError('Duplicate linked entity IDs')
         return self
+
+
+# v0.18 — bounded bulk dataset uploads, never remote URLs or executable plugins.
+class DataImportRequest(BaseModel):
+    format: Literal["csv", "graphml"]
+    nodesCsv: str = Field(default="", max_length=500000)
+    edgesCsv: str = Field(default="", max_length=500000)
+    graphml: str = Field(default="", max_length=500000)
+    mapping: dict[str,str] = Field(default_factory=dict, max_length=25)
+
+
+class CommitDataImport(DataImportRequest):
+    projectVersion: int = Field(ge=1)
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    nodeKeys: list[str] = Field(default_factory=list, max_length=1500)
+    edgeKeys: list[str] = Field(default_factory=list, max_length=4000)

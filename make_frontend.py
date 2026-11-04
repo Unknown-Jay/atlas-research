@@ -191,3 +191,6 @@ runpy.run_path(str(Path(__file__).parent / 'frontend_phase14_workflow_patch.py')
 
 # v0.17: saved case snapshots, collections, evidence records, reports and safe deletion.
 runpy.run_path(str(Path(__file__).parent / 'frontend_phase15_case_patch.py'))
+
+# v0.18: local dataset import + reviewed graph changes + network smart layouts.
+runpy.run_path(str(Path(__file__).parent / 'frontend_phase16_integration_patch.py'))
