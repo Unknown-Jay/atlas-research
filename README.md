@@ -1,3 +1,15 @@
+## Atlas v0.17 — Case Management
+
+- **Delete investigation:** `Investigation → Delete investigation…` (requires exact project name and revision confirmation). Export a backup first.
+- **Delete multiple nodes:** select a group using the existing graph selection tools, then click **Delete selected**. Atlas saves an automatic pre-deletion snapshot and removes connected relationships.
+- **Cases menu:** named graph snapshots, saved node collections, a source register, and printable source-linked HTML reports (browser Print → Save as PDF).
+- **Command console:** `case open`, `case snapshots`, `case collections`, `case sources`, `case report`, `case delete`, `graph delete selected`.
+- **Migration:** Alembic `0004_case_management`. Back up PostgreSQL before upgrading; credentials and existing project IDs do not change.
+
+See [Case Management documentation](docs/CASE_MANAGEMENT.md).
+
+---
+
 ## Atlas v0.15 — Graph Intelligence
 
 New, read-only network analysis: shortest paths, shared neighbors, connected components, structural clusters, top-connected entities and provenance-backed research leads. Open **Network analysis** on the graph, use **Graph → Graph intelligence**, or run `intel overview`, `intel path`, `intel shared`, `intel clusters`, `intel candidates` in the Operations Console. Results never auto-create links and cannot establish identity or ownership. See [Graph Intelligence](docs/GRAPH_INTELLIGENCE.md).

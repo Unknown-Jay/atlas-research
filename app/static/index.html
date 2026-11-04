@@ -793,12 +793,38 @@ button:focus-visible,[tabindex]:focus-visible,.input:focus-visible{outline:2px s
 .atlas-wf-footer{display:flex;justify-content:space-between;gap:14px;padding:12px 22px;border-top:1px solid #27333b;color:#8197a5;font-size:11px}
 @media(max-width:740px){.atlas-wf-body{grid-template-columns:1fr}.atlas-wf-panel:first-child{border-right:0;border-bottom:1px solid #27333b}.atlas-workflow-dialog{max-height:95vh}.atlas-wf-head{padding:14px}.atlas-wf-panel{padding:14px}}
 
+
+/* Atlas v0.17 — Blacksite case management; deliberately minimal. */
+.atlas-case-overlay[hidden]{display:none!important}
+.atlas-case-overlay{position:fixed;inset:0;z-index:3100;background:rgba(0,0,0,.77);backdrop-filter:blur(6px);display:grid;place-items:center;padding:20px}
+.atlas-case-dialog{width:min(930px,96vw);max-height:min(820px,92vh);display:flex;flex-direction:column;overflow:hidden;border:1px solid #334651;border-radius:8px;background:#090e14;box-shadow:0 22px 90px #000e,0 0 25px #20d3e113;color:#dee8ed;font-size:13px}
+.atlas-case-head{display:flex;align-items:center;gap:16px;padding:17px 22px;border-bottom:1px solid #27323e;background:#0d151e}
+.atlas-case-head strong{font-size:15px;letter-spacing:.075em}.atlas-case-head small{color:#8fa3af;display:block;margin-top:4px}
+.atlas-case-head button{margin-left:auto}
+.atlas-case-tabs{display:flex;gap:0;overflow-x:auto;padding:0 16px;border-bottom:1px solid #293843}
+.atlas-case-tabs button{border:0;border-bottom:2px solid transparent;background:transparent;color:#a9bcc6;padding:13px 14px;cursor:pointer;font:inherit;white-space:nowrap}
+.atlas-case-tabs button.active{border-color:#46c9d7;color:#eafaff;background:#162630}
+.atlas-case-body{overflow:auto;padding:20px 23px;min-height:270px}
+.atlas-case-row{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:13px 0;border-bottom:1px solid #22303a}
+.atlas-case-row:last-child{border-bottom:none}.atlas-case-row strong{display:block;font-size:13px;overflow-wrap:anywhere}.atlas-case-row small{display:block;color:#99adba;margin-top:5px;overflow-wrap:anywhere}
+.atlas-case-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.atlas-case-btn{border:1px solid #425561;border-radius:4px;background:#101b25;color:#e4eff2;padding:9px 12px;font:inherit;font-size:12px;cursor:pointer}
+.atlas-case-btn:hover,.atlas-case-btn:focus-visible{border-color:#56c8d8;color:#fff}
+.atlas-case-btn.primary{border-color:#3bc3d2;color:#8fecf1}.atlas-case-btn.danger{border-color:#9f5159;color:#ffd4d9;background:#291416}
+.atlas-case-btn:disabled{opacity:.5;cursor:not-allowed}.atlas-case-field{display:grid;gap:6px;margin-bottom:12px}.atlas-case-field label{font-size:11px;color:#afc0c8;letter-spacing:.04em}
+.atlas-case-field input,.atlas-case-field textarea{font:inherit;color:#e7f0f4;background:#090e14;border:1px solid #334855;border-radius:4px;padding:10px;width:100%;box-sizing:border-box}
+.atlas-case-field textarea{min-height:82px;resize:vertical}.atlas-case-summary{padding:12px 14px;background:#101b24;border:1px solid #283b44;border-radius:5px;margin:0 0 18px}
+.atlas-case-warning{border-left:2px solid #bd747b;color:#d9bdc0;padding:10px 12px;background:#2a171a;margin:12px 0}.atlas-case-note{color:#a5b9c2;font-size:12px;line-height:1.6;margin:10px 0}
+.atlas-case-footer{padding:11px 22px;border-top:1px solid #24333b;color:#a2b6bd;font-size:11px;display:flex;justify-content:space-between}
+.atlas-case-danger{display:flex;flex-direction:column;gap:8px;max-width:600px}
+.atlas-case-highlight{color:#75d5df}.atlas-case-section{margin-bottom:24px}.atlas-case-section h3{font-size:14px;margin:0 0 12px;font-weight:600}
+@media(max-width:700px){.atlas-case-overlay{padding:5px}.atlas-case-dialog{width:100%;max-height:98vh}.atlas-case-body{padding:13px}.atlas-case-row{display:block}.atlas-case-actions{margin-top:8px}}
+
 </style>
 </head>
 <body>
 <div class="app">
   <header class="top">
-    <div class="brand"><div class="brandicon">A<span style="color:#7dd6c4">·</span></div><div><div class="brandstrong">Atlas Research</div><div class="brandsub">OSINT investigation workbench · v0.16 · workflow automation</div></div></div>
+    <div class="brand"><div class="brandicon">A<span style="color:#7dd6c4">·</span></div><div><div class="brandstrong">Atlas Research</div><div class="brandsub">OSINT investigation workbench · v0.17 · evidence and case management</div></div></div>
     <div class="topbar">
       <button class="button primary" id="addEntity">＋ Entity</button>
       <button class="button" id="addEdge">＋ Connection</button>
@@ -2058,7 +2084,7 @@ document.addEventListener('keydown',ev=>{
 opsNewSession();opsMenuInit();
 // Keep the application chrome synchronized with this generated release.
 const opsBrandCaption=document.querySelector('.brandsub');
-if(opsBrandCaption)opsBrandCaption.textContent='OSINT / INVESTIGATION / ANALYSIS · v0.16';
+if(opsBrandCaption)opsBrandCaption.textContent='OSINT / INVESTIGATION / ANALYSIS · v0.17';
 
 // Atlas v0.13 — explicit, reviewable contact transforms; no automatic identity matching.
 const atlasContactLayer=document.createElement('div');
@@ -2627,6 +2653,130 @@ opsExecute=async function(raw){
 };
 opsCompletions.push('workflow open','workflow list','workflow run domain-footprint','workflow run username-profiles','workflow run email-infrastructure','workflow run phone-metadata');
 const wfAction=wfButton('Workflows',()=>void wfOpen());wfAction.title='Open bounded passive research workflow engine';opsControls.append(wfAction);
+
+// Atlas v0.17 Case Management. All writes use authenticated API and explicit review.
+// No arbitrary shell commands; no dynamic user content inserted as HTML.
+const caseOverlay=document.createElement('div');caseOverlay.className='atlas-case-overlay';caseOverlay.hidden=true;
+caseOverlay.innerHTML=`<section class="atlas-case-dialog" role="dialog" aria-modal="true" aria-labelledby="atlasCaseTitle"><div class="atlas-case-head"><div><strong id="atlasCaseTitle">CASE MANAGEMENT</strong><small id="atlasCaseSubtitle">Snapshots · Collections · Sources · Reports</small></div><button class="atlas-case-btn" type="button" id="atlasCaseClose" aria-label="Close case manager">✕ Close</button></div><div class="atlas-case-tabs" role="tablist" id="atlasCaseTabs"></div><div class="atlas-case-body" id="atlasCaseBody"></div><div class="atlas-case-footer"><span>ATLAS / CASE MANAGEMENT</span><span id="atlasCaseStatus" role="status">Ready</span></div></section>`;
+document.body.append(caseOverlay);
+const caseBody=document.getElementById('atlasCaseBody'),caseStatus=document.getElementById('atlasCaseStatus');
+const caseTabs=[['overview','Investigation'],['snapshots','Snapshots'],['collections','Collections'],['sources','Sources'],['report','Report']];
+let caseActiveTab='overview';
+function caseE(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=String(text);return el}
+function caseButton(label,cb,kind=''){const b=caseE('button','atlas-case-btn '+kind,label);b.type='button';b.onclick=cb;return b}
+function caseRow(title,subtitle,buttons=[]){const row=caseE('div','atlas-case-row'),left=caseE('div');left.append(caseE('strong','',title),caseE('small','',subtitle));const actions=caseE('div','atlas-case-actions');for(const b of buttons)actions.append(b);row.append(left,actions);return row}
+function caseField(label,placeholder='',multiline=false){const wrap=caseE('div','atlas-case-field'),caption=caseE('label','',label),input=document.createElement(multiline?'textarea':'input');if(!multiline)input.type='text';input.placeholder=placeholder;wrap.append(caption,input);return {wrap,input}}
+function caseHint(text){return caseE('p','atlas-case-note',text)}
+function caseMessage(text){caseStatus.textContent=text}
+function casePath(suffix=''){return `/api/projects/${encodeURIComponent(activeProjectId)}${suffix}`}
+function caseClose(){caseOverlay.hidden=true}
+document.getElementById('atlasCaseClose').onclick=caseClose;
+caseOverlay.addEventListener('pointerdown',ev=>{if(ev.target===caseOverlay)caseClose()});
+function caseOpen(tab='overview'){if(!activeProjectId){toast('Open a project first');return}caseActiveTab=tab;caseOverlay.hidden=false;void caseRender()}
+async function caseRender(){
+ const tabs=document.getElementById('atlasCaseTabs');tabs.replaceChildren();
+ for(const [id,title] of caseTabs){const b=caseButton(title,()=>{caseActiveTab=id;void caseRender()});b.className=id===caseActiveTab?'active':'';b.setAttribute('role','tab');b.setAttribute('aria-selected',String(id===caseActiveTab));tabs.append(b)}
+ caseBody.replaceChildren();caseMessage('Ready');
+ try{
+  if(caseActiveTab==='overview')return caseOverview();
+  if(caseActiveTab==='snapshots')return await caseSnapshots();
+  if(caseActiveTab==='collections')return await caseCollections();
+  if(caseActiveTab==='sources')return await caseSources();
+  if(caseActiveTab==='report')return await caseReport();
+ }catch(err){caseBody.append(caseHint('Unable to load case information: '+err.message));caseMessage('Error')}
+}
+function caseOverview(){
+ caseBody.append(caseE('h3','',project.title),caseHint(`Project ${activeProjectId} · Revision ${serverVersion} · ${project.nodes.length} entities · ${project.edges.length} relationships.`));
+ const area=caseE('div','atlas-case-section');area.append(caseE('h3','','Investigation management'),caseHint('Changes are saved to PostgreSQL. Use snapshots for recovery and export JSON for portable backups.'));
+ const actions=caseE('div','atlas-case-actions');actions.append(caseButton('Save case snapshot',()=>caseOpen('snapshots'),'primary'),caseButton('Printable report',()=>caseOpen('report')),caseButton('Export JSON backup',()=>$('exportJson').click()));area.append(actions);caseBody.append(area);
+ const danger=caseE('div','atlas-case-section');danger.append(caseE('h3','','Danger zone'),caseHint('Deleting a project permanently removes its graph, saved collections, snapshots, source records, and workflow history. Export a backup first.'));
+ danger.append(caseButton('Delete investigation…',()=>void caseDeleteProjectDialog(),'danger'));caseBody.append(danger);
+}
+async function caseDeleteProjectDialog(){
+ try{await settleWrites()}catch(err){caseMessage('Save or export unsaved changes first: '+err.message);return}
+ caseBody.replaceChildren();caseBody.append(caseE('h3','','Delete investigation'),caseE('div','atlas-case-warning','This action permanently deletes this investigation and its saved records. It cannot be undone in Atlas.'));
+ caseBody.append(caseHint('Type the exact project name to confirm: '+project.title));
+ const {wrap,input}=caseField('Confirmation name','Exact investigation name');caseBody.append(wrap);
+ const actions=caseE('div','atlas-case-actions');
+ actions.append(caseButton('Export JSON first',()=>$('exportJson').click()));
+ const confirm=caseButton('Permanently delete',async()=>{
+  if(input.value!==project.title){caseMessage('The confirmation name does not match');return}
+  if(!window.confirm('Final confirmation: permanently delete '+project.title+' and all its records?'))return;
+  confirm.disabled=true;
+  try{await api(casePath(),{method:'DELETE',body:JSON.stringify({title:project.title,projectVersion:serverVersion})});
+   serverReady=false;activeProjectId=null;serverVersion=null;desiredSnapshot=null;
+   let list=await api('/api/projects');let next=list[0];
+   if(!next)next=await api('/api/projects',{method:'POST',body:JSON.stringify({title:'Untitled research'})});
+   caseClose();await activateServerProject(next.id);toast('Investigation deleted');
+  }catch(err){caseMessage('Deletion failed: '+err.message);confirm.disabled=false}
+ },'danger');actions.append(confirm,caseButton('Cancel',()=>void caseRender()));caseBody.append(actions);input.focus();
+}
+async function caseSnapshots(){
+ const section=caseE('div','atlas-case-section');section.append(caseE('h3','','Save a recoverable case snapshot'),caseHint('A snapshot captures the current graph and its source metadata at one database revision.'));
+ const name=caseField('Snapshot name','Before research enrichment');const note=caseField('Notes (optional)','Purpose and context for this snapshot',true);section.append(name.wrap,note.wrap);
+ section.append(caseButton('Create snapshot',async()=>{try{await settleWrites();const title=name.input.value.trim();if(!title)return caseMessage('Enter a snapshot name');await api(casePath('/snapshots'),{method:'POST',body:JSON.stringify({name:title,note:note.input.value,projectVersion:serverVersion})});await caseRender();caseMessage('Snapshot saved')}catch(err){caseMessage('Unable to save: '+err.message)}},'primary'));
+ caseBody.append(section,caseE('h3','','Saved snapshots'));
+ const rows=await api(casePath('/snapshots'));
+ if(!rows.length)caseBody.append(caseHint('No snapshots recorded yet.'));
+ for(const s of rows){caseBody.append(caseRow(s.name,`${s.note||'No notes'} · ${s.entities} entities · revision ${s.graphVersion} · ${s.createdAt}`, [caseButton('Restore…',async()=>{
+  if(!window.confirm(`Restore "${s.name}"? Atlas will save a recovery snapshot of your current graph first.`))return;
+  try{await settleWrites();await api(casePath('/snapshots/'+encodeURIComponent(s.id)+'/restore'),{method:'POST',body:JSON.stringify({projectVersion:serverVersion})});await activateServerProject(activeProjectId);await caseRender();caseMessage('Snapshot restored; previous graph backed up')}catch(err){caseMessage('Restore failed: '+err.message)}
+ })]))}
+}
+async function caseCollections(){
+ const area=caseE('div','atlas-case-section');area.append(caseE('h3','','Create a named graph collection'),caseHint(`Currently selected: ${opsSelected.size} nodes. Collections remember the IDs of selected entities; they do not duplicate the research graph.`));
+ const name=caseField('Collection name','Infrastructure cluster');area.append(name.wrap);
+ area.append(caseButton('Save selected nodes as collection',async()=>{try{await settleWrites();if(!opsSelected.size)return caseMessage('Select some graph nodes first');const title=name.input.value.trim();if(!title)return caseMessage('Enter a collection name');await api(casePath('/collections'),{method:'POST',body:JSON.stringify({name:title,entityIds:[...opsSelected],projectVersion:serverVersion})});await caseRender();caseMessage('Collection saved')}catch(err){caseMessage(err.message)}},'primary'));
+ caseBody.append(area,caseE('h3','','Saved collections'));
+ const rows=await api(casePath('/collections'));if(!rows.length)caseBody.append(caseHint('No collections saved yet.'));
+ for(const c of rows)caseBody.append(caseRow(c.name,`${c.entityIds.length} entities · ${c.createdAt}`,[caseButton('Select on graph',()=>{opsSetSelection(c.entityIds);caseClose();toast(`${c.entityIds.length} nodes selected`)}),caseButton('Delete',async()=>{if(!confirm('Delete only the saved collection "'+c.name+'"? The underlying nodes stay in the graph.'))return;try{await api(casePath('/collections/'+encodeURIComponent(c.id)),{method:'DELETE'});await caseRender()}catch(err){caseMessage(err.message)}},'danger')]));
+}
+async function caseSources(){
+ const area=caseE('div','atlas-case-section');area.append(caseE('h3','','Register research source'),caseHint('Record a source independent of an individual graph edge. Link it to selected entities if needed.'));
+ const title=caseField('Source title','Document title / archive reference');const url=caseField('Public source URL (optional)','https://...');const citation=caseField('Citation / bibliographic reference','Publisher, title, date, page');const notes=caseField('Research notes','What does this source actually establish?',true);area.append(title.wrap,url.wrap,citation.wrap,notes.wrap);
+ area.append(caseButton('Register source',async()=>{try{if(!title.input.value.trim())return caseMessage('Enter a source title');await api(casePath('/sources'),{method:'POST',body:JSON.stringify({title:title.input.value.trim(),url:url.input.value.trim(),citation:citation.input.value.trim(),notes:notes.input.value,entityIds:[...opsSelected]})});await caseRender();caseMessage('Source registered')}catch(err){caseMessage('Cannot register source: '+err.message)}},'primary'));
+ caseBody.append(area,caseE('h3','','Case source register'));
+ const rows=await api(casePath('/sources'));if(!rows.length)caseBody.append(caseHint('No manually registered sources. Graph edge citations are still available in reports.'));
+ for(const s of rows){const buttons=[];if(s.url){const open=caseButton('Open source',()=>window.open(s.url,'_blank','noopener,noreferrer'));buttons.push(open)}caseBody.append(caseRow(s.title,`${s.citation||s.url||'No citation'} · ${s.entityIds.length} linked entities · ${s.notes||'No notes'}`,buttons))}
+}
+async function caseReport(){
+ caseBody.append(caseHint('This report is generated from the current saved database revision. It includes entity descriptions, relationship evidence, and registered source records, with explicit evidence limitations.'));
+ const report=await api(casePath('/report'));const m=report.summary;
+ caseBody.append(caseE('div','atlas-case-summary',`${m.entities} entities · ${m.relationships} relationships · ${m.sourceCoveragePercent}% source coverage · ${m.registeredSources} registered sources`));
+ const buttons=caseE('div','atlas-case-actions');
+ buttons.append(caseButton('Download printable HTML report',()=>{
+  const blob=new Blob([report.html],{type:'text/html;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='atlas-case-report-'+new Date().toISOString().slice(0,10)+'.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+ },'primary'));
+ buttons.append(caseButton('Preview report',()=>{const blob=new Blob([report.html],{type:'text/html;charset=utf-8'}),url=URL.createObjectURL(blob);window.open(url,'_blank','noopener,noreferrer');setTimeout(()=>URL.revokeObjectURL(url),120000)}));
+ buttons.append(caseButton('Export project JSON',()=>$('exportJson').click()));caseBody.append(buttons);
+ caseBody.append(caseHint('The HTML report can be printed or saved to PDF from your browser. A source citation does not by itself establish that a claim is true.'));
+}
+async function caseDeleteSelected(){
+ const ids=[...opsSelected];if(!ids.length){toast('Select nodes first using Shift-click or Select area');return}
+ const incident=project.edges.filter(e=>ids.includes(e.source)||ids.includes(e.target)).length;
+ if(!window.confirm(`Delete ${ids.length} selected entities and ${incident} associated relationships? Atlas will create a recovery snapshot first.`))return;
+ try{await settleWrites();const result=await api(casePath('/nodes/bulk-delete'),{method:'POST',body:JSON.stringify({ids,projectVersion:serverVersion})});
+  await activateServerProject(activeProjectId);toast(`Deleted ${result.deletedNodes} nodes and ${result.deletedRelationships} links. Recovery snapshot saved.`);
+ }catch(err){toast('Bulk deletion failed: '+err.message+' · Reload if the project has changed')}
+}
+// Native menu and console integration: adds actions to existing menus.
+function caseInsertMenu(menuName,label,handler){const ref=opsMenuRefs.find(x=>x.button.textContent===menuName);if(!ref)return;const el=caseButton(label,()=>{opsCloseMenus();handler()});el.className='atlas-menu-item';el.setAttribute('role','menuitem');ref.popup.append(el)}
+caseInsertMenu('Investigation','Manage case…',()=>caseOpen('overview'));
+caseInsertMenu('Investigation','Delete investigation…',()=>{caseOpen('overview');void caseDeleteProjectDialog()});
+caseInsertMenu('Edit','Delete selected entities…',()=>void caseDeleteSelected());
+caseInsertMenu('Tools','Case management…',()=>caseOpen('overview'));
+opsMenu('Cases', [['Manage case',()=>caseOpen('overview'),''],['Snapshots',()=>caseOpen('snapshots'),''],['Collections',()=>caseOpen('collections'),''],['Source register',()=>caseOpen('sources'),''],['Generate report',()=>caseOpen('report'),'']]);
+opsControls.append(caseButton('Delete selected',()=>void caseDeleteSelected(),'danger'));
+const caseOldExecute=opsExecute;
+opsExecute=async function(raw){const args=opsTokens(String(raw||'').trim());const first=(args[0]||'').toLowerCase();if(first!=='case'&&!(first==='graph'&&args[1]==='delete'))return caseOldExecute(raw);
+ opsPrint('atlas > '+raw,'prompt');const sub=(args[1]||'').toLowerCase();
+ if(first==='graph'&&sub==='delete'){await caseDeleteSelected();return opsPrint('Deletion requires interactive confirmation and saves a recovery snapshot.','muted')}
+ const tabs={open:'overview',snapshots:'snapshots',collections:'collections',sources:'sources',report:'report'};
+ if(sub in tabs){caseOpen(tabs[sub]);return opsPrint('Case management opened: '+sub)}
+ if(sub==='delete'){caseOpen('overview');await caseDeleteProjectDialog();return opsPrint('Project deletion requires exact-title confirmation.','muted')}
+ return opsPrint('Usage: case open | snapshots | collections | sources | report | delete | graph delete selected','error');
+};
+opsCompletions.push('case open','case snapshots','case collections','case sources','case report','case delete','graph delete selected');
 
 void initializeBackend();
 

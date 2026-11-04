@@ -93,3 +93,39 @@ class WorkflowRun(Base):
     approved_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class CaseSnapshot(Base):
+    """Immutable, manually or automatically captured research graph state."""
+    __tablename__ = 'case_snapshots'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'), index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(150), nullable=False)
+    note: Mapped[str] = mapped_column(String(1000), default='', nullable=False)
+    graph_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    graph: Mapped[dict] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class CaseCollection(Base):
+    """Named view of entity IDs; does not duplicate or own graph data."""
+    __tablename__ = 'case_collections'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'), index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(150), nullable=False)
+    entity_ids: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class CaseSource(Base):
+    """Explicit case source with original reference, context and linked graph IDs."""
+    __tablename__ = 'case_sources'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'), index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    url: Mapped[str] = mapped_column(String(1000), default='', nullable=False)
+    citation: Mapped[str] = mapped_column(String(600), default='', nullable=False)
+    notes: Mapped[str] = mapped_column(String(2000), default='', nullable=False)
+    entity_ids: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    observed_at: Mapped[str] = mapped_column(String(50), default='', nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
