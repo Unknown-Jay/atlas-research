@@ -1,3 +1,7 @@
+## v0.22 — Background Services & Durable Research Jobs
+
+This version separates research workflow execution and monitoring scheduling from FastAPI. Docker Compose now starts `db`, `web`, `worker`, and `scheduler`. Workflow results still require explicit analyst approval; no background job silently changes graph relationships. See [Background Services](docs/BACKGROUND_SERVICES.md). Use `docker compose up --build -d` (all services), and verify service health with `python -m scripts.check_background` after supplying your normal token.
+
 ## Atlas v0.19 — Temporal & Geospatial Intelligence
 
 Open **Spacetime** in the menu or run `time timeline`, `geo map`, `time add`, or `time compare` in the Operations Console. v0.19 introduces explicit dated observations, a bundled offline world map for manually entered latitude/longitude, timeline aggregation from graph/source/transform records, and historical comparison of saved graph snapshots. The graph's screen coordinates are never interpreted as geographic locations. See [Temporal & Geospatial Intelligence](docs/TEMPORAL_GEOSPATIAL.md).
