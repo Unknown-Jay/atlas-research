@@ -20,7 +20,7 @@ from .database import get_db
 from .version import VERSION
 from .models import Project, Node, Edge, TransformRun, AuditEvent, WorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
 from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest, DataImportRequest, CommitDataImport
-from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring, job_queue, intelligence_sources, commercial_intelligence, advanced_investigation
+from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring, job_queue, intelligence_sources, commercial_intelligence, advanced_investigation, osint_transforms
 from .contact_intel import inspect_email, inspect_phone
 from .social_intel import inspect_username
 from .analysis import analyze_project
@@ -318,6 +318,16 @@ async def social_username_inspection(payload: UsernameInspectQuery):
 @app.post("/api/transforms/intelligence", dependencies=[Depends(rate_limit)])
 async def public_intelligence_inspection(payload: intelligence_sources.IntelligenceQuery):
     return await intelligence_sources.inspect(payload.provider, payload.value)
+
+
+@app.get("/api/transforms/catalog")
+def osint_transform_catalog():
+    return osint_transforms.catalog()
+
+
+@app.post("/api/transforms/username-discovery", dependencies=[Depends(rate_limit)])
+async def discover_public_username(payload: osint_transforms.UsernameDiscoveryQuery):
+    return await osint_transforms.username_discovery(payload.username)
 
 
 @app.post("/api/transforms/optional-intelligence", dependencies=[Depends(rate_limit)])
