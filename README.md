@@ -325,3 +325,7 @@ python -m scripts.benchmark_graph --nodes 500 --edges 1200
 ```
 
 The API version and visible UI version now share `app/version.py`.
+
+### v0.23 — Large-Graph Performance
+
+The graph canvas now uses indexed relationship lookup, viewport culling, animation-frame redraws, adaptive zoom detail, reduced label collisions, and a one-hop **Focus selection** view. Parallel relationships are curved and the large-network overview displays a deterministic subset of on-screen connections (with the displayed/available count visible); all graph data is retained. Choose **Detailed** or zoom in to inspect all visible connections. The six existing graph layouts remain available. See [docs/LARGE_GRAPH_PERFORMANCE.md](docs/LARGE_GRAPH_PERFORMANCE.md). This is a frontend-only release with no database migration; existing 2,000-entity / 8,000-relationship limits remain.
