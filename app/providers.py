@@ -196,8 +196,23 @@ async def rdap(domain: str):
         if name:
             rows.append(finding("Organization", name, "domain registrar", url, "RDAP registrar entry",
                                 "A registrar is NOT necessarily the registrant or owner."))
+    # Only public registry event dates/statuses are summarized; contact details
+    # and registrant identity are deliberately excluded.
+    date_actions = {"registration": "registeredAt", "expiration": "expiresAt",
+                    "last changed": "lastChangedAt", "last update of rdap database": "rdapUpdatedAt"}
+    metadata = {"registryRdapUrl": url}
+    for event in data.get("events", [])[:40]:
+        if not isinstance(event, dict):
+            continue
+        action = str(event.get("eventAction") or "").lower()
+        date = str(event.get("eventDate") or "")[:48]
+        if action in date_actions and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:T[^\s]{1,35})?", date):
+            metadata.setdefault(date_actions[action], date)
+    metadata["rdapStatus"] = [v[:80] for v in (data.get("status") or [])[:10]
+                              if isinstance(v, str)]
     return {"provider": "RDAP", "subject": domain, "findings": rows[:MAX_FINDINGS],
-            "notice": "Only nameservers and registrar names are extracted; contact details are ignored."}
+            "metadata": metadata,
+            "notice": "Nameserver, registrar, and registry event summaries only; personal contact details are ignored. RDAP records are not proof of current control."}
 
 
 async def certificate_transparency(domain: str):
