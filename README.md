@@ -363,3 +363,14 @@ The API version and visible UI version now share `app/version.py`.
 ### v0.23 — Large-Graph Performance
 
 The graph canvas now uses indexed relationship lookup, viewport culling, animation-frame redraws, adaptive zoom detail, reduced label collisions, and a one-hop **Focus selection** view. Parallel relationships are curved and the large-network overview displays a deterministic subset of on-screen connections (with the displayed/available count visible); all graph data is retained. Choose **Detailed** or zoom in to inspect all visible connections. The six existing graph layouts remain available. See [docs/LARGE_GRAPH_PERFORMANCE.md](docs/LARGE_GRAPH_PERFORMANCE.md). This is a frontend-only release with no database migration; existing 2,000-entity / 8,000-relationship limits remain.
+
+
+### v0.28.1 — Public username discovery
+
+The Research menu includes **Public Username Discovery** and the command
+`discover username <handle>`. It checks exact public GitHub, GitLab and
+`.bsky.social` profile handles through the existing Atlas public adapters,
+then offers analyst-reviewed candidate relationships. Instagram, Facebook,
+X and Telegram links are **unchecked URL templates**, never importable findings.
+No API keys are needed. See `docs/PUBLIC_USERNAME_DISCOVERY_V028_1.md` for
+usage, rate limits and evidence restrictions.

@@ -23,3 +23,10 @@
 .atlas-sources-paid input{width:16px;min-width:16px;min-height:16px;margin:1px 0 0;accent-color:#439dac}
 
 .atlas-sources-actions button.primary:disabled{opacity:.42;cursor:not-allowed}
+
+/* v0.28.1: unchecked profile templates are visually separated from importable API findings. */
+.atlas-discovery-links{border-top:1px solid #314a55;padding:12px;margin-top:10px}
+.atlas-discovery-links>strong{color:#b9dfe7;font-size:12px}
+.atlas-discovery-link-list{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+.atlas-discovery-link-list a{display:inline-block;max-width:100%;overflow-wrap:anywhere;border:1px solid #3a525e;border-radius:3px;padding:7px 10px;color:#9bcdde;font-size:12px;text-decoration:underline}
+.atlas-discovery-link-list a:focus-visible{outline:2px solid #56b6c5;outline-offset:2px}
