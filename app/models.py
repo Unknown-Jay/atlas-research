@@ -149,3 +149,48 @@ class TemporalObservation(Base):
     source_url: Mapped[str] = mapped_column(String(1000), default='', nullable=False)
     notes: Mapped[str] = mapped_column(String(2000), default='', nullable=False)
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+class ResearchMonitor(Base):
+    """A scheduled, explicit read of one saved domain or username."""
+    __tablename__ = 'research_monitors'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'), index=True, nullable=False)
+    entity_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    subject_label: Mapped[str] = mapped_column(String(130), nullable=False)
+    kind: Mapped[str] = mapped_column(String(40), nullable=False)
+    interval_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=1440)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    status: Mapped[str] = mapped_column(String(30), nullable=False, default='idle')
+    last_hash: Mapped[str] = mapped_column(String(64), default='', nullable=False)
+    last_snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    last_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    running_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str] = mapped_column(String(200), default='', nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class MonitorCheck(Base):
+    """Immutable check history. A transient provider error never becomes a data-change alert."""
+    __tablename__ = 'monitor_checks'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'), index=True, nullable=False)
+    monitor_id: Mapped[str] = mapped_column(ForeignKey('research_monitors.id', ondelete='CASCADE'), index=True, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    baseline: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    change: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    source_url: Mapped[str] = mapped_column(String(1000), default='', nullable=False)
+    error: Mapped[str] = mapped_column(String(200), default='', nullable=False)
+
+
+class MonitorNotification(Base):
+    """In-app change notice with explicit acknowledgement; no email or webhook delivery."""
+    __tablename__ = 'monitor_notifications'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'), index=True, nullable=False)
+    monitor_id: Mapped[str] = mapped_column(ForeignKey('research_monitors.id', ondelete='CASCADE'), nullable=False)
+    check_id: Mapped[str] = mapped_column(ForeignKey('monitor_checks.id', ondelete='CASCADE'), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

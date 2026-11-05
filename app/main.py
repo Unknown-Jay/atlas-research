@@ -1,6 +1,7 @@
 """Atlas Research Phase 4 — local-first API with optional single-operator token."""
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+import asyncio
 from datetime import datetime, timezone
 from pathlib import Path
 import os
@@ -15,9 +16,9 @@ from sqlalchemy import select, text, delete, func
 from sqlalchemy.orm import Session, selectinload
 
 from .database import get_db
-from .models import Project, Node, Edge, TransformRun, AuditEvent, WorkflowRun, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation
+from .models import Project, Node, Edge, TransformRun, AuditEvent, WorkflowRun, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
 from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest, DataImportRequest, CommitDataImport
-from . import providers, workflows, data_integration, integration_registry, temporal_intel
+from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring
 from .contact_intel import inspect_email, inspect_phone
 from .social_intel import inspect_username
 from .analysis import analyze_project
@@ -35,10 +36,27 @@ CALLS = defaultdict(deque)
 async def lifespan(_app: FastAPI):
     # Fail closed before accepting requests when deployment requires a token.
     auth_config()
-    yield
+    # Explicitly opt in to unattended provider requests. Only one web worker supported.
+    stop = asyncio.Event()
+    background = None
+    if os.getenv('ATLAS_MONITORING_ENABLED', '0') == '1':
+        from .database import SessionLocal
+        with SessionLocal() as db:
+            monitoring.recover_interrupted(db)
+        background = asyncio.create_task(monitoring.scheduler(stop))
+    try:
+        yield
+    finally:
+        stop.set()
+        if background:
+            background.cancel()
+            try:
+                await background
+            except asyncio.CancelledError:
+                pass
 
 
-app = FastAPI(title="Atlas Research", description="Evidence-first OSINT research workbench", version="0.19.0", lifespan=lifespan)
+app = FastAPI(title="Atlas Research", description="Evidence-first OSINT research workbench", version="0.20.0", lifespan=lifespan)
 app.middleware("http")(security_middleware)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"] +
                    [h.strip() for h in os.environ.get("ATLAS_ALLOWED_HOSTS", "").split(",") if h.strip()])
@@ -370,7 +388,7 @@ def delete_project(project_id: str, payload: DeleteProjectRequest, db: Session =
         raise HTTPException(409, 'Cancel active workflows before deleting this investigation')
     # Explicit child cleanup makes SQLite test behavior independent of FK PRAGMA;
     # PostgreSQL also has cascade constraints as a second safety net.
-    for table in (WorkflowRun, CaseSnapshot, CaseCollection, CaseSource):
+    for table in (WorkflowRun, CaseSnapshot, CaseCollection, CaseSource, MonitorNotification, MonitorCheck, ResearchMonitor):
         db.execute(delete(table).where(table.project_id == project_id))
     db.delete(project)
     db.add(AuditEvent(operation='project_deleted', project_id=project_id,
@@ -640,3 +658,100 @@ def compare_temporal_snapshot(project_id: str, snapshot_id: str, db: Session = D
     if not snapshot or snapshot.project_id != project_id:
         raise HTTPException(404, 'Snapshot not found')
     return temporal_intel.snapshot_difference(project, snapshot)
+
+
+# Atlas v0.20 — persistent, review-only public-source monitoring.
+@app.get('/api/monitoring/catalog')
+def monitor_catalog():
+    return {'scheduledEnabled': os.getenv('ATLAS_MONITORING_ENABLED', '0') == '1',
+            'providers': [{'id': k, 'entityType': v[0], 'label': v[1]}
+                          for k, v in monitoring.KINDS.items()],
+            'minIntervalMinutes': 60, 'maxMonitorsPerProject': monitoring.MAX_MONITORS,
+            'notice': 'Provider checks are passive public-data requests. Provider may log the identifier queried.'}
+
+
+@app.get('/api/projects/{project_id}/monitors')
+def list_monitors(project_id: str, db: Session = Depends(get_db)):
+    project = get_project(db, project_id)
+    rows = db.scalars(select(ResearchMonitor).where(ResearchMonitor.project_id == project.id)
+                      .order_by(ResearchMonitor.created_at.desc())).all()
+    return [monitoring.monitor_dict(m) for m in rows]
+
+
+@app.post('/api/projects/{project_id}/monitors', status_code=201)
+def create_monitor(project_id: str, data: monitoring.MonitorCreate, db: Session = Depends(get_db)):
+    return monitoring.monitor_dict(monitoring.register(db, get_project(db, project_id), data))
+
+
+@app.post('/api/projects/{project_id}/monitors/{monitor_id}/state')
+def set_monitor_state(project_id: str, monitor_id: str, data: monitoring.MonitorState,
+                      db: Session = Depends(get_db)):
+    get_project(db, project_id)
+    m = monitoring.get_monitor(db, project_id, monitor_id)
+    if m.status == 'running':
+        raise HTTPException(409, 'Wait until the current provider check finishes')
+    m.enabled = data.enabled
+    if data.enabled:
+        m.next_due_at = monitoring.now()
+    db.add(AuditEvent(operation='monitor_state', project_id=project_id, details='enabled' if data.enabled else 'paused'))
+    db.commit()
+    return monitoring.monitor_dict(m)
+
+
+@app.post('/api/projects/{project_id}/monitors/{monitor_id}/run', dependencies=[Depends(rate_limit)])
+async def run_monitor_manually(project_id: str, monitor_id: str, db: Session = Depends(get_db)):
+    get_project(db, project_id)
+    m = monitoring.get_monitor(db, project_id, monitor_id)
+    if m.status == 'running' and (m.running_since is None or monitoring.now() - monitoring.aware(m.running_since) < __import__('datetime').timedelta(minutes=5)):
+        raise HTTPException(409, 'Monitor is already running')
+    if m.last_checked_at and monitoring.now() - monitoring.aware(m.last_checked_at) < __import__('datetime').timedelta(seconds=60):
+        raise HTTPException(429, 'Wait at least 60 seconds between manual checks')
+    # Uses its own short-lived sessions; no session is held open across network IO.
+    result = await monitoring.run_check(monitor_id)
+    if result is None:
+        raise HTTPException(409, 'Monitor unavailable; its entity may have been removed')
+    return result
+
+
+@app.get('/api/projects/{project_id}/monitors/{monitor_id}/history')
+def monitor_history(project_id: str, monitor_id: str, db: Session = Depends(get_db)):
+    get_project(db, project_id)
+    monitoring.get_monitor(db, project_id, monitor_id)
+    rows = db.scalars(select(MonitorCheck).where(MonitorCheck.project_id == project_id,
+                       MonitorCheck.monitor_id == monitor_id)
+                      .order_by(MonitorCheck.checked_at.desc()).limit(100)).all()
+    return [monitoring.check_dict(row) for row in rows]
+
+
+@app.get('/api/projects/{project_id}/monitor-notifications')
+def monitor_notifications(project_id: str, db: Session = Depends(get_db)):
+    get_project(db, project_id)
+    rows = db.scalars(select(MonitorNotification).where(MonitorNotification.project_id == project_id)
+                     .order_by(MonitorNotification.created_at.desc()).limit(100)).all()
+    return [monitoring.notice_dict(row) for row in rows]
+
+
+@app.post('/api/projects/{project_id}/monitor-notifications/{notification_id}/read')
+def mark_monitor_notification(project_id: str, notification_id: str, db: Session = Depends(get_db)):
+    get_project(db, project_id)
+    row = db.get(MonitorNotification, notification_id)
+    if not row or row.project_id != project_id:
+        raise HTTPException(404, 'Monitoring notification not found')
+    row.read = True
+    db.commit()
+    return {'id': row.id, 'read': True}
+
+
+@app.delete('/api/projects/{project_id}/monitors/{monitor_id}')
+def delete_monitor(project_id: str, monitor_id: str, db: Session = Depends(get_db)):
+    get_project(db, project_id)
+    m = monitoring.get_monitor(db, project_id, monitor_id)
+    if m.status == 'running':
+        raise HTTPException(409, 'Cannot remove a monitor during a provider check')
+    # In SQLite as well as PostgreSQL, remove children before parent.
+    db.execute(delete(MonitorNotification).where(MonitorNotification.monitor_id == monitor_id))
+    db.execute(delete(MonitorCheck).where(MonitorCheck.monitor_id == monitor_id))
+    db.delete(m)
+    db.add(AuditEvent(operation='monitor_deleted', project_id=project_id, details=m.kind))
+    db.commit()
+    return {'deleted': True}
