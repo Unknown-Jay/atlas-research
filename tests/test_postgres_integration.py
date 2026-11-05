@@ -25,7 +25,7 @@ def test_postgres_persistence_and_optimistic_revision():
     with engine.connect() as conn:
         assert conn.execute(text('SELECT current_database()')).scalar_one() == 'atlas_test'
         # CI must run Alembic before test collection.
-        assert conn.execute(text('SELECT version_num FROM alembic_version')).scalar_one() == '0006'
+        assert conn.execute(text('SELECT version_num FROM alembic_version')).scalar_one() == '0007'
     headers = {}
     if os.environ.get('ATLAS_API_TOKEN'):
         headers['Authorization'] = 'Bearer ' + os.environ['ATLAS_API_TOKEN']
@@ -61,3 +61,34 @@ def test_postgres_persistence_and_optimistic_revision():
                     'title':'v0.21 disposable PostgreSQL integration',
                     'projectVersion':current.json()['version']}, headers=headers)
                 assert removal.status_code == 200, removal.text
+
+
+def test_postgres_durable_job_claim_and_recovery():
+    """Run only in the disposable PostgreSQL CI database, after migration 0007."""
+    from sqlalchemy import select
+    from app.database import engine
+    from app.models import Project, BackgroundJob
+    from app import job_queue
+    from sqlalchemy.orm import Session
+    import uuid
+    pid = str(uuid.uuid4())
+    with Session(engine) as db:
+        db.add(Project(id=pid, title='Disposable lease test', version=1))
+        db.commit()
+    try:
+        with Session(engine) as db:
+            row = job_queue.enqueue(db, project_id=pid,kind='workflow',target_id=str(uuid.uuid4()))
+            job_id = row.id
+            db.commit()
+        with Session(engine) as first:
+            a = job_queue.claim(first,owner='postgres-ci-1')
+            assert a and a['id'] == job_id
+        with Session(engine) as second:
+            assert job_queue.claim(second,owner='postgres-ci-2') is None
+        with Session(engine) as db:
+            assert job_queue.finish(db, a['id'], a['token']) is True
+            assert db.get(BackgroundJob, job_id).status == 'completed'
+    finally:
+        with Session(engine) as db:
+            db.delete(db.get(Project,pid))
+            db.commit()

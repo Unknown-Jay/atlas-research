@@ -12,6 +12,7 @@ from collections import defaultdict, deque
 from datetime import datetime, timezone
 import time
 import uuid
+from contextvars import ContextVar
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -22,6 +23,12 @@ from .contact_intel import inspect_email, inspect_phone
 from .models import Project, Node, Edge, TransformRun, AuditEvent, WorkflowRun
 from .schemas import NodeData, EdgeData
 from .social_intel import inspect_username
+from . import job_queue
+
+WORKER_LEASE = ContextVar("atlas_worker_lease", default=None)
+
+class LeaseLost(RuntimeError):
+    pass
 
 TEMPLATES = {
     'domain-footprint': {'label': 'Domain footprint', 'type': 'Domain',
@@ -143,6 +150,9 @@ def _write_state(factory, run_id: str, **changes):
         run = db.get(WorkflowRun, run_id)
         if not run:
             return None
+        lease = WORKER_LEASE.get()
+        if lease is not None and not job_queue.owned(db, target_id=run_id, kind='workflow', token=lease):
+            raise LeaseLost('Background job lease no longer held')
         for name, value in changes.items():
             setattr(run, name, value)
         run.updated_at = datetime.now(timezone.utc)
@@ -163,6 +173,9 @@ async def _execute_run(run_id: str, factory, stop: asyncio.Event):
         async with RUN_LIMIT:
             data = _read_run(factory, run_id)
             if not data:
+                return
+            if data['cancelRequested']:
+                _write_state(factory, run_id, status='cancelled')
                 return
             _write_state(factory, run_id, status='running')
             template = TEMPLATES[data['template']]
@@ -236,8 +249,14 @@ async def _execute_run(run_id: str, factory, stop: asyncio.Event):
                                  errors=list(errors))
             status = 'cancelled' if stop.is_set() else ('awaiting_review' if findings else 'failed' if errors else 'completed')
             _write_state(factory, run_id, status=status, steps=steps, findings=findings, errors=errors)
+    except LeaseLost:
+        # Stale workers must never overwrite results from a reclaimed lease.
+        return
     except asyncio.CancelledError:
-        _write_state(factory, run_id, status='cancelled')
+        try:
+            _write_state(factory, run_id, status='cancelled')
+        except LeaseLost:
+            pass
     finally:
         TASKS.pop(run_id, None)
         CANCEL_EVENTS.pop(run_id, None)
@@ -254,7 +273,8 @@ def cancel_run(run: WorkflowRun):
     if run.status not in ('queued', 'running'):
         raise HTTPException(409, 'Workflow is no longer active')
     run.cancel_requested = True
-    run.status = 'cancelled'
+    if not (job_queue.external_mode() and run.status == 'running'):
+        run.status = 'cancelled'
     stop = CANCEL_EVENTS.get(run.id)
     if stop:
         stop.set()

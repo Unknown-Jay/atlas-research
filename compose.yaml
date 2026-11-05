@@ -17,6 +17,7 @@ services:
     logging:
       options: {max-size: "10m", max-file: "3"}
   web:
+    image: atlas-research:v0.22
     build: .
     restart: unless-stopped
     init: true
@@ -28,6 +29,7 @@ services:
       ATLAS_API_TOKEN: ${ATLAS_API_TOKEN:?Set ATLAS_API_TOKEN in .env, 24 or more characters}
       ATLAS_REQUIRE_TOKEN: "1"
       ATLAS_MONITORING_ENABLED: ${ATLAS_MONITORING_ENABLED:-0}
+      ATLAS_BACKGROUND_MODE: external
       ATLAS_AI_PROVIDER: ${ATLAS_AI_PROVIDER:-off}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ATLAS_OPENAI_MODEL: ${ATLAS_OPENAI_MODEL:-gpt-6-luna}
@@ -45,6 +47,46 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+    logging:
+      options: {max-size: "10m", max-file: "3"}
+  worker:
+    image: atlas-research:v0.22
+    build: .
+    command: ["python", "-m", "app.background_services", "worker"]
+    restart: unless-stopped
+    init: true
+    depends_on:
+      web: {condition: service_healthy}
+    environment:
+      DATABASE_URL: postgresql+psycopg://atlas@db:5432/atlas
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      ATLAS_BACKGROUND_MODE: external
+      ATLAS_MONITORING_ENABLED: ${ATLAS_MONITORING_ENABLED:-0}
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      options: {max-size: "10m", max-file: "3"}
+  scheduler:
+    image: atlas-research:v0.22
+    build: .
+    command: ["python", "-m", "app.background_services", "scheduler"]
+    restart: unless-stopped
+    init: true
+    depends_on:
+      web: {condition: service_healthy}
+    environment:
+      DATABASE_URL: postgresql+psycopg://atlas@db:5432/atlas
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      ATLAS_BACKGROUND_MODE: external
+      ATLAS_MONITORING_ENABLED: ${ATLAS_MONITORING_ENABLED:-0}
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
     logging:
       options: {max-size: "10m", max-file: "3"}
 volumes:

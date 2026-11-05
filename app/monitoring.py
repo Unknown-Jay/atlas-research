@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from datetime import datetime, timezone, timedelta
+from contextvars import ContextVar
 from typing import Literal
 
 from fastapi import HTTPException
@@ -20,6 +21,9 @@ from sqlalchemy.orm import Session
 from . import providers, social_intel
 from .database import SessionLocal
 from .models import ResearchMonitor, MonitorCheck, MonitorNotification, AuditEvent, Node
+from . import job_queue
+
+WORKER_LEASE = ContextVar("atlas_monitor_lease", default=None)
 
 KINDS = {
     'dns-a': ('Domain', 'DNS A records'),
@@ -226,6 +230,10 @@ async def run_check(monitor_id: str, *, scheduled: bool = False) -> dict | None:
     with SessionLocal() as db:
         m = db.get(ResearchMonitor, monitor_id)
         if m is None:
+            return None
+        lease = WORKER_LEASE.get()
+        if lease is not None and not job_queue.owned(db, target_id=monitor_id, kind='monitor', token=lease):
+            # A worker whose lease expired must not publish an obsolete result.
             return None
         previous = m.last_snapshot
         baseline = previous is None

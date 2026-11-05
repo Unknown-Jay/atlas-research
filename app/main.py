@@ -18,9 +18,9 @@ from sqlalchemy.orm import Session, selectinload
 
 from .database import get_db
 from .version import VERSION
-from .models import Project, Node, Edge, TransformRun, AuditEvent, WorkflowRun, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
+from .models import Project, Node, Edge, TransformRun, AuditEvent, WorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
 from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest, DataImportRequest, CommitDataImport
-from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring
+from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring, job_queue
 from .contact_intel import inspect_email, inspect_phone
 from .social_intel import inspect_username
 from .analysis import analyze_project
@@ -42,7 +42,7 @@ async def lifespan(_app: FastAPI):
     stop = asyncio.Event()
     background = None
     _app.state.monitoring_task = None
-    if os.getenv('ATLAS_MONITORING_ENABLED', '0') == '1':
+    if os.getenv('ATLAS_MONITORING_ENABLED', '0') == '1' and not job_queue.external_mode():
         from .database import SessionLocal
         with SessionLocal() as db:
             monitoring.recover_interrupted(db)
@@ -132,7 +132,7 @@ def ready(db: Session = Depends(get_db)):
     except Exception:
         raise HTTPException(503, "Database not ready") from None
     task = getattr(app.state, "monitoring_task", None)
-    if os.getenv("ATLAS_MONITORING_ENABLED", "0") == "1" and (task is None or task.done()):
+    if os.getenv("ATLAS_MONITORING_ENABLED", "0") == "1" and not job_queue.external_mode() and (task is None or task.done()):
         raise HTTPException(503, "Monitoring scheduler not ready")
     return {"status": "ready", "database": "connected"}
 
@@ -143,7 +143,8 @@ def build_information():
     frontend = STATIC_DIR / "index.html"
     return {"version": VERSION,
             "frontendSha256": sha256(frontend.read_bytes()).hexdigest() if frontend.exists() else None,
-            "monitoringEnabled": os.getenv("ATLAS_MONITORING_ENABLED", "0") == "1"}
+            "monitoringEnabled": os.getenv("ATLAS_MONITORING_ENABLED", "0") == "1",
+            "backgroundMode": "external" if job_queue.external_mode() else "embedded"}
 
 
 @app.get("/api/metrics", include_in_schema=False)
@@ -308,23 +309,31 @@ async def start_workflow(project_id: str, payload: StartWorkflow, db: Session = 
     inputs = workflows.ensure_inputs(p, payload.template, payload.entityIds)
     active = db.scalars(select(WorkflowRun).where(WorkflowRun.project_id == project_id,
                                     WorkflowRun.status.in_(['queued','running']))).all()
-    # In-process workers cannot survive a restart. Mark abandoned runs as interrupted.
-    for old in active:
-        if old.id not in workflows.TASKS:
-            old.status = 'interrupted'
-    active = [old for old in active if old.id in workflows.TASKS]
-    if len(active) >= 2:
-        raise HTTPException(429, "Only two active workflows per investigation")
+    if job_queue.external_mode():
+        # Active runs persist across web restarts; workers reclaim expired leases.
+        if len(active) >= 2:
+            raise HTTPException(429, 'Only two active workflows per investigation')
+    else:
+        for old in active:
+            if old.id not in workflows.TASKS:
+                old.status = 'interrupted'
+        active = [old for old in active if old.id in workflows.TASKS]
+        if len(active) >= 2:
+            raise HTTPException(429, 'Only two active workflows per investigation')
     run = WorkflowRun(id=str(uuid.uuid4()), project_id=project_id, template=payload.template,
                       status='queued', inputs=inputs, steps=[], findings=[], errors=[],
                       max_retries=payload.maxRetries, cancel_requested=False, approved_count=0)
     db.add(run)
     db.add(AuditEvent(operation='workflow_started', project_id=project_id,
                       details=f'run={run.id} template={run.template} inputs={len(inputs)}'))
-    db.commit()
-    # Make a separate session per background worker; never reuse the request's session.
-    factory = sessionmaker(bind=db.get_bind(), expire_on_commit=False)
-    workflows.schedule_run(run.id, factory)
+    if job_queue.external_mode():
+        job_queue.enqueue(db, project_id=project_id, kind='workflow', target_id=run.id)
+        db.commit()
+    else:
+        db.commit()
+        # Local development remains compatible with the earlier embedded runner.
+        factory = sessionmaker(bind=db.get_bind(), expire_on_commit=False)
+        workflows.schedule_run(run.id, factory)
     return workflows.workflow_dict(run)
 
 
@@ -335,7 +344,7 @@ def read_workflow(project_id: str, run_id: str, db: Session = Depends(get_db)):
     if not run or run.project_id != project_id:
         raise HTTPException(404, "Workflow not found")
     # An interrupted local worker cannot continue after application restart.
-    if run.status in ('queued','running') and run.id not in workflows.TASKS:
+    if not job_queue.external_mode() and run.status in ('queued','running') and run.id not in workflows.TASKS:
         run.status = 'interrupted'
         db.commit()
     return workflows.workflow_dict(run, details=True)
@@ -348,6 +357,8 @@ def stop_workflow(project_id: str, run_id: str, db: Session = Depends(get_db)):
     if not run or run.project_id != project_id:
         raise HTTPException(404, "Workflow not found")
     workflows.cancel_run(run)
+    if job_queue.external_mode():
+        job_queue.cancel_queued(db, kind='workflow', target_id=run.id)
     db.commit()
     return {"cancelRequested": True}
 
@@ -405,7 +416,7 @@ def delete_project(project_id: str, payload: DeleteProjectRequest, db: Session =
         raise HTTPException(409, 'Cancel active workflows before deleting this investigation')
     # Explicit child cleanup makes SQLite test behavior independent of FK PRAGMA;
     # PostgreSQL also has cascade constraints as a second safety net.
-    for table in (WorkflowRun, CaseSnapshot, CaseCollection, CaseSource, MonitorNotification, MonitorCheck, ResearchMonitor):
+    for table in (WorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, MonitorNotification, MonitorCheck, ResearchMonitor):
         db.execute(delete(table).where(table.project_id == project_id))
     db.delete(project)
     db.add(AuditEvent(operation='project_deleted', project_id=project_id,
@@ -723,6 +734,11 @@ async def run_monitor_manually(project_id: str, monitor_id: str, db: Session = D
         raise HTTPException(409, 'Monitor is already running')
     if m.last_checked_at and monitoring.now() - monitoring.aware(m.last_checked_at) < __import__('datetime').timedelta(seconds=60):
         raise HTTPException(429, 'Wait at least 60 seconds between manual checks')
+    if job_queue.external_mode():
+        job = job_queue.enqueue(db, project_id=project_id, kind='monitor', target_id=monitor_id)
+        db.commit()
+        return Response(content=__import__('json').dumps({'status':'queued','jobId':job.id}),
+                        media_type='application/json', status_code=202)
     # Uses its own short-lived sessions; no session is held open across network IO.
     result = await monitoring.run_check(monitor_id)
     if result is None:
@@ -772,3 +788,19 @@ def delete_monitor(project_id: str, monitor_id: str, db: Session = Depends(get_d
     db.add(AuditEvent(operation='monitor_deleted', project_id=project_id, details=m.kind))
     db.commit()
     return {'deleted': True}
+
+
+@app.get('/api/projects/{project_id}/background-jobs')
+def background_jobs(project_id: str, db: Session = Depends(get_db)):
+    get_project(db, project_id)
+    rows = db.scalars(select(BackgroundJob).where(BackgroundJob.project_id == project_id)
+                      .order_by(BackgroundJob.created_at.desc()).limit(50)).all()
+    return [job_queue.as_dict(row) for row in rows]
+
+
+@app.get('/api/system/background')
+def background_status(db: Session = Depends(get_db)):
+    """Non-secret operations status; never returns provider inputs or credentials."""
+    return {'mode': 'external' if job_queue.external_mode() else 'embedded',
+            'services': job_queue.service_status(db) if job_queue.external_mode() else {},
+            'monitoringEnabled': os.getenv('ATLAS_MONITORING_ENABLED', '0') == '1'}
