@@ -51,3 +51,10 @@
 .atlas-adv-brief-stat{padding:10px;background:#10212a;border:1px solid #32505b;display:grid;gap:4px}
 .atlas-adv-brief-stat strong{font-size:18px;color:#dff7f9;font-variant-numeric:tabular-nums}
 .atlas-adv-brief-stat small{font-size:11px;color:#93b5bf}
+
+/* v0.29.1 deterministic evidence-linked analysis. */
+.atlas-adv-ai-state{padding:11px 13px;border:1px solid #376473;background:#10232b;display:grid;gap:3px;min-width:0;flex:1}
+.atlas-adv-ai-state strong{color:#d8f3f5;font-size:12px}
+.atlas-adv-ai-state small{color:#a1bec8;font-size:11px}
+.atlas-adv-analysis-summary{padding:12px 14px;border-left:2px solid #4bb5c3;background:#10232b;color:#d5e6ea}
+.atlas-adv-unsourced{color:#d7b18c!important}

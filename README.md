@@ -1,3 +1,7 @@
+## Atlas v0.29.1 — AI-Ready Investigation Analysis
+
+**Research → Advanced Investigation → Analysis** (or `investigate analyze`) generates a deterministic, evidence-linked overview, saved-claim review observations and follow-up research questions. The view is read-only, displays source-edge references, and requires **no** OpenAI API key or external model. It explicitly distinguishes saved graph assertions from verified facts. The existing optional OpenAI/Ollama assistant is unchanged and **not invoked by this workspace**. See [`docs/AI_READY_ANALYSIS_V029_1.md`](docs/AI_READY_ANALYSIS_V029_1.md).
+
 ## Atlas v0.29.0 — Source-linked Investigation Briefing
 
 Open **Research → Advanced Investigation → Briefing** (or `investigate brief`) to review central graph anchors, low-degree structural connectors, saved-evidence correlation signals, and targeted metadata/research gaps. The briefing is read-only, local, bounded and reproducible: no automatic conclusions, merges, network lookups, or AI calls. It never treats multiple publisher domains as independent verification or network position as evidence of ownership. See [Investigation Briefing v0.29](docs/INVESTIGATION_BRIEFING_V029.md). No new API keys, dependencies or migrations.
@@ -404,3 +408,7 @@ See `docs/CONTEXTUAL_GRAPH_TRANSFORMS_V028_3.md` for supported transforms, opera
 ### Atlas v0.28.4 — Multi-step infrastructure research
 
 From a Domain entity, run **Domain → IP → ASN / Threat** using its contextual-transform menu or the existing Workflows panel. The persisted, cancellable workflow resolves up to two *public* A/AAAA addresses per domain, investigates routing via RIPEstat and community reports via OTX/AbuseIPDB, and presents a deduplicated, evidence-linked review. IP-derived findings require approval of their DNS parent, creating accurate two-hop graph edges rather than direct domain-to-threat attribution. The workflow performs no scans, no automated imports and no inference of shared ownership; the v0.28.2 API keys remain optional. See [`docs/MULTISTEP_INFRASTRUCTURE_WORKFLOW_V028_4.md`](docs/MULTISTEP_INFRASTRUCTURE_WORKFLOW_V028_4.md).
+
+### v0.29.1 — AI-Ready Investigation Analysis
+
+**Research → Advanced Investigation → Analysis** (or `investigate analyze`) now generates a deterministic, evidence-linked overview, saved-claim review observations and follow-up research questions. The view is read-only, displays source-edge references, and requires **no** OpenAI API key or external model. It explicitly distinguishes saved graph assertions from verified facts. The existing optional OpenAI/Ollama assistant integration is unchanged and is **not invoked by this workspace**. See [`docs/AI_READY_ANALYSIS_V029_1.md`](docs/AI_READY_ANALYSIS_V029_1.md).
