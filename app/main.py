@@ -20,7 +20,7 @@ from .database import get_db
 from .version import VERSION
 from .models import Project, Node, Edge, TransformRun, AuditEvent, WorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
 from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest, DataImportRequest, CommitDataImport
-from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring, job_queue, intelligence_sources, commercial_intelligence, advanced_investigation, osint_transforms, infrastructure_intel
+from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring, job_queue, intelligence_sources, commercial_intelligence, advanced_investigation, osint_transforms, infrastructure_intel, evidence_correlation
 from .contact_intel import inspect_email, inspect_phone
 from .social_intel import inspect_username
 from .analysis import analyze_project
@@ -222,6 +222,11 @@ def investigation_resolve(project_id: str, db: Session = Depends(get_db)):
 @app.get('/api/projects/{project_id}/investigation/evidence-audit')
 def investigation_evidence_audit(project_id: str, db: Session = Depends(get_db)):
     return advanced_investigation.evidence_audit(get_project(db, project_id))
+
+
+@app.get('/api/projects/{project_id}/investigation/correlations')
+def investigation_correlations(project_id: str, db: Session = Depends(get_db)):
+    return evidence_correlation.correlate(get_project(db, project_id))
 
 
 @app.post('/api/projects/{project_id}/investigation/bulk-preview', dependencies=[Depends(rate_limit)])

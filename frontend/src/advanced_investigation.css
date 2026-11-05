@@ -36,3 +36,10 @@
 .atlas-adv-bulk>.atlas-adv-action{justify-self:start}
 #advStatus{padding:10px 24px;border-top:1px solid #263942;min-height:37px;box-sizing:border-box;color:#91b6c2;font-size:11px;overflow-wrap:anywhere}
 @media(max-width:600px){.atlas-adv-backdrop{padding:5px}.atlas-adv-header,.atlas-adv-body{padding:13px}.atlas-adv-tabs button{flex:1 1 45%;text-align:center}.atlas-adv-panel{max-height:97vh}#advStatus{padding:10px 13px}}
+
+/* v0.28.5: review saved relationship assertions without altering the graph. */
+.atlas-adv-filter{width:min(320px,100%);padding:8px;background:#111e26;border:1px solid #36505a;color:#e5eff4;border-radius:3px}
+.atlas-adv-evidence{border-top:1px solid #28404a;margin-top:7px;padding-top:9px;color:#a8bdc5}
+.atlas-adv-evidence summary{cursor:pointer;color:#b7e6ec;font-size:12px}
+.atlas-adv-evidence-item{margin-top:10px;padding:10px;border-left:2px solid #45646c;background:#101f27;display:grid;gap:5px}
+.atlas-adv-evidence-item a{color:#71cad9;font-size:12px;overflow-wrap:anywhere}
