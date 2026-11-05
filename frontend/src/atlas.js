@@ -63,7 +63,14 @@ let related=project.edges.filter(e=>e.source===n.id||e.target===n.id);root.appen
 let e=project.edges.find(e=>e.id===selected.id);if(!e){selected=null;renderDetails();return}let a=project.nodes.find(n=>n.id===e.source),b=project.nodes.find(n=>n.id===e.target);let hd=make('div','detailtop'),ico=make('div','largeicon','↗');hd.append(ico,make('div','detailname',e.label));root.append(hd);rowDetail(root,'From',a?.label);rowDetail(root,'To',b?.label);rowDetail(root,'Evidence strength',e.confidence);rowDetail(root,'Evidence citation',e.citation);if(e.provider)rowDetail(root,'Research provider',e.provider);if(e.observedAt)rowDetail(root,'Observed UTC',e.observedAt);sourceLink(root,e.url);rowDetail(root,'Notes / temporal context',e.notes);
 if(!e.citation&&!e.url)root.append(make('div','banner','No evidence is recorded for this claim yet.'));let buttons=make('div','actionrow'),edit=make('button','button','Edit connection'),del=make('button','button danger','Delete');edit.onclick=()=>openModal('edge',e.id);del.onclick=()=>{if(confirm('Delete this connection?')){project.edges=project.edges.filter(v=>v.id!==e.id);selected=null;refresh();toast('Connection deleted.')}};buttons.append(edit,del);root.append(buttons)} }
 function select(kind,id){selected=kind?{kind,id}:null;renderUI();draw()}
-function fit(){if(!project.nodes.length){view={x:stage.w/2,y:stage.h/2,scale:1};draw();return}let xs=project.nodes.map(n=>n.x),ys=project.nodes.map(n=>n.y),a=Math.min(...xs),b=Math.max(...xs),c=Math.min(...ys),d=Math.max(...ys);let scale=Math.min(1.45,Math.max(.25,Math.min((stage.w-220)/(b-a+150),(stage.h-160)/(d-c+95))));view={scale,x:stage.w/2-(a+b)/2*scale,y:stage.h/2-(c+d)/2*scale};draw()}
+// Allow the entire spatial extent of a large imported graph to fit in the view.
+// The former .25 floor could crop most of a wide network, even when pressing Fit.
+const ATLAS_MIN_ZOOM=0.003;
+function fit(){if(!project.nodes.length){view={x:stage.w/2,y:stage.h/2,scale:1};draw();return}
+ let xs=project.nodes.map(n=>n.x),ys=project.nodes.map(n=>n.y),a=Math.min(...xs),b=Math.max(...xs),c=Math.min(...ys),d=Math.max(...ys);
+ const scale=Math.max(ATLAS_MIN_ZOOM,Math.min(1.45,
+   Math.min(Math.max(100,stage.w-180)/(b-a+150),Math.max(100,stage.h-140)/(d-c+110))));
+ view={scale,x:stage.w/2-(a+b)/2*scale,y:stage.h/2-(c+d)/2*scale};draw();}
 function resize(){let rect=canvas.getBoundingClientRect(),ratio=Math.min(2,devicePixelRatio||1);stage={w:rect.width,h:rect.height};canvas.width=Math.round(rect.width*ratio);canvas.height=Math.round(rect.height*ratio);ctx.setTransform(ratio,0,0,ratio,0,0);if(view.x===0&&view.y===0)fit();else draw()}
 function roundRect(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r)}
 function draw(){if(!ctx)return;ctx.clearRect(0,0,stage.w,stage.h);
@@ -83,13 +90,13 @@ function point(ev){let r=canvas.getBoundingClientRect();return{x:ev.clientX-r.le
 function nodeAt(p){let w=world(p);return [...project.nodes].reverse().find(n=>Math.abs(w.x-n.x)<=74&&Math.abs(w.y-n.y)<=29)}
 function segDist(p,a,b){let dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(p.x-(a.x+t*dx),p.y-(a.y+t*dy))}
 function edgeAt(p){let w=world(p),best=null,min=Infinity;for(let e of project.edges){let a=project.nodes.find(n=>n.id===e.source),b=project.nodes.find(n=>n.id===e.target);if(!a||!b)continue;let d=segDist(w,a,b);if(d<min){min=d;best=e}}return min<12/view.scale?best:null}
-canvas.addEventListener('pointerdown',ev=>{if(ev.button!==0)return;canvas.setPointerCapture(ev.pointerId);let p=point(ev),n=nodeAt(p),e=n?null:edgeAt(p);if(n)select('node',n.id);else if(e)select('edge',e.id);else select(null,null);pointer={kind:n?'node':'pan',id:n?.id,start:p,last:p,moved:false}});
+canvas.addEventListener('pointerdown',ev=>{if(ev.button!==0)return;canvas.setPointerCapture(ev.pointerId);let p=point(ev),n=nodeAt(p),e=n?null:edgeAt(p);if(n)select('node',n.id);else if(e)select('edge',e.id);else if(!atlasPerfSettings.focus)select(null,null);pointer={kind:n?'node':'pan',id:n?.id,start:p,last:p,moved:false}});
 canvas.addEventListener('pointermove',ev=>{let p=point(ev);if(!pointer){canvas.style.cursor=nodeAt(p)?'pointer':edgeAt(p)?'pointer':'grab';return}let dx=p.x-pointer.last.x,dy=p.y-pointer.last.y;if(Math.hypot(p.x-pointer.start.x,p.y-pointer.start.y)>3)pointer.moved=true;if(pointer.kind==='node'){let n=project.nodes.find(n=>n.id===pointer.id);if(n){n.x+=dx/view.scale;n.y+=dy/view.scale}}else{view.x+=dx;view.y+=dy}pointer.last=p;canvas.classList.add('dragging');draw()});
 function endDrag(){if(pointer?.kind==='node'&&pointer.moved){save()}pointer=null;canvas.classList.remove('dragging')}
 canvas.addEventListener('pointerup',endDrag);canvas.addEventListener('pointercancel',endDrag);
-canvas.addEventListener('wheel',ev=>{ev.preventDefault();let p=point(ev),scale=Math.max(.25,Math.min(3,view.scale*(ev.deltaY<0?1.11:.90))),k=scale/view.scale;view.x=p.x-(p.x-view.x)*k;view.y=p.y-(p.y-view.y)*k;view.scale=scale;draw()},{passive:false});
+canvas.addEventListener('wheel',ev=>{ev.preventDefault();let p=point(ev),scale=Math.max(ATLAS_MIN_ZOOM,Math.min(3,view.scale*(ev.deltaY<0?1.11:.90))),k=scale/view.scale;view.x=p.x-(p.x-view.x)*k;view.y=p.y-(p.y-view.y)*k;view.scale=scale;draw()},{passive:false});
 canvas.addEventListener('dblclick',ev=>{let p=point(ev);if(!nodeAt(p)&&!edgeAt(p)){spawn=world(p);openModal('entity')}});
-function zoom(f){let x=stage.w/2,y=stage.h/2,s=Math.max(.25,Math.min(3,view.scale*f)),k=s/view.scale;view.x=x-(x-view.x)*k;view.y=y-(y-view.y)*k;view.scale=s;draw()}
+function zoom(f){let x=stage.w/2,y=stage.h/2,s=Math.max(ATLAS_MIN_ZOOM,Math.min(3,view.scale*f)),k=s/view.scale;view.x=x-(x-view.x)*k;view.y=y-(y-view.y)*k;view.scale=s;draw()}
 function generateId(prefix){let id;do{id=prefix+Math.random().toString(36).slice(2,11)}while(project.nodes.some(n=>n.id===id)||project.edges.some(e=>e.id===id));return id}
 function cleanDomain(s){
   s=String(s||'').trim().toLowerCase().replace(/\.$/,'');
@@ -295,13 +302,24 @@ $('rename').onclick=()=>{let name=prompt('Project title:',project.title);if(name
 $('newBlank').onclick=()=>{if(confirm('Start a blank project? Export your existing work first if you need a backup.')){project={title:'Untitled research',isDemo:false,nodes:[],edges:[],history:[]};selected=null;$('search').value='';refresh();fit();toast('Blank project created')}};
 $('sample').onclick=()=>{if(confirm('Replace the current project with fictional demo data?')){project=demo();selected=null;$('search').value='';refresh();fit();toast('Demo loaded')}};
 $('quickAdd').onclick=quickAddLead;$('leadInput').addEventListener('keydown',ev=>{if(ev.key==='Enter'){ev.preventDefault();quickAddLead()}});$('addEntity').onclick=()=>openModal('entity');$('addEdge').onclick=()=>openModal('edge');$('fit').onclick=$('zoomfit').onclick=fit;$('zoomin').onclick=()=>zoom(1.2);$('zoomout').onclick=()=>zoom(.83);
-$('search').addEventListener('input',()=>{renderUI();draw()});$('closeModal').onclick=$('cancelEntity').onclick=$('cancelEdge').onclick=closeModal;$('modalback').addEventListener('click',ev=>{if(ev.target===$('modalback'))closeModal()});document.addEventListener('keydown',ev=>{if(ev.key==='Escape'){if(transformState)closeTransform();else if(mode)closeModal();else select(null,null)}if((ev.metaKey||ev.ctrlKey)&&ev.key==='s'){ev.preventDefault();$('exportJson').click()}});
+$('search').addEventListener('input',()=>{renderUI();draw()});$('closeModal').onclick=$('cancelEntity').onclick=$('cancelEdge').onclick=closeModal;$('modalback').addEventListener('click',ev=>{if(ev.target===$('modalback'))closeModal()});document.addEventListener('keydown',ev=>{if(ev.key==='Escape'){if(transformState)closeTransform();else if(mode)closeModal();else if(!atlasPerfSettings.focus)select(null,null)}if((ev.metaKey||ev.ctrlKey)&&ev.key==='s'){ev.preventDefault();$('exportJson').click()}});
 
 // ============ Phase 3: durable server projects and provider adapters ============
 const panel=document.createElement('section');panel.className='serverpanel';
 panel.innerHTML='<div class="sectionhead">Database project</div><select id="serverProjects" class="input" aria-label="Choose a saved project"><option>Connecting…</option></select><div id="syncState" class="fineprint" style="margin-top:7px" role="status">Connecting to local API…</div><div class="fineprint" style="margin-top:5px">Projects are stored in the Atlas database on this computer or your Docker host. Export JSON for portable backups.</div>';
 $('projectTitle').closest('.project').insertAdjacentElement('afterend',panel);
 const projectPicker=$('serverProjects'), syncLabel=$('syncState');
+// Native select captions truncate long case names. Render the selected title in a
+// wrapping display layer while retaining the accessible native select on top.
+const atlasProjectPickerShell=document.createElement('div');atlasProjectPickerShell.className='atlas-project-picker-shell';
+const atlasProjectPickerText=document.createElement('span');atlasProjectPickerText.className='atlas-project-picker-text';atlasProjectPickerText.setAttribute('aria-hidden','true');
+const atlasProjectPickerArrow=document.createElement('span');atlasProjectPickerArrow.className='atlas-project-picker-arrow';atlasProjectPickerArrow.textContent='⌄';atlasProjectPickerArrow.setAttribute('aria-hidden','true');
+projectPicker.before(atlasProjectPickerShell);atlasProjectPickerShell.append(atlasProjectPickerText,atlasProjectPickerArrow,projectPicker);
+function atlasSyncProjectPickerText(){
+ const label=projectPicker.selectedOptions[0]?.textContent||'Choose an investigation';
+ atlasProjectPickerText.textContent=label;atlasProjectPickerShell.title=label;
+}
+atlasSyncProjectPickerText();
 
 let atlasToken='';
 try { atlasToken=sessionStorage.getItem('atlas-api-token')||'' } catch {}
@@ -365,6 +383,7 @@ async function projectOptions(){
  projectPicker.replaceChildren();
  for(const p of projects){const o=document.createElement('option');o.value=p.id;o.textContent=p.title;projectPicker.append(o)}
  projectPicker.value=activeProjectId;
+ atlasSyncProjectPickerText();
 }
 async function activateServerProject(id){
  serverReady=false;syncStatus('Loading project…');
@@ -386,10 +405,11 @@ async function newServerProject(makeDemo=false){
  }catch(err){toast('Unable to create project: '+err.message)}
 }
 projectPicker.addEventListener('change',async()=>{
+ atlasSyncProjectPickerText();
  const target=projectPicker.value;
  if(!target||target===activeProjectId)return;
  try{await settleWrites();await activateServerProject(target)}
- catch(err){projectPicker.value=activeProjectId;toast('Project switch blocked: '+err.message)}
+ catch(err){projectPicker.value=activeProjectId;atlasSyncProjectPickerText();toast('Project switch blocked: '+err.message)}
 });
 $('newBlank').onclick=()=>{if(confirm('Create a new empty database project? Your current project will be preserved.'))void newServerProject(false)};
 $('sample').onclick=()=>{if(confirm('Create a new database project with fictional demo data?'))void newServerProject(true)};
@@ -806,7 +826,7 @@ for(const [key,label,iconName,callback] of [
 ]){const b=document.createElement('button');b.className='atlas-side-action'+(key==='entities'?' active':'');b.type='button';b.append(atlasIcon(iconName),document.createElement('span'),document.createElement('small'));b.children[1].textContent=label;b.children[2].textContent='—';b.onclick=()=>{for(const item of atlasSideNav.children)item.classList.remove('active');b.classList.add('active');callback()};atlasSideNav.append(b);atlasNavCounts[key]=b.children[2]}
 document.querySelector('.sidebar .project').insertAdjacentElement('afterend',atlasSideNav);
 const atlasCounts=$('typeCounts');const atlasTypesHeading=atlasCounts.previousElementSibling;const atlasTypeAnchor=$('entityList');
-if(atlasTypesHeading?.classList.contains('sectionhead'))atlasTypeAnchor.insertAdjacentElement('beforebegin',atlasTypesHeading);
+if(atlasTypesHeading?.classList.contains('sectionhead')){atlasTypesHeading.id='atlasEntityTypesHeading';atlasTypeAnchor.insertAdjacentElement('beforebegin',atlasTypesHeading);}
 atlasTypeAnchor.insertAdjacentElement('beforebegin',atlasCounts);
 atlasCounts.insertAdjacentElement('afterend',atlasOverview);
 // Give the minimap a persistent footer while investigative controls scroll independently.
@@ -933,7 +953,13 @@ function opsSetSelection(ids, additive=false){
  if(opsSelected.size===1){const id=[...opsSelected][0];select('node',id)}
  opsSyncSelection();
 }
-function opsClearSelection(){opsSelected.clear();opsSyncSelection()}
+function opsClearSelection(){
+ opsSelected.clear();
+ // Explicit Clear is the user's deliberate exit from the pinned focus view.
+ atlasPerfPinnedFocus=null;
+ if(selected)select(null,null);
+ opsSyncSelection();
+}
 function opsSelectNeighbors(){
  if(selected?.kind!=='node'){toast('Select a node first');return}
  const ids=new Set([selected.id]);
@@ -1019,14 +1045,17 @@ function opsEndGesture(ev){
   const loX=Math.min(g.start.x,g.last.x),hiX=Math.max(g.start.x,g.last.x);
   const loY=Math.min(g.start.y,g.last.y),hiY=Math.max(g.start.y,g.last.y);
   const ids=project.nodes.filter(n=>{const x=n.x*view.scale+view.x,y=(n.y-12)*view.scale+view.y;return x>=loX&&x<=hiX&&y>=loY&&y<=hiY}).map(n=>n.id);
-  opsSetSelection(ids,true);toast(`${opsSelected.size} nodes selected. Drag a selected node to move the group.`);
+  opsSetSelection(ids,true);
+  // Panning or an empty marquee must never dismiss a pinned focus.
+  if(!opsSelected.size&&!g.additive&&selected&&!atlasPerfSettings.focus)select(null,null);
+  toast(`${opsSelected.size} nodes selected. Drag a selected node to move the group.`);
  }
  draw();
 }
 canvas.addEventListener('pointerup',opsEndGesture,true);
 canvas.addEventListener('pointercancel',opsEndGesture,true);
 const opsOriginalActivate=activateServerProject;
-activateServerProject=async function(id){opsSelected.clear();opsUndo.length=0;opsRedo.length=0;await opsOriginalActivate(id);opsSyncSelection()};
+activateServerProject=async function(id){opsSelected.clear();opsUndo.length=0;opsRedo.length=0;atlasPerfPinnedFocus=null;await opsOriginalActivate(id);opsSyncSelection()};
 
 // Native menu bar, made from real actions rather than decorative menu labels.
 const opsMenubar=document.createElement('nav');opsMenubar.className='atlas-menu-bar';opsMenubar.setAttribute('aria-label','Application menu');

@@ -930,3 +930,70 @@ button:focus-visible,[tabindex]:focus-visible,.input:focus-visible{outline:2px s
 .atlas-perf-counts{white-space:nowrap;color:#7297a4;font-size:10px}
 @media(max-width:1350px){.atlas-perf-counts{display:none}}
 @media(max-width:700px){.atlas-perf-toolbar{top:125px;right:7px;padding:4px;gap:5px}.atlas-perf-select{width:110px;font-size:10px}.atlas-perf-focus{font-size:9px}}
+
+
+/* v0.23 usability refinements — geometry and spacing only; no theme changes. */
+/* The project picker/status are in a narrow rail: reserve their own rows. */
+.atlas-sidebar-scroll .project{margin-bottom:12px!important;padding-bottom:13px!important}
+.atlas-sidebar-scroll .projectmeta{display:flex;align-items:flex-start;flex-wrap:wrap;gap:6px 8px;line-height:1.45}
+.atlas-sidebar-scroll .serverpanel{display:flex;flex-direction:column;gap:8px;margin-top:10px;margin-bottom:18px!important;padding-bottom:14px!important;min-width:0}
+.atlas-sidebar-scroll .serverpanel #serverProjects{display:block;width:100%;margin:0;flex-shrink:0}
+.atlas-sidebar-scroll .serverpanel #syncState{display:block;position:static;line-height:1.55;margin:0!important;overflow-wrap:anywhere;min-height:16px}
+.atlas-sidebar-scroll .serverpanel .atlas-login{margin-top:2px}
+/* Keep the entity-type heading clear of its filter's select control. */
+.atlas-sidebar-scroll .atlas-filter{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+.atlas-sidebar-scroll .atlas-filter label{margin-bottom:0}
+.atlas-sidebar-scroll #atlasTypeFilter{display:block;width:100%;position:relative;margin:0;flex-shrink:0}
+.atlas-sidebar-scroll #atlasEntityTypesHeading{display:block;position:relative;margin-top:14px!important;margin-bottom:10px!important;clear:both}
+/* Position Network analysis in the dedicated gap between the stage and detail toolbars. */
+.atlas-intel-trigger{top:57px;right:12px;z-index:6;min-height:28px}
+@media(max-width:800px){.atlas-intel-trigger{top:57px;right:8px}}
+/* On compact viewports, group tools, analysis launcher and rendering controls
+   must occupy separate rows rather than covering one another. */
+@media(max-width:700px){
+ .atlas-intel-trigger{top:92px;right:8px}
+ .atlas-perf-toolbar{top:130px;right:8px}
+}
+
+
+/* v0.23.2 — focus interaction and left-rail containment (no palette changes). */
+/* An overflowing child used to create horizontal scrolling and clip the first
+   characters of the project status at some browser widths. */
+.atlas-sidebar-scroll{
+ width:100%;min-width:0;box-sizing:border-box;
+ overflow-x:hidden;overflow-y:auto;
+ padding-left:4px;padding-right:8px;
+}
+.atlas-sidebar-scroll .serverpanel{
+ width:100%;max-width:100%;min-width:0;box-sizing:border-box;
+ padding-left:2px!important;padding-right:2px!important;
+ overflow:visible;
+}
+.atlas-sidebar-scroll .serverpanel > *{max-width:100%;min-width:0;box-sizing:border-box}
+.atlas-sidebar-scroll .serverpanel #serverProjects{
+ max-width:100%;min-width:0;box-sizing:border-box;
+ text-overflow:ellipsis;white-space:nowrap;
+}
+.atlas-sidebar-scroll .serverpanel .fineprint{
+ white-space:normal;overflow-wrap:anywhere;word-break:normal;
+ text-align:left;max-width:100%;line-height:1.6;
+}
+
+/* Long investigation names wrap inside the project picker instead of being
+   clipped by native single-line select rendering. The native control remains
+   focusable/keyboard-operable and handles the real options menu. */
+.atlas-project-picker-shell{
+ position:relative;display:flex;align-items:center;gap:8px;
+ width:100%;max-width:100%;min-width:0;min-height:36px;
+ padding:8px 26px 8px 10px;box-sizing:border-box;
+ background:#0c1319;border:1px solid #2e414b;border-radius:4px;
+ color:#e5ebef;
+}
+.atlas-project-picker-shell:focus-within{border-color:#4bb7c6;outline:2px solid #4bb7c6;outline-offset:1px}
+.atlas-project-picker-text{display:block;min-width:0;flex:1;white-space:normal;overflow-wrap:anywhere;line-height:1.4;font-size:11px}
+.atlas-project-picker-arrow{position:absolute;right:9px;top:50%;transform:translateY(-50%);color:#a3b9c4;pointer-events:none;font-size:15px}
+.atlas-sidebar-scroll .serverpanel .atlas-project-picker-shell #serverProjects{
+ position:absolute;inset:0;width:100%;height:100%;opacity:0;
+ border:0!important;padding:0!important;margin:0!important;
+ cursor:pointer;z-index:1;
+}

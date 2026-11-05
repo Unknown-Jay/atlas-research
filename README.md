@@ -1,3 +1,11 @@
+## Atlas v0.23.2 — Persistent Focus & Project Picker Hotfix
+
+Focused graph inspection remains pinned while clicking empty canvas, panning, or making an empty selection rectangle. It ends only when the user unchecks **Focus selection** or activates **Clear selection**. Long project names wrap in the native-project-picker shell, and its status/help text remains inside the left sidebar on narrow screens. The original v0.23.1 zoom, graph toolbar and spacing improvements remain intact. No database migration. See [v0.23.2 Usability Fixes](docs/GRAPH_USABILITY_V023_2.md).
+
+## Atlas v0.23.1 — Graph & Workspace Usability
+
+Maintenance patch for v0.23: fixes spacing around the Network analysis launcher, project selection/status, and Entity types filter; expands zoom-out and full-extent Fit graph for large networks; and makes Focus selection exit on a blank-canvas click, Clear, or empty marquee. No database migration. See [Graph Usability](docs/GRAPH_USABILITY_V023_1.md).
+
 ## v0.22 — Background Services & Durable Research Jobs
 
 This version separates research workflow execution and monitoring scheduling from FastAPI. Docker Compose now starts `db`, `web`, `worker`, and `scheduler`. Workflow results still require explicit analyst approval; no background job silently changes graph relationships. See [Background Services](docs/BACKGROUND_SERVICES.md). Use `docker compose up --build -d` (all services), and verify service health with `python -m scripts.check_background` after supplying your normal token.

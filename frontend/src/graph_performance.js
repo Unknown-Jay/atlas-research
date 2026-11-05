@@ -49,6 +49,9 @@ function atlasPerfClaimRect(b,occupied,cell=88){
 }
 // --- Browser integration: leave all project data, API calls and existing graph gestures intact. ---
 const atlasPerfSettings={mode:'auto',focus:false};
+// Hold the focused entity independently from transient edge/inspector selection.
+// Only unchecking Focus selection, explicit Clear, or switching projects releases it.
+let atlasPerfPinnedFocus=null;
 const atlasPerfStats={renderedNodes:0,renderedEdges:0,eligibleEdges:0,totalNodes:0,totalEdges:0,detail:'full',frames:0,lastFrameMs:0,averageFrameMs:0};
 let atlasPerfSpatial=atlasPerfGrid([]),atlasPerfEdgeHits=[];
 let atlasPerfLastMini=0,atlasPerfMiniTimer=null,atlasPerfFrame=null;
@@ -58,7 +61,11 @@ for(const [key,title] of [['auto','Adaptive detail'],['detail','Detailed'],['per
 atlasPerfMode.setAttribute('aria-label','Graph rendering detail');atlasPerfMode.onchange=()=>{atlasPerfSettings.mode=atlasPerfMode.value;draw()};
 const atlasPerfFocusLabel=document.createElement('label');atlasPerfFocusLabel.className='atlas-perf-focus';
 const atlasPerfFocusCheck=document.createElement('input');atlasPerfFocusCheck.type='checkbox';atlasPerfFocusCheck.id='atlasPerfFocus';
-atlasPerfFocusCheck.onchange=()=>{atlasPerfSettings.focus=atlasPerfFocusCheck.checked;draw()};
+atlasPerfFocusCheck.onchange=()=>{
+ atlasPerfSettings.focus=atlasPerfFocusCheck.checked;
+ atlasPerfPinnedFocus=atlasPerfSettings.focus&&selected?.kind==='node'?selected.id:null;
+ draw();
+};
 atlasPerfFocusLabel.append(atlasPerfFocusCheck,document.createTextNode(' Focus selection'));
 const atlasPerfCounts=document.createElement('span');atlasPerfCounts.className='atlas-perf-counts';atlasPerfCounts.id='atlasPerfCounts';atlasPerfCounts.setAttribute('aria-live','off');
 atlasPerfToolbar.append(atlasPerfMode,atlasPerfFocusLabel,atlasPerfCounts);$('canvaswrap').append(atlasPerfToolbar);
@@ -87,7 +94,11 @@ function atlasPerfDrawFrame(){const frameStarted=performance.now();atlasPerfFram
  const degrees=new Map(all.map(n=>[n.id,0]));for(const e of edges)if(lookup.has(e.source)&&lookup.has(e.target)){degrees.set(e.source,(degrees.get(e.source)||0)+1);degrees.set(e.target,(degrees.get(e.target)||0)+1)}
  const visible=all.filter(n=>atlasPerfInBounds(n,box,100));const detail=atlasPerfLod(scale,atlasPerfSettings.mode,visible.length);
  atlasPerfStats.totalNodes=all.length;atlasPerfStats.totalEdges=edges.length;atlasPerfStats.renderedNodes=visible.length;atlasPerfStats.renderedEdges=0;atlasPerfStats.detail=detail;atlasPerfStats.frames++;
- const selectedNode=selected?.kind==='node'?selected.id:null,selectedEdge=selected?.kind==='edge'?selected.id:null;
+ const currentNode=selected?.kind==='node'&&lookup.has(selected.id)?selected.id:null;
+ if(atlasPerfSettings.focus&&currentNode)atlasPerfPinnedFocus=currentNode;
+ if(atlasPerfPinnedFocus&&!lookup.has(atlasPerfPinnedFocus))atlasPerfPinnedFocus=null;
+ const selectedNode=atlasPerfSettings.focus?(atlasPerfPinnedFocus||currentNode):currentNode;
+ const selectedEdge=selected?.kind==='edge'?selected.id:null;
  const neighborhood=new Set(selectedNode?[selectedNode]:[]);if(selectedNode)for(const e of edges){if(e.source===selectedNode)neighborhood.add(e.target);if(e.target===selectedNode)neighborhood.add(e.source)}
  const focus=atlasPerfSettings.focus&&!!selectedNode;
  ctx.save();ctx.translate(view.x,view.y);ctx.scale(scale,scale);
@@ -159,10 +170,16 @@ function atlasPerfDrawFrame(){const frameStarted=performance.now();atlasPerfFram
 // RequestAnimationFrame coalesces pointer and wheel events into one paint per browser frame.
 draw=function(){if(atlasPerfFrame!==null)return;atlasPerfFrame=requestAnimationFrame(atlasPerfDrawFrame)};
 nodeAt=function(p){const w=world(p);let found=null,rank=Infinity;
- for(const n of atlasPerfNearby(atlasPerfSpatial,w.x,w.y)){const dx=Math.abs(w.x-n.x),dy=w.y-n.y;
-  const overview=atlasPerfStats.detail==='dots',xLimit=overview?Math.max(15,Math.min(80,14/view.scale)):99;
-  const yLimit=overview?Math.max(15,Math.min(80,14/view.scale)):81;
-  if(dx>xLimit||dy<-yLimit||dy>yLimit)continue;const score=dx+Math.abs(dy);if(score<rank){rank=score;found=n}}
+ for(const n of atlasPerfNearby(atlasPerfSpatial,w.x,w.y)){
+  const dx=w.x-n.x,dy=w.y-(n.y-12),overview=atlasPerfStats.detail==='dots';
+  // The old 198x162 hit rectangle selected nearby nodes when users clicked
+  // empty canvas, making Focus selection seem impossible to dismiss.
+  const dotRadius=Math.max(15,Math.min(80,14/Math.max(ATLAS_MIN_ZOOM,view.scale)));
+  const circleHit=overview?(Math.abs(dx)<=dotRadius&&Math.abs(dy)<=dotRadius):Math.hypot(dx,dy)<=49;
+  const labelHit=!overview&&Math.abs(dx)<=96&&w.y>=n.y+18&&w.y<=n.y+77;
+  if(!circleHit&&!labelHit)continue;
+  const score=Math.hypot(dx,dy);if(score<rank){rank=score;found=n}
+ }
  return found;
 };
 edgeAt=function(p){const w=world(p),threshold=12/Math.max(.25,view.scale);let best=null,min=Infinity;
