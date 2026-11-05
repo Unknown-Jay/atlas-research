@@ -20,7 +20,7 @@ from .database import get_db
 from .version import VERSION
 from .models import Project, Node, Edge, TransformRun, AuditEvent, WorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
 from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest, DataImportRequest, CommitDataImport
-from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring, job_queue
+from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring, job_queue, intelligence_sources
 from .contact_intel import inspect_email, inspect_phone
 from .social_intel import inspect_username
 from .analysis import analyze_project
@@ -288,6 +288,11 @@ def phone_inspection(payload: PhoneInspectQuery):
 @app.post("/api/transforms/social/username", dependencies=[Depends(rate_limit)])
 async def social_username_inspection(payload: UsernameInspectQuery):
     return await inspect_username(payload.username, payload.platform)
+
+
+@app.post("/api/transforms/intelligence", dependencies=[Depends(rate_limit)])
+async def public_intelligence_inspection(payload: intelligence_sources.IntelligenceQuery):
+    return await intelligence_sources.inspect(payload.provider, payload.value)
 
 
 @app.get("/api/workflows/catalog")

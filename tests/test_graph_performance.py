@@ -21,7 +21,7 @@ def test_performance_renderer_is_in_compiled_frontend():
     assert html == (ROOT / 'app/static/index.html').read_text()
     assert 'id=\'atlasPerfMode\'' in html or "id='atlasPerfMode'" in html or "atlasPerfMode.id='atlasPerfMode'" in html
     assert 'v' + VERSION in html
-    assert VERSION == '0.23.2'
+    assert tuple(map(int, VERSION.split('.'))) >= (0, 23, 2)
 
 
 @pytest.mark.skipif(not shutil.which('node'), reason='Node.js needed for browser geometry checks')

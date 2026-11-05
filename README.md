@@ -1,3 +1,7 @@
+## Atlas v0.24 — Intelligence Sources I
+
+New passive RIPEstat, GLEIF, Bluesky and Mastodon adapters share the existing Research → Intelligence Sources dialog, evidence review and graph import. Four fixed, public HTTPS sources; no API keys or payments needed for the initial integrations. Use `enrich <provider> <value>` in the Operations Console. No database migration. See [Intelligence Sources I](docs/INTELLIGENCE_SOURCES_V024.md).
+
 ## Atlas v0.23.2 — Persistent Focus & Project Picker Hotfix
 
 Focused graph inspection remains pinned while clicking empty canvas, panning, or making an empty selection rectangle. It ends only when the user unchecks **Focus selection** or activates **Clear selection**. Long project names wrap in the native-project-picker shell, and its status/help text remains inside the left sidebar on narrow screens. The original v0.23.1 zoom, graph toolbar and spacing improvements remain intact. No database migration. See [v0.23.2 Usability Fixes](docs/GRAPH_USABILITY_V023_2.md).

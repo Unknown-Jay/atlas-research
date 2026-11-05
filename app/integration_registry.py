@@ -31,6 +31,10 @@ CONNECTORS = (
     ConnectorManifest('rdap','RDAP','Public registration records','public_api',('Domain',)),
     ConnectorManifest('dns','DNS','Public DNS observations','public_api',('Domain','Email')),
     ConnectorManifest('ct','Certificate Transparency','Public certificate history','public_api',('Domain',)),
+    ConnectorManifest('ripestat','RIPEstat','Public IP / ASN routing observations','public_api',('IP Address','Dataset')),
+    ConnectorManifest('gleif','GLEIF','Legal entity identifier search, analyst review required','public_api',('Organization',)),
+    ConnectorManifest('bluesky','Bluesky','Exact public handle and stable DID lookup','public_api',('Username',)),
+    ConnectorManifest('mastodon','Mastodon','Exact public accounts on vetted instances','public_api',('Username',)),
 )
 
 def catalog():
