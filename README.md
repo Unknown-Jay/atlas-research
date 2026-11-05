@@ -1,3 +1,11 @@
+## Atlas v0.26 — Advanced Investigation
+
+Read-only **cross-source case search**, conservative duplicate/identity candidates, **evidence metadata audit**, and a bounded four-entity **public-source bulk preview** are now available under Research → Advanced Investigation or `investigate search|resolve|evidence|bulk`. Findings still require individual analyst approval before graph import. See [Advanced Investigation guide](docs/ADVANCED_INVESTIGATION_V026.md). No new API keys or database migration.
+
+## Atlas v0.25 — Intelligence Sources II
+
+Optional source-backed enrichment through **Hunter professional email discovery**, **Twilio Basic phone lookup** (paid line type separately gated), **VirusTotal domain metadata**, and **urlscan.io historical public scans**. Server-side credentials; review-before-import; no fresh scans or automatic account attribution. **No account purchase is required to install or run tests.** See [v0.25 setup and safeguards](docs/INTELLIGENCE_SOURCES_V025.md).
+
 ## Atlas v0.24 — Intelligence Sources I
 
 New passive RIPEstat, GLEIF, Bluesky and Mastodon adapters share the existing Research → Intelligence Sources dialog, evidence review and graph import. Four fixed, public HTTPS sources; no API keys or payments needed for the initial integrations. Use `enrich <provider> <value>` in the Operations Console. No database migration. See [Intelligence Sources I](docs/INTELLIGENCE_SOURCES_V024.md).

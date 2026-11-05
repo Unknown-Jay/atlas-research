@@ -25,6 +25,7 @@ jobs:
         run: |
           python -m compileall -q app scripts
           node --check frontend/src/atlas.js
+          node --check frontend/src/advanced_investigation.js
       - name: Verify reproducible frontend without modifying files
         run: python make_frontend.py --check
       - name: Check synthetic graph performance
