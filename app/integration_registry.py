@@ -30,6 +30,8 @@ CONNECTORS = (
     ConnectorManifest('github','GitHub profiles','Public account metadata','public_api',('Username',)),
     ConnectorManifest('gitlab','GitLab profiles','Public account metadata','public_api',('Username',)),
     ConnectorManifest('rdap','RDAP','Public registration records','public_api',('Domain',)),
+    ConnectorManifest('otx','AlienVault OTX','Community threat-report references for public IPs/domains','optional_api',('IP Address','Domain'), True),
+    ConnectorManifest('abuseipdb','AbuseIPDB','Public-IP community abuse report context','optional_api',('IP Address',), True),
     ConnectorManifest('dns','DNS','Public DNS observations','public_api',('Domain','Email')),
     ConnectorManifest('ct','Certificate Transparency','Public certificate history','public_api',('Domain',)),
     ConnectorManifest('ripestat','RIPEstat','Public IP / ASN routing observations','public_api',('IP Address','Dataset')),
@@ -43,15 +45,17 @@ CONNECTORS = (
 )
 
 def catalog():
-    disabled={s.strip() for s in os.getenv('ATLAS_DISABLED_CONNECTORS','').split(',') if s.strip()}
+    disabled={s.strip().lower() for s in os.getenv('ATLAS_DISABLED_CONNECTORS','').split(',') if s.strip()}
     secrets = {
         'hunter': ('ATLAS_HUNTER_API_KEY',),
         'twilio': ('ATLAS_TWILIO_API_KEY','ATLAS_TWILIO_API_SECRET'),
         'virustotal': ('ATLAS_VIRUSTOTAL_API_KEY',),
         'urlscan': ('ATLAS_URLSCAN_API_KEY',),
+        'otx': ('ATLAS_OTX_API_KEY',),
+        'abuseipdb': ('ATLAS_ABUSEIPDB_API_KEY',),
     }
     return {'connectors': [{**asdict(x),
-        'enabled': x.id not in disabled,
+        'enabled': x.id not in disabled and not (x.id in ('otx', 'abuseipdb', 'rdap') and 'infrastructure_intel' in disabled),
         'configured': (all(os.getenv(k, '').strip() for k in secrets[x.id])
                        if x.id in secrets else True),
         'billableAllowed': os.getenv('ATLAS_ALLOW_BILLABLE_LOOKUPS','0') == '1'

@@ -1,4 +1,4 @@
-// Atlas v0.25 — reviewed public and optional-key intelligence enrichment.
+// Atlas v0.28.2 — reviewed public, optional-key, and infrastructure intelligence.
 // Uses the existing analyst-review dialog and graph import; never auto-commits findings.
 const sourceOverlay=document.createElement('div');
 sourceOverlay.className='atlas-sources-backdrop';
@@ -8,6 +8,9 @@ sourceOverlay.innerHTML=`<form class="atlas-sources-dialog" id="atlasSourceForm"
 <p class="atlas-sources-description">Query existing public records via enabled providers. No active scanning or automatic identity attribution. Review every candidate before graph import.</p>
 <label for="atlasSourceProvider">Intelligence source</label>
 <select id="atlasSourceProvider"><option value="ripestat">RIPEstat — IP / ASN</option><option value="gleif">GLEIF — Legal entities</option><option value="bluesky">Bluesky — Public profiles</option><option value="mastodon">Mastodon — Public profiles</option>
+<option value="rdap">RDAP — Domain registration (free)</option>
+<option value="otx">AlienVault OTX — IP / Domain reports (free key)</option>
+<option value="abuseipdb">AbuseIPDB — Public IP reputation (free key)</option>
 <option value="hunter">Hunter — Professional emails (credits)</option>
 <option value="twilio">Twilio Lookup — Phone validation</option>
 <option value="virustotal">VirusTotal — Domain metadata</option>
@@ -21,8 +24,13 @@ document.body.append(sourceOverlay);
 const srcProvider=$('atlasSourceProvider'),srcValue=$('atlasSourceValue'),srcHint=$('atlasSourceHint');
 const srcPaidRow=$('atlasSourcePaidRow'),srcPaid=$('atlasSourcePaid'),srcPaidText=$('atlasSourcePaidText');
 const SOURCE_OPTIONAL=new Set(['hunter','twilio','virustotal','urlscan']);
+const SOURCE_INFRA=new Set(['otx','abuseipdb','rdap']);
+const SOURCE_API_KEY=new Set(['otx','abuseipdb']);
 const SOURCE_HINTS={
  ripestat:['8.8.8.8 / AS3333','RIPE routing data. ASN or shared IP ≠ operator identity.'],
+ rdap:['example.org','RDAP registration statuses and dates; no registrant contact harvesting.'],
+ otx:['example.org or 8.8.8.8','OTX community report references. Mentions do NOT prove maliciousness or attribution.'],
+ abuseipdb:['8.8.8.8','Reported abuse score and network provider for one public IP; no operator identity claim.'],
  gleif:['Example Corporation','GLEIF legal-entity name matches are candidates. Confirm LEI and jurisdiction.'],
  bluesky:['example.bsky.social','Bluesky exact handle. DID identifies the platform account, not the human operator.'],
  mastodon:['example@mastodon.social','Exact local public account on mastodon.social, mastodon.online, or hachyderm.io.'],
@@ -51,12 +59,12 @@ document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&!sourceOverlay.hi
 async function srcOpen(provider='ripestat',value=''){
  srcProvider.value=SOURCE_HINTS[provider]?provider:'ripestat';srcValue.value=value||'';srcPaid.checked=false;srcInputHint();sourceOverlay.hidden=false;srcValue.focus();
  try{const catalog=await api('/api/connectors');for(const opt of srcProvider.options){const spec=(catalog.connectors||[]).find(c=>c.id===opt.value);opt.disabled=!!spec&&(!spec.enabled||!spec.configured);if(spec&&!spec.configured)opt.title='Configure this API key in your Atlas .env first'}if(srcProvider.selectedOptions[0]?.disabled){
-   if(!SOURCE_OPTIONAL.has(provider)){const valid=[...srcProvider.options].find(o=>!o.disabled);if(valid)srcProvider.value=valid.value;}
+   if(!SOURCE_OPTIONAL.has(provider)&&!SOURCE_API_KEY.has(provider)){const valid=[...srcProvider.options].find(o=>!o.disabled);if(valid)srcProvider.value=valid.value;}
    srcInputHint();
   }}
  catch(_){/* Server enforces enabled/disabled providers even if catalog unavailable. */}
 }
-function srcEntityType(provider,value){return provider==='ripestat'?(value.toUpperCase().startsWith('AS')?'Dataset':'IP Address'):provider==='gleif'?'Organization':provider==='hunter'||provider==='virustotal'||provider==='urlscan'?'Domain':provider==='twilio'?'Phone':'Username'}
+function srcEntityType(provider,value){return provider==='ripestat'?(value.toUpperCase().startsWith('AS')?'Dataset':'IP Address'):provider==='otx'?(value.includes(':')||/^[0-9.]+$/.test(value)?'IP Address':'Domain'):provider==='abuseipdb'?'IP Address':provider==='gleif'?'Organization':provider==='rdap'||provider==='hunter'||provider==='virustotal'||provider==='urlscan'?'Domain':provider==='twilio'?'Phone':'Username'}
 function srcFindOrAdd(provider,raw){
  const value=raw.trim();if(!value||value.length>130)throw Error('Enter an exact public lookup value');
  const type=srcEntityType(provider,value);
@@ -78,7 +86,7 @@ async function srcInspect(node,provider,allowPaid=false){
   const optional=SOURCE_OPTIONAL.has(provider);
   const payload={provider,value:node.label};
   if(optional)payload.allow_paid=!!allowPaid;
-  const response=await api(optional?'/api/transforms/optional-intelligence':'/api/transforms/intelligence',
+  const response=await api(optional?'/api/transforms/optional-intelligence':SOURCE_INFRA.has(provider)?'/api/transforms/infrastructure':'/api/transforms/intelligence',
     {method:'POST',body:JSON.stringify(payload)});
   if(transformState?.kind!=='source-enrichment'||transformState.nodeId!==node.id)return;
   transformState.provider=response.provider;
@@ -89,6 +97,16 @@ async function srcInspect(node,provider,allowPaid=false){
     m.displayName?`Public display name (self-declared): ${m.displayName}`:'',
     m.paidLookup?'Credit-using lookup — administrator opt-in and user confirmation required':'',
     m.lastDnsDate?`Last observed DNS date: ${m.lastDnsDate}`:'',
+    m.checkedAt?`Checked (UTC): ${m.checkedAt}`:'',
+    Number.isInteger(m.pulseCount)?`OTX community pulses mentioning indicator: ${m.pulseCount}`:'',
+    Number.isInteger(m.abuseConfidenceScore)?`AbuseIPDB community confidence score: ${m.abuseConfidenceScore}/100`:'',
+    Number.isInteger(m.totalReports)?`Abuse reports in ${m.maxAgeInDays} days: ${m.totalReports}`:'',
+    m.lastReportedAt?`Last reported: ${m.lastReportedAt}`:'',
+    m.isp?`Reported network provider (not actor attribution): ${m.isp}`:'',
+    m.registeredAt?`RDAP registration: ${m.registeredAt}`:'',
+    m.expiresAt?`RDAP expiration: ${m.expiresAt}`:'',
+    m.lastChangedAt?`RDAP last changed: ${m.lastChangedAt}`:'',
+    Array.isArray(m.rdapStatus)&&m.rdapStatus.length?`RDAP statuses: ${m.rdapStatus.join(', ')}`:'',
     'A public record does not establish real-world identity or control.'].filter(Boolean).join('\n');
   $('transformBody').prepend(make('div','atlas-sources-result',summary));$('transformFallback').hidden=true;
  }catch(err){
@@ -107,27 +125,27 @@ renderDetails=function(){
  if(!node)return;
  const options=node.type==='Username'?['bluesky','mastodon']:
   node.type==='Organization'?['gleif']:
-  node.type==='Domain'?['hunter','virustotal','urlscan']:
+  node.type==='Domain'?['rdap','otx','hunter','virustotal','urlscan']:
   node.type==='Phone'?['twilio']:
-  node.type==='IP Address'||(node.type==='Dataset'&&/^AS[0-9]+$/i.test(node.label))?['ripestat']:[];
+  node.type==='IP Address'?['ripestat','otx','abuseipdb']:node.type==='Dataset'&&/^AS[0-9]+$/i.test(node.label)?['ripestat']:[];
  if(!options.length)return;
  const wrap=make('div','actionrow atlas-sources-inline');
  for(const provider of options){const b=make('button','button','Enrich · '+provider);b.type='button';
-  b.onclick=()=>{if(provider==='hunter')void srcOpen(provider,node.label);else void srcInspect(node,provider)};wrap.append(b)}$('details').append(wrap);
+  b.onclick=()=>{if(provider==='hunter'||SOURCE_API_KEY.has(provider))void srcOpen(provider,node.label);else void srcInspect(node,provider)};wrap.append(b)}$('details').append(wrap);
 };
 const srcResearch=opsMenuRefs.find(v=>v.button.textContent==='Research');
 if(srcResearch){const item=document.createElement('button');item.type='button';item.className='atlas-menu-item';item.setAttribute('role','menuitem');
- item.append(make('span','','Intelligence Sources'),make('small','','Routing / Entities / Profiles / Contact / Archives'));
+ item.append(make('span','','Intelligence Sources'),make('small','','IP / Domains / Routing / Entities / Profiles / Archives'));
  item.onclick=()=>{opsCloseMenus();const n=selected?.kind==='node'?project.nodes.find(n=>n.id===selected.id):null;
  let provider=n?.type==='Organization'?'gleif':n?.type==='Username'?'bluesky':'ripestat';void srcOpen(provider,n?.label||'')};srcResearch.popup.append(item)}
-opsCompletions.push('enrich open','enrich ripestat','enrich gleif','enrich bluesky','enrich mastodon','enrich hunter','enrich twilio','enrich virustotal','enrich urlscan');
+opsCompletions.push('enrich open','enrich ripestat','enrich rdap','enrich otx','enrich abuseipdb','enrich gleif','enrich bluesky','enrich mastodon','enrich hunter','enrich twilio','enrich virustotal','enrich urlscan');
 const srcPreviousOpsExecute=opsExecute;
 opsExecute=async function(raw){const tokens=opsTokens(String(raw||'').trim());if((tokens[0]||'').toLowerCase()!=='enrich'){
- await srcPreviousOpsExecute(raw);if((tokens[0]||'').toLowerCase()==='help')opsPrint('ENRICH\n  enrich open\n  enrich ripestat <public IP|AS123>\n  enrich gleif <legal organization name>\n  enrich bluesky <handle.bsky.social>\n  enrich mastodon <user@mastodon.social>\n  enrich hunter <company-domain> (confirmation)\n  enrich twilio <+E164>\n  enrich virustotal <domain>\n  enrich urlscan <domain>');return}
+ await srcPreviousOpsExecute(raw);if((tokens[0]||'').toLowerCase()==='help')opsPrint('ENRICH\n  enrich open\n  enrich ripestat <public IP|AS123>\n  enrich rdap <domain>\n  enrich otx <public IP|domain> (free API key)\n  enrich abuseipdb <public IP> (free API key)\n  enrich gleif <legal organization name>\n  enrich bluesky <handle.bsky.social>\n  enrich mastodon <user@mastodon.social>\n  enrich hunter <company-domain> (confirmation)\n  enrich twilio <+E164>\n  enrich virustotal <domain>\n  enrich urlscan <domain>');return}
  opsPrint('atlas > '+String(raw||'').trim(),'prompt');const provider=(tokens[1]||'').toLowerCase();
  if(provider==='open'){void srcOpen();return opsPrint('Opened Intelligence Sources','success')}
- if(SOURCE_HINTS[provider]&&tokens.slice(2).length){try{if(provider==='hunter'){void srcOpen('hunter',tokens.slice(2).join(' '));return opsPrint('Hunter needs explicit credit confirmation in the dialog','success')}const node=srcFindOrAdd(provider,tokens.slice(2).join(' '));select('node',node.id);
+ if(SOURCE_HINTS[provider]&&tokens.slice(2).length){try{if(provider==='hunter'||SOURCE_API_KEY.has(provider)){void srcOpen(provider,tokens.slice(2).join(' '));return opsPrint('Opened configured provider dialog; credentials remain server-side','success')}const node=srcFindOrAdd(provider,tokens.slice(2).join(' '));select('node',node.id);
   await srcInspect(node,provider);return opsPrint('Review public-source findings before import','success')}
   catch(err){return opsPrint(String(err.message||err),'error')}}
- opsPrint('Usage: enrich open | enrich <ripestat|gleif|bluesky|mastodon|hunter|twilio|virustotal|urlscan> <exact value>','error')
+ opsPrint('Usage: enrich open | enrich <ripestat|rdap|otx|abuseipdb|gleif|bluesky|mastodon|hunter|twilio|virustotal|urlscan> <exact value>','error')
 };

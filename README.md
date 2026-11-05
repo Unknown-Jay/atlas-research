@@ -379,3 +379,7 @@ usage, rate limits and evidence restrictions.
 ### v0.28.1.1 — Public Telegram channel-preview verification
 
 Username discovery now checks one anonymous public Telegram **channel preview** (`t.me/s/<handle>`) when the handle is valid, in addition to the existing three exact API checks. A matching public channel header is reviewable evidence; 404 means only that a public channel preview was not observed. Other responses are **inconclusive**, never proof of no account. No Telegram personal account verification, Meta/X scraping, or identity inference. See `docs/PUBLIC_PROFILE_CHECKS_V028_1_1.md`.
+
+### v0.28.2 — Public IP and domain infrastructure intelligence
+
+**Research → Intelligence Sources** now supports AlienVault OTX community threat-report references, AbuseIPDB reported-IP context, and expanded RDAP registration dates/status. These lookups are read-only, source-linked, bounded, and reviewed before any graph addition. OTX and AbuseIPDB require separate free API keys configured only in the server's private `.env`; RDAP needs no key. Absence of reports is not evidence of safety, and a shared IP or community report is not attribution. See `docs/INFRASTRUCTURE_INTELLIGENCE_V028_2.md` for setup, limits and tests.
