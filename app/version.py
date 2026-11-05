@@ -1,2 +1,2 @@
 """Single source of truth for the Atlas application and frontend release."""
-VERSION = "0.28.3"
+VERSION = "0.28.4"

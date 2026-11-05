@@ -102,7 +102,7 @@ class GraphPathQuery(BaseModel):
 
 
 class StartWorkflow(BaseModel):
-    template: Literal["domain-footprint", "username-profiles", "email-infrastructure", "phone-metadata"]
+    template: Literal["domain-footprint", "username-profiles", "email-infrastructure", "phone-metadata", "domain-infrastructure-chain"]
     entityIds: list[str] = Field(min_length=1, max_length=4)
     maxRetries: int = Field(default=1, ge=0, le=2)
 

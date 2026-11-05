@@ -13,6 +13,7 @@ let atlasContextSession=null;
 // Server-side input validation, provider credentials, and rate limits remain authoritative.
 const ATLAS_CONTEXT_CATALOG={
  Domain:[
+  ['domain-chain','Domain → IP → ASN / Threat','Bounded multi-step research; evidence review before import','public'],
   ['rdap','RDAP registration','Public domain registration metadata','public'],
   ['otx','OTX threat mentions','Community references, not attribution','free-key'],
   ['virustotal','VirusTotal domain report','Existing report only; no scan','key'],
@@ -57,6 +58,15 @@ function atlasContextClose(restoreFocus=false){
 async function atlasContextRun(node,action){
  // The menu is an action selector, never a substitute for the review/approval UI.
  switch(action.id){
+  case 'domain-chain':{
+   await wfOpen();
+   wfEl('wfTemplate').value='domain-infrastructure-chain';
+   wfSelectNodes();
+   const input=[...wfEl('wfEntities').querySelectorAll('input')].find(el=>el.value===node.id);
+   if(input)input.checked=true;
+   wfNote('Review the bounded workflow stages and click Run workflow to start.');
+   return;
+  }
   case 'wikidata':return runWikidata(node);
   case 'contact':return contactInspect(node);
   case 'discovery':{

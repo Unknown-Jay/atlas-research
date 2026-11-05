@@ -18,7 +18,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
-from . import providers
+from . import providers, research_chains
 from .contact_intel import inspect_email, inspect_phone
 from .models import Project, Node, Edge, TransformRun, AuditEvent, WorkflowRun
 from .schemas import NodeData, EdgeData
@@ -34,6 +34,11 @@ TEMPLATES = {
     'domain-footprint': {'label': 'Domain footprint', 'type': 'Domain',
                          'steps': ('rdap', 'dns_ns', 'dns_mx', 'ct'),
                          'description': 'Public registration, nameserver, mail and certificate records.'},
+    'domain-infrastructure-chain': {'label': 'Domain → IP → ASN / Threat', 'type': 'Domain',
+                                   'steps': ('dns_a', 'dns_aaaa', 'ip_routing', 'ip_otx', 'ip_abuseipdb'),
+                                   'description': ('Resolve up to 2 public IPs per domain, then review routing, '
+                                                   'OTX mentions, and AbuseIPDB reports. Read-only; OTX and '
+                                                   'AbuseIPDB require server-side free keys. No attribution.')},
     'username-profiles': {'label': 'Public developer profiles', 'type': 'Username',
                           'steps': ('github', 'gitlab'),
                           'description': 'Exact public username observations; no identity attribution.'},
@@ -68,7 +73,11 @@ def catalog():
 def workflow_dict(run: WorkflowRun, *, details: bool = False):
     data = {'id': run.id, 'projectId': run.project_id, 'template': run.template,
             'status': run.status, 'inputs': run.inputs,
-            'totalSteps': len(run.inputs) * len(TEMPLATES[run.template]['steps']),
+            'totalSteps': (len(run.steps) if run.status not in ('queued', 'running')
+                           and run.template == 'domain-infrastructure-chain'
+                           else len(run.inputs) * (2 + 3 * research_chains.MAX_PUBLIC_ADDRESSES)
+                           if run.template == 'domain-infrastructure-chain'
+                           else len(run.inputs) * len(TEMPLATES[run.template]['steps'])),
             'stepCount': len(run.steps), 'findingCount': len(run.findings),
             'approvedCount': run.approved_count, 'maxRetries': run.max_retries,
             'cancelRequested': run.cancel_requested,
@@ -92,6 +101,8 @@ def ensure_inputs(project: Project, template: str, entity_ids: list[str]):
             raise HTTPException(422, 'Entity not found in this project')
         if node.type != TEMPLATES[template]['type']:
             raise HTTPException(422, f"{template} requires {TEMPLATES[template]['type']} entities")
+        if template == 'domain-infrastructure-chain':
+            providers.domain_name(node.label)  # Reject URLs, private hostnames and malformed input.
         result.append({'id': node.id, 'label': node.label, 'type': node.type})
     return result
 
@@ -128,6 +139,8 @@ def _dns_findings(domain: str, record: str, response: dict):
 
 
 async def execute_step(step: str, label: str) -> dict:
+    if step in ('dns_a', 'dns_aaaa', 'ip_routing', 'ip_otx', 'ip_abuseipdb'):
+        return await research_chains.execute(step, label)
     if step == 'rdap':
         return await providers.rdap(label)
     if step == 'ct':
@@ -169,6 +182,7 @@ def _read_run(factory, run_id: str):
 
 
 async def _execute_run(run_id: str, factory, stop: asyncio.Event):
+    """Persist each stage; chain downstream checks only from validated public DNS."""
     try:
         async with RUN_LIMIT:
             data = _read_run(factory, run_id)
@@ -179,79 +193,111 @@ async def _execute_run(run_id: str, factory, stop: asyncio.Event):
                 return
             _write_state(factory, run_id, status='running')
             template = TEMPLATES[data['template']]
+            chained = data['template'] == 'domain-infrastructure-chain'
             steps, findings, errors = [], [], []
+            seen: set[tuple] = set()
             for entry in data['inputs']:
+                # Never resolve an attacker-supplied IP directly: the only permitted
+                # downstream targets are globally routable addresses returned by DNS.
+                addresses: list[str] = []
                 for step in template['steps']:
-                    if stop.is_set():
-                        _write_state(factory, run_id, status='cancelled', steps=steps,
-                                     findings=findings, errors=errors)
-                        return
-                    record = {'entityId': entry['id'], 'subject': entry['label'],
-                              'provider': step, 'status': 'running', 'attempts': 0,
-                              'findings': 0}
-                    steps.append(record)
-                    # A provider's quota applies across local runs in this one process.
-                    # Exceeded quota -> skip, never silently bypass limits.
-                    provider_key = 'dns' if step.startswith('dns_') else step
-                    async with PROVIDER_LOCKS[provider_key]:
-                        queue = PROVIDER_TIMES[provider_key]
-                        now = time.monotonic()
-                        while queue and queue[0] < now - 60:
-                            queue.popleft()
-                        for attempt in range(1, data['maxRetries'] + 2):
-                            if stop.is_set():
-                                break
+                    targets = addresses if chained and step in research_chains.IP_STEPS else [entry['label']]
+                    if not targets:
+                        steps.append({'entityId': entry['id'], 'subject': entry['label'],
+                                      'provider': step, 'status': 'skipped_no_public_ip',
+                                      'attempts': 0, 'findings': 0})
+                        _write_state(factory, run_id, steps=list(steps), findings=list(findings), errors=list(errors))
+                        continue
+                    for target in targets:
+                        if stop.is_set():
+                            _write_state(factory, run_id, status='cancelled', steps=steps,
+                                         findings=findings, errors=errors)
+                            return
+                        record = {'entityId': entry['id'], 'subject': target,
+                                  'provider': step, 'status': 'running', 'attempts': 0,
+                                  'findings': 0}
+                        steps.append(record)
+                        provider_key = 'dns' if step.startswith('dns_') else step
+                        async with PROVIDER_LOCKS[provider_key]:
+                            queue = PROVIDER_TIMES[provider_key]
                             now = time.monotonic()
                             while queue and queue[0] < now - 60:
                                 queue.popleft()
-                            if len(queue) >= PROVIDER_REQUESTS_PER_MINUTE:
-                                record['status'] = 'rate_limited'
-                                errors.append({'step': step, 'entityId': entry['id'],
-                                               'message': 'Local provider request budget exhausted'})
-                                break
-                            record['attempts'] = attempt
-                            queue.append(now)
-                            try:
-                                result = await execute_step(step, entry['label'])
-                                for raw in (result.get('findings') or [])[:30]:
-                                    if len(findings) >= MAX_FINDINGS:
-                                        break
-                                    # Strict, normalized type/length limits; keep source attribution.
-                                    node = NodeData(type=raw.get('type','Document'), label=raw.get('label',''),
-                                                    id=str(uuid.uuid4()))
-                                    findings.append({'entityId': entry['id'], 'type': node.type,
-                                                     'label': node.label,
-                                                     'relation': str(raw.get('relation') or 'observed')[:130],
-                                                     'sourceUrl': str(raw.get('sourceUrl') or '')[:1000],
-                                                     'citation': str(raw.get('citation') or '')[:600],
-                                                     'notes': str(raw.get('notes') or '')[:4000],
-                                                     'externalId': str(raw.get('externalId') or '')[:80],
-                                                     'provider': str(result.get('provider') or step)[:60],
-                                                     'observedAt': utcstamp()})
-                                record['status'] = 'completed'
-                                record['findings'] = len(result.get('findings') or [])
-                                break
-                            except HTTPException as exc:
-                                transient = exc.status_code in (429, 502, 503, 504)
-                                if transient and attempt <= data['maxRetries'] and not stop.is_set():
-                                    await asyncio.sleep(0.2 * (2 ** (attempt - 1)))
-                                    continue
-                                record['status'] = 'failed'
-                                errors.append({'step': step, 'entityId': entry['id'],
-                                               'message': f'Provider returned HTTP {exc.status_code}'})
-                                break
-                            except Exception:
-                                record['status'] = 'failed'
-                                errors.append({'step': step, 'entityId': entry['id'],
-                                               'message': 'Provider error; no finding inferred'})
-                                break
-                    _write_state(factory, run_id, steps=list(steps), findings=list(findings),
-                                 errors=list(errors))
-            status = 'cancelled' if stop.is_set() else ('awaiting_review' if findings else 'failed' if errors else 'completed')
+                            for attempt in range(1, data['maxRetries'] + 2):
+                                if stop.is_set():
+                                    break
+                                now = time.monotonic()
+                                while queue and queue[0] < now - 60:
+                                    queue.popleft()
+                                if len(queue) >= PROVIDER_REQUESTS_PER_MINUTE:
+                                    record['status'] = 'rate_limited'
+                                    errors.append({'step': step, 'entityId': entry['id'],
+                                                   'message': 'Local provider request budget exhausted'})
+                                    break
+                                record['attempts'] = attempt
+                                queue.append(now)
+                                try:
+                                    result = await execute_step(step, target)
+                                    count = 0
+                                    for raw in (result.get('findings') or [])[:30]:
+                                        if len(findings) >= MAX_FINDINGS:
+                                            break
+                                        node = NodeData(type=raw.get('type', 'Document'),
+                                                        label=raw.get('label', ''), id=str(uuid.uuid4()))
+                                        if chained and step.startswith('dns_'):
+                                            addr = research_chains.public_ip(node.label)
+                                            if node.type != 'IP Address' or addr is None:
+                                                continue
+                                            if addr not in addresses:
+                                                if len(addresses) >= research_chains.MAX_PUBLIC_ADDRESSES:
+                                                    continue
+                                                addresses.append(addr)
+                                        parent_key = 'ip:' + target if chained and step in research_chains.IP_STEPS else ''
+                                        relation = str(raw.get('relation') or 'observed')[:130]
+                                        source_url = str(raw.get('sourceUrl') or '')[:1000]
+                                        fingerprint = (entry['id'], parent_key, node.type,
+                                                       node.label.casefold(), relation, source_url)
+                                        if fingerprint in seen:
+                                            continue
+                                        seen.add(fingerprint)
+                                        confidence = str(raw.get('confidence') or 'Unverified')
+                                        if confidence not in ('Documented', 'Probable', 'Unverified'):
+                                            confidence = 'Unverified'
+                                        findings.append({'entityId': entry['id'], 'type': node.type,
+                                                         'label': node.label, 'relation': relation,
+                                                         'sourceUrl': source_url,
+                                                         'citation': str(raw.get('citation') or '')[:600],
+                                                         'notes': str(raw.get('notes') or '')[:4000],
+                                                         'externalId': str(raw.get('externalId') or '')[:80],
+                                                         'provider': str(result.get('provider') or step)[:60],
+                                                         'observedAt': utcstamp(),
+                                                         'confidence': confidence,
+                                                         'parentKey': parent_key})
+                                        count += 1
+                                    record['status'] = 'completed'
+                                    record['findings'] = count
+                                    break
+                                except HTTPException as exc:
+                                    transient = exc.status_code in (429, 502, 503, 504)
+                                    if transient and attempt <= data['maxRetries'] and not stop.is_set():
+                                        await asyncio.sleep(0.2 * (2 ** (attempt - 1)))
+                                        continue
+                                    record['status'] = 'failed'
+                                    errors.append({'step': step, 'entityId': entry['id'],
+                                                   'message': f'Provider returned HTTP {exc.status_code}'})
+                                    break
+                                except Exception:
+                                    record['status'] = 'failed'
+                                    errors.append({'step': step, 'entityId': entry['id'],
+                                                   'message': 'Provider error; no finding inferred'})
+                                    break
+                        _write_state(factory, run_id, steps=list(steps), findings=list(findings),
+                                     errors=list(errors))
+            status = ('cancelled' if stop.is_set() else 'awaiting_review' if findings
+                      else 'failed' if errors else 'completed')
             _write_state(factory, run_id, status=status, steps=steps, findings=findings, errors=errors)
     except LeaseLost:
-        # Stale workers must never overwrite results from a reclaimed lease.
-        return
+        return  # A reclaimed worker must not modify a run it no longer owns.
     except asyncio.CancelledError:
         try:
             _write_state(factory, run_id, status='cancelled')
@@ -291,49 +337,78 @@ def approve_run(run: WorkflowRun, project: Project, indices: list[int], version:
         raise HTTPException(409, 'This workflow is not awaiting review')
     if project.version != version:
         raise HTTPException(409, 'Project changed since review started. Reload before approving findings.')
-    if len(indices) != len(set(indices)) or len(indices) > MAX_FINDINGS or any(x < 0 or x >= len(run.findings) for x in indices):
+    if (len(indices) != len(set(indices)) or len(indices) > MAX_FINDINGS
+            or any(x < 0 or x >= len(run.findings) for x in indices)):
         raise HTTPException(422, 'Invalid finding selection')
-    # Existing graph IDs/relationships remain stable; no direct imports from external responses.
+    selected = [run.findings[i] for i in indices]
+    # For chained research an analyst must explicitly approve the DNS parent
+    # before any IP->ASN/threat connection. Never create a disconnected or
+    # misleading domain->threat direct edge as a shortcut.
+    selected_ips = {
+        (f['entityId'], f['label']) for f in selected
+        if not f.get('parentKey') and f['type'] == 'IP Address'
+        and f['relation'].startswith('public DNS ')
+    }
+    for finding in selected:
+        parent_key = finding.get('parentKey', '')
+        if parent_key:
+            if not parent_key.startswith('ip:') or (
+                    finding['entityId'], parent_key[3:]) not in selected_ips:
+                raise HTTPException(422, 'Select the source DNS IP finding before its dependent findings')
+    # Process explicit parents first even if submitted indices are out of order.
+    selected.sort(key=lambda f: bool(f.get('parentKey')))
     sources = {n.id: n for n in project.nodes}
     existing = {(e.source, e.target, e.label, e.url) for e in project.edges}
+    resolved_ips: dict[tuple[str, str], Node] = {}
     new_nodes = 0
     imported = 0
-    for i in indices:
-        f = run.findings[i]
-        parent = sources.get(f['entityId'])
-        if not parent:
+    for f in selected:
+        root = sources.get(f['entityId'])
+        if not root:
             raise HTTPException(409, 'Source entity was removed from the investigation')
+        parent_key = f.get('parentKey', '')
+        parent = resolved_ips.get((root.id, parent_key[3:])) if parent_key else root
+        if parent is None:
+            raise HTTPException(422, 'Dependent IP finding is missing from selection')
         ext = f.get('externalId') or ''
-        node = next((n for n in project.nodes if ext and n.external_id == ext and n.type == f['type']), None)
+        node = next((n for n in project.nodes if ext and n.external_id == ext
+                     and n.type == f['type']), None)
         if node is None:
-            node = next((n for n in project.nodes if n.type == f['type'] and n.label.casefold() == f['label'].casefold()), None)
+            node = next((n for n in project.nodes if n.type == f['type']
+                         and n.label.casefold() == f['label'].casefold()), None)
         if node is None:
+            if len(project.nodes) >= 2000:
+                raise HTTPException(422, 'Graph node limit reached')
             node = Node(project_id=project.id, id=str(uuid.uuid4()),
                         ordinal=len(project.nodes), type=f['type'], label=f['label'],
-                        x=min(parent.x + 175 + (new_nodes % 4)*30, 49999),
-                        y=min(parent.y + (new_nodes % 5 - 2)*70, 49999),
-                        description='', citation=f.get('citation',''), url=f.get('sourceUrl',''),
+                        x=min(parent.x + 175 + (new_nodes % 4) * 30, 49999),
+                        y=min(parent.y + (new_nodes % 5 - 2) * 70, 49999),
+                        description='', citation=f.get('citation', ''), url=f.get('sourceUrl', ''),
                         external_id=ext)
             project.nodes.append(node)
             new_nodes += 1
+        if not parent_key and (root.id, f['label']) in selected_ips:
+            resolved_ips[(root.id, f['label'])] = node
         if node.id == parent.id:
             continue
-        key = (parent.id, node.id, f['relation'], f.get('sourceUrl',''))
+        key = (parent.id, node.id, f['relation'], f.get('sourceUrl', ''))
         if key in existing:
             continue
-        if len(project.edges) >= 8000 or len(project.nodes) > 2000:
-            raise HTTPException(422, 'Graph size limit reached')
-        # Documented observation, NOT documented identity/ownership attribution.
-        project.edges.append(Edge(project_id=project.id, id=str(uuid.uuid4()), ordinal=len(project.edges),
-                                  source=parent.id, target=node.id, label=f['relation'],
-                                  confidence='Documented', citation=f.get('citation',''),
-                                  url=f.get('sourceUrl',''),
-                                  notes=f"Workflow {run.id}. {f.get('notes', '')}"[:4000],
-                                  provider=f.get('provider','Workflow'), observed_at=f.get('observedAt','')))
+        if len(project.edges) >= 8000:
+            raise HTTPException(422, 'Graph edge limit reached')
+        confidence = f.get('confidence') or 'Documented'  # Preserve legacy workflow semantics.
+        if confidence not in ('Documented', 'Probable', 'Unverified'):
+            confidence = 'Unverified'
+        project.edges.append(Edge(project_id=project.id, id=str(uuid.uuid4()),
+                                  ordinal=len(project.edges), source=parent.id, target=node.id,
+                                  label=f['relation'], confidence=confidence,
+                                  citation=f.get('citation', ''), url=f.get('sourceUrl', ''),
+                                  notes=(f"Workflow {run.id}. " + f.get('notes', ''))[:4000],
+                                  provider=f.get('provider', 'Workflow'),
+                                  observed_at=f.get('observedAt', '')))
         existing.add(key)
         imported += 1
     if indices:
-        # Project version changes only after explicit analyst approval.
         project.version += 1
         project.updated_at = datetime.now(timezone.utc)
         if len(project.runs) >= 80:
