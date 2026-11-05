@@ -1,3 +1,7 @@
+## Atlas v0.28.5 — Investigation Correlation & Relationship Evidence Review
+
+Research → Advanced Investigation → **Correlations** (or `investigate correlate`) now compares *saved* relationship assertions for explicitly opposing directional claims, repeated citations, references from separate publisher domains, and missing source references. Click through to inspect the original relationship and its evidence. This is a **read-only** analytical review, not a confidence probability, attribution proof, or a new identity link. No API keys, migrations, or network calls are needed. See [v0.28.5 relationship evidence correlation](docs/RELATIONSHIP_EVIDENCE_CORRELATION_V028_5.md).
+
 ## Atlas v0.27.2 — Hub & Bridge Network Layout
 
 The investigation graph includes a new **Hub & bridge network** layout. Atlas detects structurally distinct hubs using unique neighbor connectivity, separates their neighborhoods, and positions low-degree bridge entities between the hub networks. The algorithm uses relationship topology only, not entity type, actor attribution, or confidence. All original nodes and links remain present; **this is a visualization, not evidence that a network is coordinated**. Choose **Layout → Hub & bridge network** for automatic anchors or select an entity and choose **Hub & bridge (selected anchor)**. Console: `graph layout hubs` or `graph layout hubs focus`. Repositioning uses existing Save/Undo/Redo behavior. No API changes, migrations, or new mapping services. See [Hub & Bridge Layout v0.27.2](docs/HUB_BRIDGE_LAYOUT_V027_2.md).
