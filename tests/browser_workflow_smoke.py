@@ -7,6 +7,7 @@ import asyncio
 import os
 from pathlib import Path
 import tempfile
+import shutil
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -20,7 +21,7 @@ from app.main import app
 from app import workflows
 
 ROOT=Path(__file__).resolve().parents[1]
-PREVIEW=Path(os.environ.get('ATLAS_WORKFLOW_SCREENSHOT','/mnt/data/atlas_v016_workflow_preview.png'))
+PREVIEW=Path(os.environ.get('ATLAS_WORKFLOW_SCREENSHOT', str(Path(tempfile.gettempdir())/'atlas_v016_workflow_preview.png')))
 
 
 async def run():
@@ -55,7 +56,9 @@ async def run():
                     'edges':[],'history':[]}
                 assert client.put(f'/api/projects/{pid}',headers=auth,json=data).status_code==200
                 async with async_playwright() as pw:
-                    browser=await pw.chromium.launch(headless=True,executable_path=os.environ.get('ATLAS_CHROMIUM','/usr/bin/chromium'),args=['--no-sandbox','--disable-dev-shm-usage'])
+                    chromium=os.environ.get('ATLAS_TEST_CHROMIUM') or (shutil.which('chromium') if sys.platform.startswith('linux') else None)
+                    opts={'executable_path':chromium} if chromium else {}
+                    browser=await pw.chromium.launch(headless=True,args=['--no-sandbox','--disable-dev-shm-usage'],**opts)
                     page=await browser.new_page(viewport={'width':1600,'height':990},device_scale_factor=1)
                     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
                     async def bridged(path,opts):
@@ -79,7 +82,7 @@ async def run():
                     await page.locator('.atlas-menu-button').filter(has_text='Workflows').click()
                     await page.get_by_role('menuitem',name='Open workflow engine').click()
                     await page.locator('#wfTitle').wait_for()
-                    assert await page.locator('#wfTemplate option').count()==4
+                    assert await page.locator('#wfTemplate option').count()==5
                     await page.locator('#wfTemplate').select_option('domain-footprint')
                     await page.locator('#wfEntities input').first.check()
                     await page.locator('#wfStart').click()

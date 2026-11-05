@@ -161,7 +161,8 @@ def test_approval_version_conflict_and_dismissal(client,monkeypatch):
 def test_workflow_dashboard_and_bounded_source(client):
     catalog=client.get('/api/workflows/catalog').json()
     assert {x['id'] for x in catalog}==set(workflows.TEMPLATES)
-    assert all(len(x['steps'])<=4 for x in catalog)
+    assert all(len(x['steps'])<=5 for x in catalog)
+    assert 'domain-infrastructure-chain' in {x['id'] for x in catalog}
     frontend=client.get('/').text
     assert 'atlas-workflow-backdrop' in frontend
     assert 'v0.16' in frontend

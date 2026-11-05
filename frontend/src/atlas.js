@@ -1740,7 +1740,29 @@ function wfRenderDetail(run){
   for(const [i,f] of run.findings.entries()){
    const row=wfElement('label','atlas-wf-finding'),check=document.createElement('input');check.type='checkbox';check.value=String(i);
    const body=wfElement('div');body.append(wfElement('strong','',f.relation+' → '+f.label),wfElement('span','',`${f.provider} · ${f.citation}`));
-   if(f.sourceUrl)body.append(wfElement('span','',f.sourceUrl));row.append(check,body);findings.append(row);
+   if(f.parentKey)body.append(wfElement('span','',`Via ${f.parentKey.slice(3)} · requires approving the DNS IP finding`));
+   if(f.notes)body.append(wfElement('small','',f.notes));
+   if(f.sourceUrl){const link=wfElement('a','',f.sourceUrl);link.href=f.sourceUrl;link.target='_blank';link.rel='noopener noreferrer';body.append(link)}
+   row.append(check,body);findings.append(row);
+   if(f.parentKey)check.addEventListener('change',()=>{
+    if(!check.checked)return;
+    const parent=run.findings.findIndex(other=>other.entityId===f.entityId&&
+      other.type==='IP Address'&&other.label===f.parentKey.slice(3)&&!other.parentKey);
+    if(parent>=0){const input=[...findings.querySelectorAll('input')].find(el=>Number(el.value)===parent);
+      if(input)input.checked=true}
+   });
+  }
+  // Deselecting a DNS parent must also deselect its IP-derived evidence.
+  for(const [i,f] of run.findings.entries()){
+   if(f.parentKey||f.type!=='IP Address')continue;
+   const input=[...findings.querySelectorAll('input')].find(el=>Number(el.value)===i);
+   if(input)input.addEventListener('change',()=>{
+    if(input.checked)return;
+    for(const [j,child] of run.findings.entries())if(child.entityId===f.entityId&&child.parentKey==='ip:'+f.label){
+     const dependent=[...findings.querySelectorAll('input')].find(el=>Number(el.value)===j);
+     if(dependent)dependent.checked=false;
+    }
+   });
   }root.append(findings);
   const actions=wfElement('div','atlas-wf-actions');
   actions.append(wfButton('Import approved findings',async()=>{
