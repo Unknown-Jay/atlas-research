@@ -890,6 +890,21 @@ button:focus-visible,[tabindex]:focus-visible,.input:focus-visible{outline:2px s
 .atlas-st-map{width:100%;height:auto;display:block;min-height:180px;aspect-ratio:2/1}
 .atlas-st-pin{cursor:pointer;stroke:#a1fcff;stroke-width:1.3;fill:#18a8ba}.atlas-st-pin.active{stroke:#fff;stroke-width:2.4;fill:#bd7be2}
 .atlas-st-marker-info{font-size:11px;color:#96c4d4;margin:8px 0;min-height:18px}
+/* v0.27.1: offline spacetime map navigation (no tile or third-party requests). */
+.atlas-st-map{cursor:grab;touch-action:none;user-select:none}
+.atlas-st-map.is-panning{cursor:grabbing}
+.atlas-st-map:focus-visible{outline:2px solid #62dce5;outline-offset:-3px}
+.atlas-st-map-controls{display:flex;gap:7px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin:8px auto 10px;max-width:956px}
+.atlas-st-map-buttons{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.atlas-st-map-controls .atlas-st-btn{min-height:34px}
+.atlas-st-map-controls .atlas-st-btn:disabled{opacity:.4;cursor:not-allowed}
+.atlas-st-map-level{font:600 12px ui-monospace,SFMono-Regular,monospace;min-width:48px;text-align:center;color:#a8d9e5}
+.atlas-st-map-hint{font-size:11px;color:#94adba}
+.atlas-st-pin{vector-effect:non-scaling-stroke}
+.atlas-st-pin:focus-visible{stroke:#fff;stroke-width:3px}
+@media(max-width:680px){.atlas-st-map-controls{align-items:flex-start;flex-direction:column}.atlas-st-map-hint{line-height:1.5}}
+
+
 .atlas-st-timeline{position:relative;padding-left:25px}.atlas-st-timeline:before{content:"";position:absolute;left:9px;top:8px;bottom:10px;width:1px;background:#356575}.atlas-st-timeline .atlas-st-row{position:relative}.atlas-st-timeline .atlas-st-row:before{content:"";position:absolute;width:8px;height:8px;border:1px solid #52cdd7;background:#091119;left:-21px;top:19px;border-radius:50%}
 .atlas-st-comparison{display:grid;grid-template-columns:1fr 1fr;gap:13px}.atlas-st-comparison>section{border:1px solid #2b3e4b;padding:14px;background:#0b151e}.atlas-st-comparison h4{margin:8px 0;font-size:12px}.atlas-st-ids{font-size:11px;color:#9bbdc9;line-height:1.7;overflow-wrap:anywhere}
 .atlas-st-link{color:#60d6e3!important;text-decoration:underline}.atlas-st-warning{border-left:2px solid #b39658;padding:9px 14px;background:#2b251a55}

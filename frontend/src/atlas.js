@@ -2116,6 +2116,11 @@ stOverlay.innerHTML='<section class="atlas-st-dialog" role="dialog" aria-modal="
 document.body.append(stOverlay);
 const stBody=document.getElementById('atlasStBody'),stStatus=document.getElementById('atlasStStatus'),stTabs=document.getElementById('atlasStTabs');
 let stTab='timeline',stData=null,stEpoch=0,stFilter='',stDateFrom='',stDateTo='',stSelectedPin='';
+// View state is scoped to one investigation and survives map filter redraws/tab switches.
+const stMapView={projectId:null,zoom:1,cx:360,cy:180};
+function stMapReset(){stMapView.zoom=1;stMapView.cx=360;stMapView.cy=180}
+
+
 const stTabNames=[['timeline','Timeline'],['map','Map'],['observations','Observations'],['compare','Historical comparison']];
 function stE(tag,cls='',text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=String(text);return e}
 function stBtn(label,fn,kind=''){const b=stE('button','atlas-st-btn '+kind,label);b.type='button';b.onclick=fn;return b}
@@ -2125,7 +2130,7 @@ function stClose(){stOverlay.hidden=true;stEpoch++}
 document.getElementById('atlasStClose').onclick=stClose;
 stOverlay.addEventListener('pointerdown',event=>{if(event.target===stOverlay)stClose()});
 function stUrl(s=''){return `/api/projects/${encodeURIComponent(activeProjectId)}/spacetime${s}`}
-async function stOpen(tab='timeline'){if(!activeProjectId){toast('Open an investigation first');return}stTab=tab;stOverlay.hidden=false;await stRefresh()}
+async function stOpen(tab='timeline'){if(!activeProjectId){toast('Open an investigation first');return}if(stMapView.projectId!==activeProjectId){stMapReset();stMapView.projectId=activeProjectId;stSelectedPin=''}stTab=tab;stOverlay.hidden=false;await stRefresh()}
 async function stRefresh(){const epoch=++stEpoch;stMsg('Loading dated observations…');try{await settleWrites();const response=await api(stUrl());if(epoch!==stEpoch||stOverlay.hidden)return;stData=response;stDraw();stMsg('Loaded · graph revision '+response.projectVersion)}catch(err){if(epoch!==stEpoch)return;stMsg('Unable to load: '+err.message);stBody.replaceChildren(stE('p','atlas-st-warning',err.message))}}
 function stDraw(){stTabs.replaceChildren();for(const [id,name] of stTabNames){const b=stE('button','atlas-st-tab'+(stTab===id?' active':''),name);b.onclick=()=>{stTab=id;stDraw()};b.setAttribute('role','tab');b.setAttribute('aria-selected',String(stTab===id));stTabs.append(b)}stBody.replaceChildren();if(stTab==='timeline')stDrawTimeline();else if(stTab==='map')stDrawMap();else if(stTab==='observations')stDrawObservations();else if(stTab==='compare')void stDrawComparison()}
 function stSummary(){const div=stE('div','atlas-st-summary');for(const [n,v] of [['Dated records',stData.summary.total],['Mapped records',stData.summary.geolocated],['With source',stData.summary.sourceLinked],['Observations',stData.observations.length]]){const b=stE('div');b.append(stE('strong','',v),stE('small','',n));div.append(b)}return div}
@@ -2137,17 +2142,63 @@ function stDrawTimeline(){stBody.append(stSummary(),stFilters());const items=stF
 const stNS='http://www.w3.org/2000/svg';
 function stSvg(tag,attrs){const el=document.createElementNS(stNS,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));return el}
 function stDrawMap(){stBody.append(stSummary(),stFilters());stBody.append(stE('p','','Locations are plotted only when coordinates were explicitly recorded. Phone regions, inferred places and graph layout coordinates are never mapped.'));
- const wrap=stE('div','atlas-st-map-wrap'),svg=stSvg('svg',{viewBox:'0 0 720 360',class:'atlas-st-map',role:'img','aria-label':'Offline world map showing explicitly geolocated observations'});
+ const wrap=stE('div','atlas-st-map-wrap'),svg=stSvg('svg',{viewBox:'0 0 720 360',class:'atlas-st-map',role:'group',tabindex:'0','aria-label':'Interactive offline world map. Use plus or minus to zoom, arrow keys to pan, and zero to reset.'});
  svg.append(stSvg('rect',{x:0,y:0,width:720,height:360,fill:'#091620'}));
- for(let lon=-180;lon<=180;lon+=30){const x=(lon+180)*2;svg.append(stSvg('line',{x1:x,x2:x,y1:0,y2:360,stroke:'#213842','stroke-width':'.65'}))}
- for(let lat=-60;lat<=60;lat+=30){const y=(90-lat)*2;svg.append(stSvg('line',{x1:0,x2:720,y1:y,y2:y,stroke:'#213842','stroke-width':'.65'}))}
- for(const path of atlasWorldPaths){svg.append(stSvg('path',{d:path,fill:'#132832',stroke:'#42606a','stroke-width':'.24',opacity:'.9'}))}
+ for(let lon=-180;lon<=180;lon+=30){const x=(lon+180)*2;svg.append(stSvg('line',{x1:x,x2:x,y1:0,y2:360,stroke:'#213842','stroke-width':'.65','vector-effect':'non-scaling-stroke'}))}
+ for(let lat=-60;lat<=60;lat+=30){const y=(90-lat)*2;svg.append(stSvg('line',{x1:0,x2:720,y1:y,y2:y,stroke:'#213842','stroke-width':'.65','vector-effect':'non-scaling-stroke'}))}
+ for(const path of atlasWorldPaths){svg.append(stSvg('path',{d:path,fill:'#132832',stroke:'#42606a','stroke-width':'.24','vector-effect':'non-scaling-stroke',opacity:'.9'}))}
  const pins=stData.observations.map(o=>({...o,origin:'Analyst observation'})).filter(x=>(!stFilter||x.title.toLowerCase().includes(stFilter.toLowerCase()))&&(!stDateFrom||x.startAt.slice(0,10)>=stDateFrom)&&(!stDateTo||x.startAt.slice(0,10)<=stDateTo)&&x.latitude!==null&&x.longitude!==null),info=stE('div','atlas-st-marker-info',`${pins.length} located observations. Select a pin to inspect the source.`);
+ const controls=stE('div','atlas-st-map-controls'),buttons=stE('div','atlas-st-map-buttons'),hint=stE('span','atlas-st-map-hint','Drag to pan · Scroll or pinch to zoom · Arrow keys to pan');
+ const minus=stBtn('−',()=>zoomTo(stMapView.zoom/1.5)),plus=stBtn('+',()=>zoomTo(stMapView.zoom*1.5)),reset=stBtn('Reset',()=>{stMapReset();applyView()}),fit=stBtn('Fit points',fitPoints),level=stE('output','atlas-st-map-level');
+ minus.setAttribute('aria-label','Zoom out');plus.setAttribute('aria-label','Zoom in');reset.setAttribute('aria-label','Reset map view');fit.setAttribute('aria-label','Fit visible observations');level.setAttribute('aria-label','Map zoom level');
+ buttons.append(minus,level,plus,reset,fit);controls.append(buttons,hint);
+ const markers=[];
+ function clamp(v,lo,hi){return Math.max(lo,Math.min(hi,v))}
+ function applyView(){const zoom=clamp(stMapView.zoom,1,16);stMapView.zoom=zoom;
+  const w=720/zoom,h=360/zoom;stMapView.cx=clamp(stMapView.cx,w/2,720-w/2);stMapView.cy=clamp(stMapView.cy,h/2,360-h/2);
+  svg.setAttribute('viewBox',`${stMapView.cx-w/2} ${stMapView.cy-h/2} ${w} ${h}`);
+  for(const {circle,id} of markers)circle.setAttribute('r',String((id===stSelectedPin?7.5:5.5)/zoom));
+  level.textContent=zoom.toFixed(1)+'×';minus.disabled=zoom<=1.000001;plus.disabled=zoom>=15.999999;
+ }
+ function zoomTo(target,anchor){const before=stMapView.zoom,after=clamp(target,1,16);
+  if(anchor&&after!==before){stMapView.cx=anchor.x+(stMapView.cx-anchor.x)*before/after;stMapView.cy=anchor.y+(stMapView.cy-anchor.y)*before/after}
+  stMapView.zoom=after;applyView();
+ }
+ function worldPoint(event){const transform=svg.getScreenCTM();if(!transform)return {x:stMapView.cx,y:stMapView.cy};const pt=svg.createSVGPoint();pt.x=event.clientX;pt.y=event.clientY;return pt.matrixTransform(transform.inverse())}
+ function pan(dx,dy){const transform=svg.getScreenCTM();if(!transform)return;stMapView.cx-=dx/transform.a;stMapView.cy-=dy/transform.d;applyView()}
+ function fitPoints(){if(!pins.length){stMapReset();applyView();return}
+  const xs=pins.map(p=>(p.longitude+180)*2),ys=pins.map(p=>(90-p.latitude)*2),xMin=Math.min(...xs),xMax=Math.max(...xs),yMin=Math.min(...ys),yMax=Math.max(...ys);
+  // Keep generous geographical context around pins; city/country centroids are not device locations.
+  const width=Math.max(48,(xMax-xMin)*1.25),height=Math.max(36,(yMax-yMin)*1.25);
+  stMapView.zoom=clamp(Math.min(720/width,360/height),1,12);stMapView.cx=(xMin+xMax)/2;stMapView.cy=(yMin+yMax)/2;applyView();
+ }
  for(const p of pins){const x=(p.longitude+180)*2,y=(90-p.latitude)*2,chosen=p.id===stSelectedPin;
-  const outer=stSvg('circle',{cx:x,cy:y,r:chosen?7.5:5.5,class:'atlas-st-pin'+(chosen?' active':'')});outer.setAttribute('tabindex','0');outer.setAttribute('aria-label',`${p.title}, ${p.latitude}, ${p.longitude}`);
-  const display=()=>{stSelectedPin=p.id;info.replaceChildren(stSource(p));for(const circ of svg.querySelectorAll('.atlas-st-pin'))circ.setAttribute('class','atlas-st-pin');outer.setAttribute('class','atlas-st-pin active')};outer.addEventListener('click',display);outer.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();display()}});svg.append(outer);
-  if(chosen)display();}
- wrap.append(svg);stBody.append(wrap,info);if(!pins.length)stBody.append(stE('p','','No geolocated observations. Add an observation with latitude and longitude in the Observations tab.'));
+  const circle=stSvg('circle',{cx:x,cy:y,r:5.5,class:'atlas-st-pin'+(chosen?' active':''),'vector-effect':'non-scaling-stroke'});
+  circle.setAttribute('tabindex','0');circle.setAttribute('role','button');circle.setAttribute('aria-label',`${p.title}, ${p.latitude}, ${p.longitude}`);
+  // Show the exact source text and geo caveats instead of treating approximate locations as targets.
+  const display=()=>{stSelectedPin=p.id;info.replaceChildren(stSource(p));if(p.notes)info.append(stE('p','',p.notes));for(const marker of markers)marker.circle.setAttribute('class','atlas-st-pin');circle.setAttribute('class','atlas-st-pin active');applyView()};
+  circle.addEventListener('click',display);circle.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();display()}});svg.append(circle);markers.push({circle,id:p.id});
+  if(chosen)display();
+ }
+ svg.addEventListener('wheel',event=>{event.preventDefault();const speed=event.deltaMode===1?3:100;zoomTo(stMapView.zoom*Math.pow(1.2,-event.deltaY/speed),worldPoint(event))},{passive:false});
+ svg.addEventListener('dblclick',event=>{event.preventDefault();zoomTo(stMapView.zoom*1.5,worldPoint(event))});
+ svg.addEventListener('keydown',event=>{let consumed=true;switch(event.key){case '+':case '=':zoomTo(stMapView.zoom*1.5);break;case '-':case '_':zoomTo(stMapView.zoom/1.5);break;case '0':stMapReset();applyView();break;case 'ArrowLeft':pan(38,0);break;case 'ArrowRight':pan(-38,0);break;case 'ArrowUp':pan(0,38);break;case 'ArrowDown':pan(0,-38);break;default:consumed=false}if(consumed)event.preventDefault()});
+ // Pointer Events support mouse dragging, one-finger panning and two-finger pinch zoom.
+ const pointers=new Map();
+ function mid(a,b){return {x:(a.x+b.x)/2,y:(a.y+b.y)/2}}
+ function distance(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+ svg.addEventListener('pointerdown',event=>{if(event.pointerType!=='touch'&&event.button!==0)return;if(event.target.closest('.atlas-st-pin'))return;
+  pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});svg.setPointerCapture(event.pointerId);svg.classList.add('is-panning')});
+ svg.addEventListener('pointermove',event=>{const old=pointers.get(event.pointerId);if(!old)return;
+  const previous=[...pointers.values()],next={x:event.clientX,y:event.clientY};pointers.set(event.pointerId,next);
+  if(pointers.size===1){pan(next.x-old.x,next.y-old.y)}
+  else if(pointers.size===2){const current=[...pointers.values()],anchor=mid(...previous),updated=mid(...current),a=distance(...previous),b=distance(...current);
+   if(a>0&&b>0)zoomTo(stMapView.zoom*b/a,worldPoint({clientX:anchor.x,clientY:anchor.y}));pan(updated.x-anchor.x,updated.y-anchor.y)
+  }
+ });
+ function endPointer(event){pointers.delete(event.pointerId);if(!pointers.size)svg.classList.remove('is-panning');if(svg.hasPointerCapture(event.pointerId))svg.releasePointerCapture(event.pointerId)}
+ svg.addEventListener('pointerup',endPointer);svg.addEventListener('pointercancel',endPointer);
+ wrap.append(svg);stBody.append(controls,wrap,info);applyView();if(!pins.length)stBody.append(stE('p','','No geolocated observations. Add an observation with latitude and longitude in the Observations tab.'));
 }
 function stDrawObservations(){stBody.append(stSummary());const actions=stE('div','atlas-st-actions');actions.append(stBtn('Add dated observation',()=>stCreateForm(),'primary'));stBody.append(actions);
  if(!stData.observations.length)stBody.append(stE('p','','No manual observations recorded yet. Dated relationships may still appear in the Timeline tab.'));

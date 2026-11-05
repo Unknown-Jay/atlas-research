@@ -79,6 +79,7 @@ async def run():
                         await page.locator('.atlas-st-field').filter(has_text='Longitude').locator('input').fill('24.94')
                         await page.locator('.atlas-st-field').filter(has_text='Location label').locator('input').fill('Helsinki')
                         await page.locator('.atlas-st-field').filter(has_text='Source citation').locator('input').fill('Public event calendar')
+                        await page.locator('.atlas-st-field').filter(has_text='Notes').locator('textarea').fill('Approximate city-center reference, not an incident location.')
                         await page.locator('.atlas-st-field').filter(has_text='Public source URL').locator('input').fill('https://example.org/event')
                         await page.get_by_role('button',name='Save observation').click()
                         await page.get_by_text('Open research meeting').wait_for(timeout=8000)
@@ -88,6 +89,51 @@ async def run():
                         assert await page.locator('.atlas-st-pin').count()==1
                         await page.locator('.atlas-st-pin').click()
                         await page.get_by_text('Public event calendar').wait_for(timeout=3000)
+                        await page.get_by_text('Approximate city-center reference, not an incident location.').wait_for(timeout=3000)
+                        # v0.27.1: real SVG viewport changes, marker selection and controls.
+                        map_svg=page.locator('.atlas-st-map')
+                        def parse_viewbox(value):return [float(n) for n in value.split()]
+                        initial=parse_viewbox(await map_svg.get_attribute('viewBox'))
+                        assert initial==[0,0,720,360],initial
+                        await page.locator('.atlas-st-map-controls').get_by_role('button',name='Zoom in').click()
+                        zoomed=parse_viewbox(await map_svg.get_attribute('viewBox'))
+                        assert zoomed[2]<initial[2] and zoomed[3]<initial[3],zoomed
+                        assert await page.locator('.atlas-st-map-level').inner_text()=='1.5×'
+                        assert await page.locator('.atlas-st-pin.active').count()==1
+                        await page.locator('.atlas-st-map-controls').get_by_role('button',name='Zoom out').click()
+                        assert parse_viewbox(await map_svg.get_attribute('viewBox'))==initial
+                        assert await page.locator('.atlas-st-map-controls').get_by_role('button',name='Zoom out').is_disabled()
+                        await page.get_by_role('button',name='Fit visible observations').click()
+                        fitted=parse_viewbox(await map_svg.get_attribute('viewBox'))
+                        assert fitted[2]<360 and fitted[3]<180,fitted
+                        # Keyboard panning and zoom work on the focusable map.
+                        await map_svg.focus()
+                        await map_svg.press('ArrowRight')
+                        panned=parse_viewbox(await map_svg.get_attribute('viewBox'))
+                        assert panned[0]>fitted[0],(fitted,panned)
+                        await map_svg.press('-')
+                        assert parse_viewbox(await map_svg.get_attribute('viewBox'))[2]>panned[2]
+                        # Dragging and wheel zoom preserve the marker inspection UI.
+                        await page.get_by_role('button',name='Reset map view').click()
+                        await page.locator('.atlas-st-map-controls').get_by_role('button',name='Zoom in').click()
+                        box=await map_svg.bounding_box()
+                        start=(box['x']+box['width']*.65,box['y']+box['height']*.70)
+                        await page.mouse.move(*start)
+                        await page.mouse.down()
+                        await page.mouse.move(start[0]-50,start[1]-30,steps=5)
+                        await page.mouse.up()
+                        dragged=parse_viewbox(await map_svg.get_attribute('viewBox'))
+                        assert dragged[0]>120 and dragged[1]>60,dragged
+                        before_wheel=dragged[2]
+                        await page.mouse.wheel(0,-210)
+                        await page.wait_for_function('(before)=>Number(document.querySelector(".atlas-st-map").getAttribute("viewBox").split(" ")[2])<before',arg=before_wheel)
+                        assert await page.locator('.atlas-st-pin.active').count()==1
+                        # Map view persists when filters recreate the SVG.
+                        before_redraw=parse_viewbox(await map_svg.get_attribute('viewBox'))
+                        await page.get_by_role('button',name='Clear filters').click()
+                        assert parse_viewbox(await map_svg.get_attribute('viewBox'))==before_redraw
+                        await page.get_by_role('button',name='Reset map view').click()
+                        assert parse_viewbox(await map_svg.get_attribute('viewBox'))==initial
                         await page.screenshot(path=str(SCREEN),full_page=True)
                         await page.get_by_role('tab',name='Historical comparison').click()
                         await page.get_by_role('button',name='Compare graph states').click()
@@ -96,7 +142,7 @@ async def run():
                         await page.locator('#opsConsoleToggle').count()  # Existing console remains present.
                         assert not errors,errors
                         await browser.close()
-                        print('PASS: timeline, manual observation, offline map, snapshot comparison, authenticated persistence')
+                        print('PASS: timeline, manual observation, map zoom/pan/reset/fit/keyboard/wheel, snapshot comparison, authenticated persistence')
                         print('Screenshot:',SCREEN)
             finally:
                 app.dependency_overrides.clear();engine.dispose()
