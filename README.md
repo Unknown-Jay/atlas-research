@@ -383,3 +383,12 @@ Username discovery now checks one anonymous public Telegram **channel preview** 
 ### v0.28.2 — Public IP and domain infrastructure intelligence
 
 **Research → Intelligence Sources** now supports AlienVault OTX community threat-report references, AbuseIPDB reported-IP context, and expanded RDAP registration dates/status. These lookups are read-only, source-linked, bounded, and reviewed before any graph addition. OTX and AbuseIPDB require separate free API keys configured only in the server's private `.env`; RDAP needs no key. Absence of reports is not evidence of safety, and a shared IP or community report is not attribution. See `docs/INFRASTRUCTURE_INTELLIGENCE_V028_2.md` for setup, limits and tests.
+
+
+### Atlas v0.28.3 — Contextual Graph Transforms
+
+Select a graph entity, then choose **Run entity transforms** in the inspector, or **right-click** the entity on the network canvas. The menu is based on the selected entity's actual type and existing public-provider capabilities (domain, IP, username, person, organization, event, email, phone, or ASN). Choose **`transform selected`** in the operations console for keyboard-driven access. A right-click on empty canvas retains the normal browser context menu.
+
+Atlas never runs a lookup merely because a node was selected or the menu was opened. Provider results enter the existing review dialog, displaying evidence citations, confidence, notes, and source URLs, and require deliberate approval to import. Free-key/paid providers open the configured provider dialog before making any request; Atlas does not bypass the server's key, billing or rate-limit rules. Switching investigations dismisses open review findings. The menu does **not** auto-merge accounts, infer ownership from shared infrastructure, scan targets, or create new relationships by itself.
+
+See `docs/CONTEXTUAL_GRAPH_TRANSFORMS_V028_3.md` for supported transforms, operational limitations, and verification steps.
