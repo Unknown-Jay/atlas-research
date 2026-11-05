@@ -16,3 +16,10 @@
 .atlas-sources-actions button.primary{background:#123944;color:#c8f7f9;border-color:#4494a1}
 .atlas-sources-result{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.7 ui-monospace,Menlo,monospace;background:#0b1820;border-left:2px solid #398f9b;padding:12px;color:#b5d9df;margin-bottom:8px}
 @media(max-width:570px){.atlas-sources-dialog{padding:16px}.atlas-sources-actions button{flex:1}}
+
+/* v0.25: paid lookup consent is visible only for Hunter and optional Twilio LTI. */
+.atlas-sources-paid[hidden]{display:none!important}
+.atlas-sources-paid{display:flex;align-items:flex-start;gap:9px;margin-top:5px;padding:10px;border:1px solid #3b545c;background:#101b23;border-radius:3px;color:#d2e6ea;font-size:11px;line-height:1.5;cursor:pointer}
+.atlas-sources-paid input{width:16px;min-width:16px;min-height:16px;margin:1px 0 0;accent-color:#439dac}
+
+.atlas-sources-actions button.primary:disabled{opacity:.42;cursor:not-allowed}
