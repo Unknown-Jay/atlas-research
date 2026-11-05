@@ -8,7 +8,7 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 def test_23_2_frontend_is_reproducible():
-    assert VERSION == '0.23.2'
+    assert tuple(map(int, VERSION.split('.'))) >= (0, 23, 2)
     assert render() == (ROOT/'app/static/index.html').read_text()
 
 

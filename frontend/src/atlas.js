@@ -214,7 +214,7 @@ function importReviewed(){const s=transformState;if(!s||!Array.isArray(s.rows))r
   if(!node){const base=parent;node={id:generateId('n'),type:r.type,label:r.label,x:base.x+205+Math.floor(added/5)*95,y:base.y+((project.nodes.length%7)-3)*84,description:'',citation:r.citation,url:r.sourceUrl||'',externalId:r.externalId||''};project.nodes.push(node)}
   if(node.id===parent.id)continue;
   if(project.edges.some(e=>e.source===parent.id&&e.target===node.id&&e.label===r.relation&&e.url===r.sourceUrl))continue;
-  project.edges.push({id:generateId('e'),source:parent.id,target:node.id,label:r.relation,confidence:'Documented',citation:r.citation,url:r.sourceUrl,notes:`Observed ${when}. ${r.notes}`,provider:s.provider,observedAt:when});added++
+  project.edges.push({id:generateId('e'),source:parent.id,target:node.id,label:r.relation,confidence:['Documented','Probable','Unverified'].includes(r.confidence)?r.confidence:'Documented',citation:r.citation,url:r.sourceUrl,notes:`Observed ${when}. ${r.notes}`,provider:s.provider,observedAt:when});added++
  }
  if(!project.history)project.history=[];project.history.push({provider:s.provider,subject:parent.label,count:added,at:when});project.history=project.history.slice(-80);closeTransform();refresh();if(added)fit();toast(`Imported ${added} evidence-backed connection(s)`)
 }

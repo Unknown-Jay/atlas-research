@@ -1,0 +1,18 @@
+/* Atlas v0.24: disciplined Blacksite styling; no application-wide theme changes. */
+.atlas-sources-backdrop[hidden]{display:none!important}
+.atlas-sources-backdrop{position:fixed;inset:0;z-index:13000;background:rgba(1,5,8,.83);display:flex;justify-content:center;align-items:center;padding:20px}
+.atlas-sources-dialog{width:min(540px,100%);max-height:92vh;overflow:auto;box-sizing:border-box;background:#090f14;color:#dce6eb;border:1px solid #344751;border-radius:5px;box-shadow:0 24px 90px #000c;display:grid;gap:11px;padding:24px;font:13px/1.5 ui-sans-serif,system-ui,sans-serif}
+.atlas-sources-header{display:flex;justify-content:space-between;align-items:start;gap:12px;border-bottom:1px solid #28363e;padding-bottom:12px}
+.atlas-sources-eyebrow{color:#5db5c3;font:700 10px ui-monospace,Menlo,monospace;letter-spacing:.11em}
+.atlas-sources-header h2{font-size:20px;font-weight:600;margin:3px 0;color:#f0f6f8}
+.atlas-sources-header button{background:#111e26;border:1px solid #33464e;color:#e0eaef;border-radius:3px;font-size:20px;cursor:pointer;padding:0 10px}
+.atlas-sources-description{color:#92a9b5;font-size:12px;line-height:1.6;margin:0 0 7px}
+.atlas-sources-dialog label{color:#b9ced6;font-weight:600;font-size:12px}
+.atlas-sources-dialog input,.atlas-sources-dialog select{width:100%;box-sizing:border-box;color:#e8f3f6;background:#0e1a21;border:1px solid #314a55;border-radius:3px;padding:10px 11px;min-height:38px;font:13px ui-sans-serif,system-ui,sans-serif}
+.atlas-sources-dialog input:focus,.atlas-sources-dialog select:focus{outline:1px solid #58bdcb;outline-offset:1px}
+.atlas-sources-hint{font-size:11px;color:#85a0ac;line-height:1.6}
+.atlas-sources-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:10px;flex-wrap:wrap}
+.atlas-sources-actions button{padding:9px 13px;border-radius:3px;cursor:pointer;background:#13212a;color:#d5e7ee;border:1px solid #395361;font-weight:600}
+.atlas-sources-actions button.primary{background:#123944;color:#c8f7f9;border-color:#4494a1}
+.atlas-sources-result{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.7 ui-monospace,Menlo,monospace;background:#0b1820;border-left:2px solid #398f9b;padding:12px;color:#b5d9df;margin-bottom:8px}
+@media(max-width:570px){.atlas-sources-dialog{padding:16px}.atlas-sources-actions button{flex:1}}
