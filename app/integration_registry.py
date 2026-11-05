@@ -35,8 +35,24 @@ CONNECTORS = (
     ConnectorManifest('gleif','GLEIF','Legal entity identifier search, analyst review required','public_api',('Organization',)),
     ConnectorManifest('bluesky','Bluesky','Exact public handle and stable DID lookup','public_api',('Username',)),
     ConnectorManifest('mastodon','Mastodon','Exact public accounts on vetted instances','public_api',('Username',)),
+    ConnectorManifest('hunter','Hunter','Publicly listed professional emails; credits may be charged','optional_api',('Domain',), True),
+    ConnectorManifest('twilio','Twilio Lookup','Basic phone number validation; optional paid line type','optional_api',('Phone',), True),
+    ConnectorManifest('virustotal','VirusTotal','Existing indexed domain report and DNS context','optional_api',('Domain',), True),
+    ConnectorManifest('urlscan','urlscan.io','Search already-public archived website scans','optional_api',('Domain',), True),
 )
 
 def catalog():
     disabled={s.strip() for s in os.getenv('ATLAS_DISABLED_CONNECTORS','').split(',') if s.strip()}
-    return {'connectors':[{**asdict(x),'enabled':x.id not in disabled} for x in CONNECTORS]}
+    secrets = {
+        'hunter': ('ATLAS_HUNTER_API_KEY',),
+        'twilio': ('ATLAS_TWILIO_API_KEY','ATLAS_TWILIO_API_SECRET'),
+        'virustotal': ('ATLAS_VIRUSTOTAL_API_KEY',),
+        'urlscan': ('ATLAS_URLSCAN_API_KEY',),
+    }
+    return {'connectors': [{**asdict(x),
+        'enabled': x.id not in disabled,
+        'configured': (all(os.getenv(k, '').strip() for k in secrets[x.id])
+                       if x.id in secrets else True),
+        'billableAllowed': os.getenv('ATLAS_ALLOW_BILLABLE_LOOKUPS','0') == '1'
+                           if x.id in ('hunter','twilio') else False
+    } for x in CONNECTORS]}

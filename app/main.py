@@ -20,7 +20,7 @@ from .database import get_db
 from .version import VERSION
 from .models import Project, Node, Edge, TransformRun, AuditEvent, WorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
 from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest, DataImportRequest, CommitDataImport
-from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring, job_queue, intelligence_sources
+from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring, job_queue, intelligence_sources, commercial_intelligence, advanced_investigation
 from .contact_intel import inspect_email, inspect_phone
 from .social_intel import inspect_username
 from .analysis import analyze_project
@@ -205,6 +205,31 @@ def read_intelligence_shared(project_id: str, entity_id: str, documented_only: b
     return intelligence_shared(get_project(db, project_id), entity_id, documented_only)
 
 
+@app.post('/api/projects/{project_id}/investigation/search')
+def investigation_search(project_id: str, payload: advanced_investigation.SearchRequest,
+                         db: Session = Depends(get_db)):
+    from .models import CaseSource
+    project = get_project(db, project_id)
+    sources = db.scalars(select(CaseSource).where(CaseSource.project_id == project_id)).all()
+    return advanced_investigation.search(project, sources, payload.query, payload.entityType)
+
+
+@app.get('/api/projects/{project_id}/investigation/resolve')
+def investigation_resolve(project_id: str, db: Session = Depends(get_db)):
+    return advanced_investigation.resolution(get_project(db, project_id))
+
+
+@app.get('/api/projects/{project_id}/investigation/evidence-audit')
+def investigation_evidence_audit(project_id: str, db: Session = Depends(get_db)):
+    return advanced_investigation.evidence_audit(get_project(db, project_id))
+
+
+@app.post('/api/projects/{project_id}/investigation/bulk-preview', dependencies=[Depends(rate_limit)])
+async def investigation_bulk_preview(project_id: str, payload: advanced_investigation.BatchRequest,
+                                     db: Session = Depends(get_db)):
+    return await advanced_investigation.batch_preview(get_project(db, project_id), payload)
+
+
 @app.get("/api/assistant/status")
 def read_assistant_status():
     return ai_status()
@@ -293,6 +318,12 @@ async def social_username_inspection(payload: UsernameInspectQuery):
 @app.post("/api/transforms/intelligence", dependencies=[Depends(rate_limit)])
 async def public_intelligence_inspection(payload: intelligence_sources.IntelligenceQuery):
     return await intelligence_sources.inspect(payload.provider, payload.value)
+
+
+@app.post("/api/transforms/optional-intelligence", dependencies=[Depends(rate_limit)])
+async def optional_intelligence_inspection(payload: commercial_intelligence.PremiumQuery):
+    return await commercial_intelligence.inspect(payload.provider, payload.value,
+                                                allow_paid=payload.allow_paid)
 
 
 @app.get("/api/workflows/catalog")
