@@ -1,0 +1,56 @@
+name: Atlas staging deployment (manual approval)
+on:
+  workflow_dispatch:
+    inputs:
+      image_ref:
+        description: 'Immutable ghcr.io/owner/repo@sha256:... reference from the publish workflow'
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency:
+      group: atlas-staging-deploy
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate SSH and immutable image inputs
+        shell: bash
+        env:
+          IMAGE_REF: ${{ inputs.image_ref }}
+          STAGING_HOST: ${{ secrets.ATLAS_STAGING_HOST }}
+          STAGING_USER: ${{ secrets.ATLAS_STAGING_USER }}
+          STAGING_SSH_KEY: ${{ secrets.ATLAS_STAGING_SSH_KEY }}
+          STAGING_KNOWN_HOSTS: ${{ secrets.ATLAS_STAGING_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ "$IMAGE_REF" =~ ^ghcr\.io/[a-z0-9][a-z0-9._/-]*@sha256:[a-f0-9]{64}$ ]]
+          # Never deploy an image from a different repository.
+          expected_prefix="ghcr.io/${GITHUB_REPOSITORY,,}@sha256:"
+          [[ "$IMAGE_REF" == "${expected_prefix}"* ]]
+          [[ "$STAGING_HOST" =~ ^[a-zA-Z0-9.-]+$ ]]
+          [[ "$STAGING_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ -n "$STAGING_SSH_KEY" && -n "$STAGING_KNOWN_HOSTS" ]]
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$STAGING_SSH_KEY" > "$HOME/.ssh/id_ed25519"
+          printf '%s\n' "$STAGING_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/id_ed25519" "$HOME/.ssh/known_hosts"
+      - name: Deploy to private staging host
+        shell: bash
+        env:
+          IMAGE_REF: ${{ inputs.image_ref }}
+          STAGING_HOST: ${{ secrets.ATLAS_STAGING_HOST }}
+          STAGING_USER: ${{ secrets.ATLAS_STAGING_USER }}
+        run: |
+          set -euo pipefail
+          sshopts=(-i "$HOME/.ssh/id_ed25519" -o BatchMode=yes -o StrictHostKeyChecking=yes)
+          target="${STAGING_USER}@${STAGING_HOST}"
+          ssh "${sshopts[@]}" "$target" 'mkdir -p ~/atlas-staging/deploy ~/atlas-staging/scripts'
+          scp "${sshopts[@]}" deploy/compose.staging.yaml scripts/staging_preflight.py scripts/staging_remote_deploy.sh scripts/init_staging_env.py \
+            "$target:atlas-staging/scripts/"
+          ssh "${sshopts[@]}" "$target" 'mv ~/atlas-staging/scripts/compose.staging.yaml ~/atlas-staging/deploy/compose.staging.yaml'
+          ssh "${sshopts[@]}" "$target" "bash ~/atlas-staging/scripts/staging_remote_deploy.sh '$IMAGE_REF'"

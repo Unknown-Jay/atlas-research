@@ -1,0 +1,7 @@
+# Local-only build override. All relative paths resolve from deploy/compose.staging.yaml.
+# Do not upload application source or this override to a remote staging host.
+services:
+  web:
+    build:
+      context: ..
+      dockerfile: Dockerfile

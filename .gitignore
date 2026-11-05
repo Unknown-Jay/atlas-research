@@ -10,3 +10,10 @@ backups/
 .coverage
 /patches/
 .DS_Store
+
+# Isolated staging secrets and pinned remote deployment metadata
+.env.staging
+.atlas-staging-image.env
+*.staging-private
+# Other local staging generated artifacts
+.deploy-staging-temp/

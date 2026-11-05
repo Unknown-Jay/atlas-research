@@ -1,0 +1,41 @@
+name: Atlas staging image (manual publish)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Verify source and tests before publishing
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python make_frontend.py --check
+          python -m pytest -q tests
+      - name: Build and publish SHA-tagged staging image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="${GITHUB_REPOSITORY,,}"
+          image="ghcr.io/${repo}:${GITHUB_SHA}"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build --pull -t "$image" .
+          docker push "$image" | tee /tmp/atlas-staging-push.log
+          digest="$(sed -n 's/.*digest: \(sha256:[a-f0-9]\{64\}\).*/\1/p' /tmp/atlas-staging-push.log | tail -1)"
+          if [[ ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo 'Image pushed but immutable digest could not be confirmed.' >&2
+            exit 1
+          fi
+          echo "Published image: ghcr.io/${repo}@${digest}" >> "$GITHUB_STEP_SUMMARY"
+          echo 'Use this immutable reference in the manual deploy workflow.' >> "$GITHUB_STEP_SUMMARY"

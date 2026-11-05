@@ -1,3 +1,9 @@
+## Atlas v0.27 — Private staging and deployment
+
+Atlas now includes an **isolated staging stack** (`deploy/compose.staging.yaml`), a local build override, a staging credential preflight, a staging backup/restore drill, and **manually dispatched** GHCR publication and SSH deployment workflows. Staging binds web access to `127.0.0.1:18080` and never publishes PostgreSQL; its scheduled external research and paid lookups are disabled. No new database migration is required. The existing local Compose environment remains unchanged.
+
+See [docs/PRIVATE_STAGING_V027.md](docs/PRIVATE_STAGING_V027.md) for safe local startup, private SSH access, image publishing, restore drills and migration/rollback limitations.
+
 ## Atlas v0.26 — Advanced Investigation
 
 Read-only **cross-source case search**, conservative duplicate/identity candidates, **evidence metadata audit**, and a bounded four-entity **public-source bulk preview** are now available under Research → Advanced Investigation or `investigate search|resolve|evidence|bulk`. Findings still require individual analyst approval before graph import. See [Advanced Investigation guide](docs/ADVANCED_INVESTIGATION_V026.md). No new API keys or database migration.
