@@ -48,7 +48,7 @@ async def run():
       await page.locator('#atlasTokenField').fill(token)
       await page.locator('#atlasConnect').click()
       await page.wait_for_function("document.querySelector('#syncState')?.textContent.includes('Saved to database')",timeout=9000)
-      print('BRAND:',repr(await page.locator('.brandsub').inner_text())); assert 'V0.18' in await page.locator('.brandsub').inner_text()
+      print('BRAND:',repr(await page.locator('.brandsub').inner_text())); assert ('V'+app.version) in (await page.locator('.brandsub').inner_text()).upper()
       await page.locator('.atlas-menu-button').filter(has_text='Data').click()
       await page.get_by_role('menuitem',name='Import CSV / GraphML…').click()
       files=page.locator('.atlas-integration-file input[type="file"]')

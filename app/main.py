@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 import asyncio
 from datetime import datetime, timezone
 from pathlib import Path
+from hashlib import sha256
 import os
 import time
 import uuid
@@ -16,6 +17,7 @@ from sqlalchemy import select, text, delete, func
 from sqlalchemy.orm import Session, selectinload
 
 from .database import get_db
+from .version import VERSION
 from .models import Project, Node, Edge, TransformRun, AuditEvent, WorkflowRun, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
 from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest, DataImportRequest, CommitDataImport
 from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring
@@ -39,11 +41,13 @@ async def lifespan(_app: FastAPI):
     # Explicitly opt in to unattended provider requests. Only one web worker supported.
     stop = asyncio.Event()
     background = None
+    _app.state.monitoring_task = None
     if os.getenv('ATLAS_MONITORING_ENABLED', '0') == '1':
         from .database import SessionLocal
         with SessionLocal() as db:
             monitoring.recover_interrupted(db)
         background = asyncio.create_task(monitoring.scheduler(stop))
+        _app.state.monitoring_task = background
     try:
         yield
     finally:
@@ -54,9 +58,10 @@ async def lifespan(_app: FastAPI):
                 await background
             except asyncio.CancelledError:
                 pass
+        _app.state.monitoring_task = None
 
 
-app = FastAPI(title="Atlas Research", description="Evidence-first OSINT research workbench", version="0.20.0", lifespan=lifespan)
+app = FastAPI(title="Atlas Research", description="Evidence-first OSINT research workbench", version=VERSION, lifespan=lifespan)
 app.middleware("http")(security_middleware)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"] +
                    [h.strip() for h in os.environ.get("ATLAS_ALLOWED_HOSTS", "").split(",") if h.strip()])
@@ -126,7 +131,19 @@ def ready(db: Session = Depends(get_db)):
         db.execute(text("SELECT 1"))
     except Exception:
         raise HTTPException(503, "Database not ready") from None
+    task = getattr(app.state, "monitoring_task", None)
+    if os.getenv("ATLAS_MONITORING_ENABLED", "0") == "1" and (task is None or task.done()):
+        raise HTTPException(503, "Monitoring scheduler not ready")
     return {"status": "ready", "database": "connected"}
+
+
+@app.get("/api/system/build")
+def build_information():
+    """Authenticated, non-secret deployment identity for troubleshooting stale images."""
+    frontend = STATIC_DIR / "index.html"
+    return {"version": VERSION,
+            "frontendSha256": sha256(frontend.read_bytes()).hexdigest() if frontend.exists() else None,
+            "monitoringEnabled": os.getenv("ATLAS_MONITORING_ENABLED", "0") == "1"}
 
 
 @app.get("/api/metrics", include_in_schema=False)

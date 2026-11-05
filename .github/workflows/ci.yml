@@ -19,23 +19,77 @@ jobs:
           cache: pip
       - name: Install dependencies
         run: python -m pip install -r requirements-dev.txt
-      - name: Test backend
+      - name: Test backend and source contracts
         run: python -m pytest -q tests
-      - name: Check Python syntax
-        run: python -m compileall -q app scripts
-      - name: Verify reproducible frontend
+      - name: Check Python and frontend JavaScript syntax
         run: |
-          python make_frontend.py
-          git diff --exit-code -- app/static/index.html
+          python -m compileall -q app scripts
+          node --check frontend/src/atlas.js
+      - name: Verify reproducible frontend without modifying files
+        run: python make_frontend.py --check
+      - name: Check synthetic graph performance
+        run: python -m scripts.benchmark_graph --nodes 500 --edges 1200
       - name: Validate migrations on new SQLite database
         env:
           DATABASE_URL: sqlite:////tmp/atlas-ci-${{ matrix.python-version }}.sqlite3
         run: |
           python -m alembic upgrade head
           python -m alembic current
+
+  postgres-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: atlas
+          POSTGRES_PASSWORD: atlas-ephemeral-ci-only
+          POSTGRES_DB: atlas_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd 'pg_isready -U atlas -d atlas_test'
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgresql+psycopg://atlas:atlas-ephemeral-ci-only@127.0.0.1:5432/atlas_test
+      ATLAS_TEST_DATABASE_URL: postgresql+psycopg://atlas:atlas-ephemeral-ci-only@127.0.0.1:5432/atlas_test
+      ATLAS_API_TOKEN: ci-integration-token-0123456789abcdef
+      ATLAS_REQUIRE_TOKEN: '1'
+      ATLAS_MONITORING_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Run PostgreSQL migrations
+        run: python -m alembic upgrade head
+      - name: PostgreSQL API integration
+        run: python -m pytest -q tests/test_postgres_integration.py
+
   docker:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Build container image (no publish)
-        run: docker build --tag atlas-ci:latest .
+      - name: Container startup and readiness smoke test
+        env:
+          POSTGRES_PASSWORD: ephemeral-docker-smoke-only-password
+          ATLAS_API_TOKEN: ephemeral-docker-smoke-only-token-0123456789
+          ATLAS_MONITORING_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          trap 'docker compose -p atlas-ci down --volumes --remove-orphans' EXIT
+          docker compose -p atlas-ci up --build -d
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8000/api/ready > /tmp/atlas-ready.json; then
+              break
+            fi
+            sleep 2
+          done
+          curl --fail --show-error http://127.0.0.1:8000/api/ready
+          curl --fail --show-error http://127.0.0.1:8000/api/health
+          docker compose -p atlas-ci ps

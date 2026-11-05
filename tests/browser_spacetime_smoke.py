@@ -65,7 +65,7 @@ async def run():
                         await page.locator('#atlasTokenField').fill(token)
                         await page.locator('#atlasConnect').click()
                         await page.wait_for_function("document.querySelector('#syncState')?.textContent.includes('Saved to database')",timeout=10000)
-                        assert 'V0.19' in (await page.locator('.brandsub').inner_text()).upper()
+                        assert ('V'+app.version) in (await page.locator('.brandsub').inner_text()).upper()
                         await page.locator('.atlas-menu-button').filter(has_text='Spacetime').click()
                         await page.get_by_role('menuitem',name='Timeline').click()
                         await page.get_by_text('TEMPORAL / GEOSPATIAL INTELLIGENCE').wait_for(timeout=7000)
