@@ -1,0 +1,94 @@
+# Atlas staging is a SEPARATE Compose project, not an override of local compose.yaml.
+# Always pass -p atlas-staging (or -p atlas-staging-ci for disposable CI).
+# The sole published port is loopback-only; the PostgreSQL port is not published.
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: atlas
+      POSTGRES_DB: atlas
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a separate POSTGRES_PASSWORD in .env.staging}
+    volumes:
+      - staging_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atlas -d atlas"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      options: {max-size: "10m", max-file: "3"}
+
+  web:
+    image: ${ATLAS_STAGING_IMAGE:?Set ATLAS_STAGING_IMAGE in .env.staging}
+    restart: unless-stopped
+    init: true
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      DATABASE_URL: postgresql+psycopg://atlas@db:5432/atlas
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.staging}
+      ATLAS_API_TOKEN: ${ATLAS_API_TOKEN:?Set ATLAS_API_TOKEN in .env.staging}
+      ATLAS_REQUIRE_TOKEN: "1"
+      ATLAS_BACKGROUND_MODE: external
+      ATLAS_MONITORING_ENABLED: "0"
+      ATLAS_AI_PROVIDER: "off"
+      ATLAS_ALLOW_BILLABLE_LOOKUPS: "0"
+      ATLAS_TWILIO_LINE_TYPE_ENABLED: "0"
+    ports:
+      - "127.0.0.1:${ATLAS_STAGING_PORT:-18080}:8000"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/ready',timeout=3).read()"]
+      interval: 20s
+      timeout: 5s
+      retries: 6
+    logging:
+      options: {max-size: "10m", max-file: "3"}
+
+  worker:
+    image: ${ATLAS_STAGING_IMAGE:?Set ATLAS_STAGING_IMAGE in .env.staging}
+    command: ["python", "-m", "app.background_services", "worker"]
+    restart: unless-stopped
+    init: true
+    depends_on:
+      web: {condition: service_healthy}
+    environment:
+      DATABASE_URL: postgresql+psycopg://atlas@db:5432/atlas
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.staging}
+      ATLAS_BACKGROUND_MODE: external
+      ATLAS_MONITORING_ENABLED: "0"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      options: {max-size: "10m", max-file: "3"}
+
+  scheduler:
+    image: ${ATLAS_STAGING_IMAGE:?Set ATLAS_STAGING_IMAGE in .env.staging}
+    command: ["python", "-m", "app.background_services", "scheduler"]
+    restart: unless-stopped
+    init: true
+    depends_on:
+      web: {condition: service_healthy}
+    environment:
+      DATABASE_URL: postgresql+psycopg://atlas@db:5432/atlas
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.staging}
+      ATLAS_BACKGROUND_MODE: external
+      ATLAS_MONITORING_ENABLED: "0"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      options: {max-size: "10m", max-file: "3"}
+volumes:
+  staging_postgres_data:

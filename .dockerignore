@@ -10,3 +10,6 @@ legacy/
 tests/
 *.zip
 *.png
+.env.staging
+.atlas-staging-image.env
+.deploy-staging-temp/

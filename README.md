@@ -1,3 +1,13 @@
+## Atlas v0.27.1 — Offline Spacetime Map Navigation
+
+The **Spacetime → Geospatial map** view now supports `+`/`−` zoom, mouse wheel or trackpad zoom, double-click zoom, drag-to-pan, touch pinch/pan, keyboard navigation, **Reset** and **Fit points** for the currently filtered mapped observations. Pin selection and citations are retained; pin inspection now also shows original observation notes and geographical caveats. All mapping stays offline. Zooming enlarges the existing world outline; no new street or satellite detail is supplied. No backend API, database migration or third-party map services are required. See [Map Navigation v0.27.1](docs/MAP_NAVIGATION_V027_1.md) for usage and safe patch deployment.
+
+## Atlas v0.27 — Private staging and deployment
+
+Atlas now includes an **isolated staging stack** (`deploy/compose.staging.yaml`), a local build override, a staging credential preflight, a staging backup/restore drill, and **manually dispatched** GHCR publication and SSH deployment workflows. Staging binds web access to `127.0.0.1:18080` and never publishes PostgreSQL; its scheduled external research and paid lookups are disabled. No new database migration is required. The existing local Compose environment remains unchanged.
+
+See [docs/PRIVATE_STAGING_V027.md](docs/PRIVATE_STAGING_V027.md) for safe local startup, private SSH access, image publishing, restore drills and migration/rollback limitations.
+
 ## Atlas v0.26 — Advanced Investigation
 
 Read-only **cross-source case search**, conservative duplicate/identity candidates, **evidence metadata audit**, and a bounded four-entity **public-source bulk preview** are now available under Research → Advanced Investigation or `investigate search|resolve|evidence|bulk`. Findings still require individual analyst approval before graph import. See [Advanced Investigation guide](docs/ADVANCED_INVESTIGATION_V026.md). No new API keys or database migration.

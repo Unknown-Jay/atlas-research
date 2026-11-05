@@ -94,3 +94,32 @@ jobs:
           curl --fail --show-error http://127.0.0.1:8000/api/ready
           curl --fail --show-error http://127.0.0.1:8000/api/health
           docker compose -p atlas-ci ps
+
+  staging-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build isolated staging stack and check all services
+        shell: bash
+        run: |
+          set -euo pipefail
+          trap 'docker compose -p atlas-staging-ci --env-file .env.staging -f deploy/compose.staging.yaml -f deploy/compose.staging.local.yaml down -v --remove-orphans' EXIT
+          cat > .env.staging <<'EOF'
+          ATLAS_STAGING_IMAGE=atlas-research:staging-ci
+          ATLAS_STAGING_PORT=18080
+          POSTGRES_PASSWORD=staging-test-only-password-0123456789
+          ATLAS_API_TOKEN=staging-test-only-token-0123456789abcdef
+          ATLAS_MONITORING_ENABLED=0
+          ATLAS_ALLOW_BILLABLE_LOOKUPS=0
+          EOF
+          chmod 600 .env.staging
+          python3 scripts/staging_preflight.py --env-file .env.staging --mode local
+          docker compose -p atlas-staging-ci --env-file .env.staging -f deploy/compose.staging.yaml -f deploy/compose.staging.local.yaml config --quiet
+          docker compose -p atlas-staging-ci --env-file .env.staging -f deploy/compose.staging.yaml -f deploy/compose.staging.local.yaml up --build -d
+          for _ in $(seq 1 45); do
+            if curl --fail --silent http://127.0.0.1:18080/api/ready >/dev/null; then break; fi
+            sleep 2
+          done
+          curl --fail --show-error http://127.0.0.1:18080/api/ready
+          curl --fail --show-error http://127.0.0.1:18080/api/health
+          docker compose -p atlas-staging-ci --env-file .env.staging -f deploy/compose.staging.yaml -f deploy/compose.staging.local.yaml ps
