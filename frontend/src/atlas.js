@@ -188,7 +188,7 @@ function renderRunLog(){
   for(const h of entries){const item=make('div','runitem');item.append(make('strong','',`${h.provider}: ${h.count} finding(s)`),make('small','',`${h.subject} · ${h.at.slice(0,16).replace('T',' ')} UTC`));root.append(item)}
 }
 function closeTransform(){transformState=null;$('transformBack').classList.remove('open');$('transformBody').replaceChildren();$('transformFallback').hidden=true;$('rawTransform').value=''}
-function showTransform(title,summary){$('transformTitle').textContent=title;$('transformSummary').textContent=summary;$('transformBack').classList.add('open');$('transformBody').replaceChildren();$('transformFallback').hidden=true;$('commitTransform').disabled=true}
+function showTransform(title,summary){if(transformState)transformState.projectId=activeProjectId;$('transformTitle').textContent=title;$('transformSummary').textContent=summary;$('transformBack').classList.add('open');$('transformBody').replaceChildren();$('transformFallback').hidden=true;$('commitTransform').disabled=true}
 function failTransform(err){const msg=make('div','transformnote','Direct API request failed: '+String(err?.message||err).slice(0,160)+'. Some public providers block cross-origin browser requests. You can paste the official JSON response below.');$('transformBody').replaceChildren(msg);$('transformFallback').hidden=false;$('commitTransform').disabled=true}
 async function fetchPublicJSON(url){const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),FETCH_TIMEOUT);try{const res=await fetch(url,{method:'GET',credentials:'omit',signal:controller.signal,headers:{Accept:'application/json'}});if(!res.ok)throw Error('HTTP '+res.status);const text=await res.text();if(text.length>2000000)throw Error('Response exceeds 2 MB safety limit');return JSON.parse(text)}finally{clearTimeout(timer)}}
 function transformRecord(type,label,relation,sourceUrl,citation,notes,externalId=''){
@@ -200,11 +200,23 @@ function showTransformRows(rows,info){
  if(info)root.append(make('p','fineprint',info));
  if(!transformState.rows.length){root.append(make('div','transformnote','No supported relationships were found. Nothing was imported.'));$('commitTransform').disabled=true;return}
  for(const [i,r] of transformState.rows.entries()){
-  const label=make('label','transformitem'),check=document.createElement('input');check.type='checkbox';check.checked=true;check.dataset.row=String(i);check.addEventListener('change',()=>{$('commitTransform').disabled=!root.querySelector('input[type=checkbox]:checked')});const wrap=make('span');wrap.append(make('strong','',`${r.relation} → ${r.label}`),make('small','',r.type+' · '+r.citation));label.append(check,wrap);root.append(label)
+  const label=make('label','transformitem'),check=document.createElement('input');
+  check.type='checkbox';check.checked=true;check.dataset.row=String(i);
+  check.addEventListener('change',()=>{$('commitTransform').disabled=!root.querySelector('input[type=checkbox]:checked')});
+  const wrap=make('span');
+  wrap.append(make('strong','',`${r.relation} → ${r.label}`),
+    make('small','',`${r.type} · ${r.confidence||'Unverified'} · ${r.citation||'No citation supplied'}`));
+  if(r.notes)wrap.append(make('small','atlas-transform-evidence',String(r.notes).slice(0,480)));
+  if(validHttpUrl(r.sourceUrl)){
+   const link=make('a','atlas-transform-evidence-link','Inspect supporting source ↗');
+   link.href=r.sourceUrl;link.target='_blank';link.rel='noopener noreferrer';
+   link.addEventListener('click',event=>event.stopPropagation());wrap.append(link);
+  }
+  label.append(check,wrap);root.append(label);
  }
  $('commitTransform').disabled=false;
 }
-function importReviewed(){const s=transformState;if(!s||!Array.isArray(s.rows))return;const chosen=[...$('transformBody').querySelectorAll('input[type=checkbox]:checked')].map(el=>s.rows[Number(el.dataset.row)]).filter(Boolean);if(!chosen.length)return;
+function importReviewed(){const s=transformState;if(!s||!Array.isArray(s.rows))return;if(s.projectId!==undefined&&s.projectId!==activeProjectId){toast('Investigation changed during review. Rerun the lookup.');closeTransform();return;}const chosen=[...$('transformBody').querySelectorAll('input[type=checkbox]:checked')].map(el=>s.rows[Number(el.dataset.row)]).filter(Boolean);if(!chosen.length)return;
  if(project.nodes.length+chosen.length>2000||project.edges.length+chosen.length>8000){toast('Project size limit exceeded');return}
  const parent=project.nodes.find(n=>n.id===s.nodeId);if(!parent){toast('Source entity no longer exists');closeTransform();return}
  if(s.provider==='Wikidata'&&s.qid){if(parent.externalId&&parent.externalId!==s.qid){toast('This entity already has a different Wikidata ID');return}parent.externalId=s.qid;parent.url=parent.url||`https://www.wikidata.org/wiki/${s.qid}`;parent.citation=parent.citation||`Researcher-confirmed Wikidata entity ${s.qid}`}
@@ -389,6 +401,7 @@ async function activateServerProject(id){
  serverReady=false;syncStatus('Loading project…');
  const record=await api(`/api/projects/${encodeURIComponent(id)}`);
  project=decodeProject(record);selected=null;activeProjectId=record.id;serverVersion=record.version;
+ closeTransform(); // Never retain provider findings across investigations.
  serverConflict=false;desiredSnapshot=null;
  try{localStorage.setItem(LOCAL_ACTIVE_KEY,id)}catch{};
  $('search').value='';renderUI();resize();fit();serverReady=true;
