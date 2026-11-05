@@ -305,3 +305,19 @@ Import local CSV entity/relationship tables or GraphML through **Data → Import
 ## Atlas v0.20 — Research Monitoring
 
 Open **Monitoring → Research monitors** (or `monitor open` in the Operations Console) to create bounded, review-only public DNS or GitHub/GitLab profile monitors. The first check records a baseline; later source-data changes create in-app notifications with source links and dated check history. Neither checks nor notifications change graph records. Manual checks work by default; unattended checks require the explicit `ATLAS_MONITORING_ENABLED=1` setting and a running single-worker server. Back up PostgreSQL before deploying migration `0006`. Full setup, limits and privacy notes: [docs/RESEARCH_MONITORING.md](docs/RESEARCH_MONITORING.md).
+
+
+## Atlas v0.21 — Platform Hardening
+
+The frontend is now authored in `frontend/src/`, not assembled by sequential
+legacy patch scripts. See [Platform Hardening](docs/PLATFORM_HARDENING.md)
+for build reproducibility, synthetic performance benchmarks, PostgreSQL and
+Docker integration jobs, backup verification, and deployment diagnostics.
+
+```bash
+python make_frontend.py --check
+python -m pytest -q tests
+python -m scripts.benchmark_graph --nodes 500 --edges 1200
+```
+
+The API version and visible UI version now share `app/version.py`.

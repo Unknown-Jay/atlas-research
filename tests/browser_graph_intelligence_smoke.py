@@ -18,6 +18,8 @@ from urllib.error import HTTPError
 from playwright.async_api import async_playwright
 
 ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from app.version import VERSION
 TOKEN='atlas-intelligence-browser-smoke-test-token-very-long'
 SCREENSHOT=Path(os.environ.get('ATLAS_INTEL_SCREENSHOT',str(Path(tempfile.gettempdir())/'atlas_v015_network_intelligence_preview.png')))
 
@@ -100,7 +102,7 @@ async def run():
                 await page.locator('#atlasTokenField').fill(TOKEN)
                 await page.locator('#atlasConnect').click()
                 await page.wait_for_function("document.querySelector('#nodeCount')?.textContent==='6'",timeout=9000)
-                assert 'V0.15' in (await page.locator('.brandsub').inner_text()).upper()
+                assert ('V'+VERSION) in (await page.locator('.brandsub').inner_text()).upper()
                 await page.locator('.atlas-intel-trigger').click()
                 await page.locator('#atlasIntelTitle').wait_for()
                 assert '6' in await page.locator('.atlas-intel-grid').inner_text()

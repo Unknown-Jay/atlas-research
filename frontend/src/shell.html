@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Atlas Research — OSINT Workbench</title>
+  <style>__ATLAS_STYLES__</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand"><div class="brandicon">A<span style="color:#7dd6c4">·</span></div><div><div class="brandstrong">Atlas Research</div><div class="brandsub">OSINT investigation workbench · __ATLAS_VERSION__ · research monitoring</div></div></div>
+    <div class="topbar">
+      <button class="button primary" id="addEntity">＋ Entity</button>
+      <button class="button" id="addEdge">＋ Connection</button>
+      <button class="button quiet" id="fit">Fit graph</button>
+      <span class="grow"></span>
+      <button class="button quiet" id="exportJson">↓ JSON</button>
+      <button class="button quiet" id="exportCsv">↓ CSV</button>
+      <button class="button quiet" id="importButton">↑ Import</button>
+      <input id="importFile" type="file" accept="application/json,.json" hidden>
+    </div>
+  </header>
+  <div class="workspace">
+    <aside class="sidebar">
+      <div class="sectionhead">Workspace</div>
+      <div class="project"><div class="projecttitle" id="projectTitle">OSINT Network · Demo</div><div class="projectmeta"><span class="chip" id="demoChip">FICTIONAL EXAMPLE</span><span class="subtle">Stored in database</span></div></div>
+      <div class="sectionhead">Find entities</div>
+      <input class="input" placeholder="Search domains, IPs, organizations…" id="search" aria-label="Search entities">
+      <div class="entitylist" id="entityList"></div>
+      <div class="hr"></div>
+      <div class="sectionhead">Quick add a lead</div>
+      <div style="display:flex;gap:7px"><input class="input" id="leadInput" aria-label="Quick add a domain, URL, email or other lead" placeholder="example.org, https://…, @name" style="min-width:0"><button class="button primary" id="quickAdd" title="Create an entity from this lead">Add</button></div>
+      <div class="helper">Detects domains, URLs, IPs, emails and usernames. You can edit entity types.</div>
+      <div class="stats"><div><span class="statvalue" id="nodeCount">0</span><span class="statlabel">entities</span></div><div><span class="statvalue" id="edgeCount">0</span><span class="statlabel">connections</span></div></div>
+      <div class="hr"></div><div class="sectionhead">Research activity</div><div id="runLog" class="fineprint">No transforms run yet</div><div class="hr"></div><div class="sectionhead">Entity types</div><div id="typeCounts"></div>
+      <div class="banner">Evidence-first OSINT · Database-backed locally. DNS lookups contact <strong>Google Public DNS</strong> only when explicitly run. No port scanning or scraping. Export JSON backups regularly.</div>
+      <div style="margin-top:15px;display:flex;gap:8px;flex-wrap:wrap"><button class="button quiet" id="rename">Rename</button><button class="button quiet" id="newBlank">New blank project</button><button class="button quiet" id="sample">Demo data</button></div>
+    </aside>
+    <main class="canvaswrap" id="canvaswrap">
+      <canvas id="graph" aria-label="Interactive entity and relationship graph"></canvas>
+      <div class="canvashead"><h1>OSINT relationship map</h1><p>Explore leads · Record sources · Run passive DNS lookups</p></div>
+      <div class="canvasfoot">Double-click empty canvas to add an entity · Connections retain their evidence.</div>
+      <div class="zoomtools"><button id="zoomin" aria-label="Zoom in">+</button><button id="zoomout" aria-label="Zoom out">−</button><button id="zoomfit" aria-label="Fit to screen" style="font-size:12px">Fit</button></div>
+    </main>
+    <aside class="inspector"><div class="sectionhead">Inspector</div><div id="details"></div></aside>
+  </div>
+</div>
+<div class="modalback" id="modalback" role="presentation"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modalhead"><h2 class="modaltitle" id="modalTitle">Add entity</h2><button class="close" id="closeModal" aria-label="Close dialog">×</button></div>
+  <form id="entityForm" class="formgrid">
+    <div><label class="formlabel" for="entityLabel">Name *</label><input class="input" id="entityLabel" required maxlength="130" placeholder="e.g. National Archives"></div>
+    <div><label class="formlabel" for="entityType">Entity type</label><select class="input" id="entityType"><option>Domain</option><option>Website</option><option>IP Address</option><option>Organization</option><option>Person</option><option>Email</option><option>Phone</option><option>Username</option><option>Place</option><option>Document</option><option>Event</option><option>Dataset</option></select></div>
+    <div><label class="formlabel" for="entityDescription">Description / research notes</label><textarea class="input" id="entityDescription" maxlength="4000" placeholder="Context, relevant dates, alternate names…"></textarea></div>
+    <div><label class="formlabel" for="entityCitation">Source citation</label><input class="input" id="entityCitation" maxlength="600" placeholder="Book, archive reference, DOI…"></div>
+    <div><label class="formlabel" for="entityUrl">Source URL (optional)</label><input class="input" id="entityUrl" type="url" placeholder="https://…"></div>
+    <div class="formactions"><button class="button quiet" type="button" id="cancelEntity">Cancel</button><button class="button primary" type="submit">Save entity</button></div>
+  </form>
+  <form id="edgeForm" class="formgrid" hidden>
+    <div><label class="formlabel" for="edgeSource">From *</label><select class="input" id="edgeSource" required></select></div>
+    <div><label class="formlabel" for="edgeTarget">To *</label><select class="input" id="edgeTarget" required></select></div>
+    <div><label class="formlabel" for="edgeLabel">Relationship *</label><input class="input" id="edgeLabel" required maxlength="130" placeholder="e.g. worked at, authored, mentioned in"></div>
+    <div><label class="formlabel" for="edgeConfidence">Evidence strength</label><select class="input" id="edgeConfidence"><option>Documented</option><option>Probable</option><option>Unverified</option></select></div>
+    <div><label class="formlabel" for="edgeCitation">Evidence citation</label><input class="input" id="edgeCitation" maxlength="600" placeholder="Archive ID, bibliographic reference…"></div>
+    <div><label class="formlabel" for="edgeUrl">Evidence URL (optional)</label><input class="input" id="edgeUrl" type="url" placeholder="https://…"></div>
+    <div><label class="formlabel" for="edgeNotes">Notes / date range</label><textarea class="input" id="edgeNotes" maxlength="4000" placeholder="When did this relationship exist? Any caveats?"></textarea></div>
+    <div class="helper">A connection is an assertion, not automatically a fact. Record the evidence supporting it.</div>
+    <div class="formactions"><button class="button quiet" type="button" id="cancelEdge">Cancel</button><button class="button primary" type="submit">Save connection</button></div>
+  </form>
+</div></div>
+<div class="modalback" id="transformBack" role="presentation"><div class="modal transformmodal" role="dialog" aria-modal="true" aria-labelledby="transformTitle">
+  <div class="modalhead"><h2 class="modaltitle" id="transformTitle">Transform review</h2><button class="close" id="closeTransform" aria-label="Close transform review">×</button></div>
+  <div id="transformSummary" class="helper"></div>
+  <div id="transformBody" class="transformbody"></div>
+  <div id="transformFallback" hidden><div class="sectionhead">Import official JSON response manually</div><p class="fineprint">If the provider blocks browser requests, open the official response URL, copy its JSON text, paste it here, then review all findings before import.</p><textarea id="rawTransform" class="input" rows="5" placeholder="Paste the complete JSON response…" spellcheck="false"></textarea><button class="button quiet" id="parseTransform">Review pasted JSON</button></div>
+  <div class="formactions"><button class="button quiet" id="cancelTransform">Cancel</button><button class="button primary" id="commitTransform" disabled>Import selected findings</button></div>
+</div></div>
+<div class="status" id="status" role="status" aria-live="polite"></div>
+<script>__ATLAS_SCRIPT__</script>
+</body>
+</html>
