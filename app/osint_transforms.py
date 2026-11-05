@@ -1,15 +1,19 @@
-"""Atlas v0.28.1: bounded, analyst-reviewed public OSINT transforms.
+"""Atlas v0.28.1.1: bounded, analyst-reviewed public OSINT transforms.
 
-Username discovery only calls existing exact-public-profile adapters on fixed hosts.
-Candidate links for restricted services are NOT fetched, verified, or importable.
-No graph writes or claims that matching handles belong to the same person.
+Username discovery uses exact public APIs and optionally checks one Telegram
+public CHANNEL preview. Restricted social-profile URLs are not scraped.
+No automatic graph writes or cross-platform identity claims.
 """
 from __future__ import annotations
 
 import os
 import re
+from datetime import datetime, timezone
+from html.parser import HTMLParser
 from dataclasses import asdict, dataclass
 from urllib.parse import quote
+
+import httpx
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -29,8 +33,8 @@ class TransformSpec:
 
 TRANSFORMS = (
     TransformSpec('username_discovery', 'Public username discovery', ('Username',),
-                  ('github', 'gitlab', 'bluesky'),
-                  'Three exact public API checks; separate unverified links for other sites.'),
+                  ('github', 'gitlab', 'bluesky', 'telegram_public_web'),
+                  'Three exact public API checks, one Telegram public-channel preview; other links unverified.'),
 )
 
 
@@ -81,6 +85,117 @@ def profile_link_candidates(handle: str) -> list[dict]:
             candidates.append({'platform': name, 'url': prefix + encoded + suffix,
                                'status': 'not_checked', 'importable': False})
     return candidates
+
+
+# This is a public CHANNEL preview check, not a Telegram account/user lookup.
+# Telegram has distinct interfaces for users, channels, groups and bots.
+TELEGRAM_PREVIEW_MAX_BYTES = 160_000
+
+
+class _TelegramChannelPage(HTMLParser):
+    """Parse only the publicly displayed exact handle from Telegram's channel header.
+
+    Generic 200 HTML or a sign-in prompt must NEVER be classified as a match.
+    """
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.header_seen = False
+        self._in_username = 0
+        self.usernames: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]):
+        if tag not in ('div', 'span'):
+            return
+        classes = dict(attrs).get('class') or ''
+        if 'tgme_channel_info_header_title' in classes.split():
+            self.header_seen = True
+        if 'tgme_channel_info_header_username' in classes.split():
+            self._in_username += 1
+        elif self._in_username:
+            self._in_username += 1
+
+    def handle_endtag(self, tag: str):
+        if tag in ('div', 'span') and self._in_username:
+            self._in_username -= 1
+
+    def handle_data(self, data: str):
+        if self._in_username:
+            self.usernames.append(data.strip())
+
+
+def _telegram_page_matches(body: str, handle: str) -> bool:
+    parser = _TelegramChannelPage()
+    try:
+        parser.feed(body)
+        return parser.header_seen and any(
+            part.strip().lstrip('@').casefold() == handle.casefold()
+            for part in parser.usernames)
+    except ValueError:
+        return False
+
+
+async def telegram_public_channel_preview(handle: str) -> dict:
+    """Single GET to an exact, allowlisted HTTPS public channel preview URL.
+
+    Conservative: no redirects, no cookies, no browser emulation, strict byte cap.
+    A 404 means only 'no public channel preview', not 'no Telegram account'.
+    """
+    url = 'https://t.me/s/' + quote(handle, safe='')
+    stamp = datetime.now(timezone.utc).isoformat(timespec='seconds')
+    result = {'provider': 'telegram_public_web', 'platform': 'Telegram',
+              'url': 'https://t.me/' + quote(handle, safe=''),
+              'status': 'inconclusive', 'checkedAt': stamp}
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(10, connect=4),
+                                     follow_redirects=False, trust_env=False,
+                                     headers={'User-Agent':'AtlasResearch/0.28.1 public-channel research',
+                                              'Accept':'text/html'}) as client:
+            async with client.stream('GET', url) as response:
+                if response.status_code == 404:
+                    result['status'] = 'no_public_channel_preview'
+                    return result
+                if response.status_code in (401, 403, 429) or response.status_code >= 500:
+                    result['status'] = 'unavailable'
+                    return result
+                if response.status_code != 200:
+                    return result
+                if 'text/html' not in response.headers.get('content-type', '').lower():
+                    return result
+                body = bytearray()
+                async for chunk in response.aiter_bytes():
+                    body.extend(chunk)
+                    if len(body) > TELEGRAM_PREVIEW_MAX_BYTES:
+                        # The relevant channel header appears near the start;
+                        # never download long channel histories to confirm it.
+                        if _telegram_page_matches(body[:TELEGRAM_PREVIEW_MAX_BYTES].decode('utf-8', 'replace'), handle):
+                            result['status'] = 'found'
+                            result['evidenceUrl'] = url
+                        else:
+                            result['status'] = 'unavailable'
+                        return result
+                    if _telegram_page_matches(body.decode('utf-8', 'replace'), handle):
+                        result['status'] = 'found'
+                        result['evidenceUrl'] = url
+                        return result
+                return result
+    except httpx.RequestError:
+        result['status'] = 'unavailable'
+        return result
+
+
+def _telegram_finding(handle: str, preview: dict) -> dict:
+    return {
+        'type': 'Website', 'label': preview['url'][:130],
+        'relation': 'candidate public telegram channel',
+        'sourceUrl': preview['evidenceUrl'],
+        'citation': 'Telegram public channel web preview · exact visible @username',
+        'notes': ('A public Telegram channel preview displayed this handle at lookup time ('
+                  + preview['checkedAt'] + '). This does not check personal Telegram '
+                  'accounts, identify an operator, or establish a link to any other profile. '
+                  'Independently review this evidence before approving a graph relationship.'),
+        'externalId': ('telegram-public-channel:' + handle.casefold())[:80],
+        'confidence': 'Unverified',
+    }
 
 
 async def username_discovery(raw: str) -> dict:
@@ -134,9 +249,29 @@ async def username_discovery(raw: str) -> dict:
                 checks.append({'provider': provider, 'status': 'unavailable'})
         # Unexpected exceptions must not be silently converted into 'not found'.
 
-    pending = any(check['status'] == 'unavailable' for check in checks)
-    attempted = any(check['status'] in ('found', 'not_found') for check in checks)
-    overall = ('partial' if pending else 'found' if findings else
+    # An optional single public-page check provides independent channel evidence.
+    # Other social sites are not queried through unsupported browser scraping.
+    if 'telegram_public_web' in blocked:
+        telegram = {'provider': 'telegram_public_web', 'platform': 'Telegram',
+                    'status': 'disabled', 'url': 'https://t.me/' + quote(handle, safe='')}
+    elif not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{4,31}', handle):
+        telegram = {'provider': 'telegram_public_web', 'platform': 'Telegram',
+                    'status': 'inapplicable', 'url': 'https://t.me/' + quote(handle, safe='')}
+    else:
+        telegram = await telegram_public_channel_preview(handle)
+        if telegram['status'] == 'found':
+            findings.append(_telegram_finding(handle, telegram))
+    checks.append({'provider': 'telegram_public_web', 'status': telegram['status']})
+    links = profile_link_candidates(handle)
+    for link in links:
+        if link['platform'] == 'Telegram':
+            link['status'] = telegram['status']
+            link['checkedAt'] = telegram.get('checkedAt')
+            # Still not importable via the template. Only evidence-backed
+            # findings enter the analyst-reviewed transform results.
+    pending = any(check['status'] in ('unavailable','inconclusive') for check in checks)
+    attempted = any(check['status'] in ('found', 'not_found', 'no_public_channel_preview') for check in checks)
+    overall = ('found' if findings else 'partial' if pending else
                'not_found' if attempted else 'unavailable')
     return {
         'provider': 'Atlas Public Username Discovery',
@@ -144,11 +279,12 @@ async def username_discovery(raw: str) -> dict:
         'status': overall,
         'metadata': {'identityVerified': False, 'otherPlatformsMatched': False,
                      'providerChecks': checks,
-                     'unverifiedLinks': profile_link_candidates(handle)},
+                     'unverifiedLinks': links,
+                     'publicWebChecks': [telegram]},
         'findings': findings,
-        'notice': ('Only exact API-returned public account handles are reviewable findings. '
-                   'Other platform links are URL templates, never checked and never importable. '
+        'notice': ('Exact API matches and a confirmed public Telegram CHANNEL preview are reviewable. '
+                   'Instagram, Facebook and X URLs are unchecked templates, never importable. '
                    'Matching usernames do not establish shared ownership or identity. '
-                   'Provider failures mean unknown, not absent. No private contact, account recovery, '
+                   'A missing Telegram preview does not mean an account is absent. Provider failures mean unknown. No private contact, account recovery, '
                    'follower harvesting, or IP attribution performed.'),
     }

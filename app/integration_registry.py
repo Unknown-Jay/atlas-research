@@ -26,7 +26,7 @@ class ConnectorAdapter(Protocol):
 CONNECTORS = (
     ConnectorManifest('csv','CSV datasets','Local entity and relationship tables','file',('Dataset',)),
     ConnectorManifest('graphml','GraphML networks','Local GraphML graph and metadata','file',('Dataset',)),
-    ConnectorManifest('username_discovery','Public username discovery','Three exact API checks and unverified profile-link templates','transform',('Username',)),
+    ConnectorManifest('username_discovery','Public username discovery','Three public API checks plus optional public Telegram channel preview','transform',('Username',)),
     ConnectorManifest('github','GitHub profiles','Public account metadata','public_api',('Username',)),
     ConnectorManifest('gitlab','GitLab profiles','Public account metadata','public_api',('Username',)),
     ConnectorManifest('rdap','RDAP','Public registration records','public_api',('Domain',)),

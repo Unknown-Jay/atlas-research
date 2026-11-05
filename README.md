@@ -374,3 +374,8 @@ then offers analyst-reviewed candidate relationships. Instagram, Facebook,
 X and Telegram links are **unchecked URL templates**, never importable findings.
 No API keys are needed. See `docs/PUBLIC_USERNAME_DISCOVERY_V028_1.md` for
 usage, rate limits and evidence restrictions.
+
+
+### v0.28.1.1 — Public Telegram channel-preview verification
+
+Username discovery now checks one anonymous public Telegram **channel preview** (`t.me/s/<handle>`) when the handle is valid, in addition to the existing three exact API checks. A matching public channel header is reviewable evidence; 404 means only that a public channel preview was not observed. Other responses are **inconclusive**, never proof of no account. No Telegram personal account verification, Meta/X scraping, or identity inference. See `docs/PUBLIC_PROFILE_CHECKS_V028_1_1.md`.
