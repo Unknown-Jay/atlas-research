@@ -9,6 +9,7 @@ advLayer.innerHTML=`<section class="atlas-adv-panel" role="dialog" aria-modal="t
   <button data-advtab="resolution" type="button">Entity candidates</button>
   <button data-advtab="quality" type="button">Evidence audit</button>
   <button data-advtab="correlations" type="button">Correlations</button>
+  <button data-advtab="briefing" type="button">Briefing</button>
   <button data-advtab="bulk" type="button">Bulk enrichment</button>
  </nav><div id="advBody" class="atlas-adv-body"></div><footer id="advStatus" role="status" aria-live="polite"></footer>
 </section>`;
@@ -22,7 +23,7 @@ function advClose(){advLayer.hidden=true}
 $('advClose').onclick=advClose;
 advLayer.addEventListener('pointerdown',ev=>{if(ev.target===advLayer)advClose()});
 function advOpen(tab='search'){
- advLayer.hidden=false;advTab=['search','resolution','quality','correlations','bulk'].includes(tab)?tab:'search';
+ advLayer.hidden=false;advTab=['search','resolution','quality','correlations','briefing','bulk'].includes(tab)?tab:'search';
  for(const b of advLayer.querySelectorAll('[data-advtab]')){const active=b.dataset.advtab===advTab;b.classList.toggle('active',active);b.setAttribute('aria-selected',String(active))}
  advBody.replaceChildren();advStatusText('');
  if(!activeProjectId||!serverReady){advBody.append(advElem('p','atlas-adv-warning','Open a database investigation first.'));return}
@@ -30,6 +31,7 @@ function advOpen(tab='search'){
  if(advTab==='resolution')void advResolution();
  if(advTab==='quality')void advAudit();
  if(advTab==='correlations')void advCorrelations();
+ if(advTab==='briefing')void advBriefing();
  if(advTab==='bulk')advBulkPanel();
 }
 for(const b of advLayer.querySelectorAll('[data-advtab]'))b.onclick=()=>advOpen(b.dataset.advtab);
@@ -120,6 +122,82 @@ async function advCorrelations(){
   picker.onchange=renderGroups;renderGroups();
  }catch(err){if(activeProjectId===pid&&advTab==='correlations')advStatusText('Correlation review failed: '+err.message)}
 }
+// Atlas v0.29.0 — source-linked local investigation briefing; read-only.
+async function advBriefing(){
+ advBody.append(advElem('p','atlas-adv-description','A structured briefing from saved topology and evidence records only. No model-generated conclusions or external lookups. Inspect every suggested lead before acting.'));
+ const results=advElem('div','atlas-adv-results');advBody.append(results);
+ const pid=activeProjectId;advStatusText('Building a source-linked investigation briefing…');
+ try{
+  await settleWrites();
+  if(activeProjectId!==pid||advTab!=='briefing'||advLayer.hidden)return;
+  const data=await api(`/api/projects/${encodeURIComponent(pid)}/investigation/briefing`);
+  if(activeProjectId!==pid||advTab!=='briefing'||advLayer.hidden)return;
+  advStatusText(`Briefing from ${data.summary.entities} entities and ${data.summary.relationships} saved relationships; no changes made.`);
+  const safeInspect=(kind,id)=>{
+   if(activeProjectId!==pid||serverVersion!==data.version){advStatusText('Investigation changed. Reopen the briefing before inspecting its records.');return}
+   advClose();select(kind,id);
+  };
+  const section=(label,description)=>{
+   const wrap=advElem('section','atlas-adv-section');wrap.append(advElem('h3','',label));
+   if(description)wrap.append(advElem('p','atlas-adv-description',description));results.append(wrap);return wrap;
+  };
+  const record=(wrap,heading,meta,body)=>{
+   const row=advElem('article','atlas-adv-record');row.append(advElem('strong','',heading));
+   if(meta)row.append(advElem('small','',meta));if(body)row.append(advElem('p','',body));wrap.append(row);return row;
+  };
+  const evidence=(target,items)=>{
+   if(!items||!items.length)return;
+   const detail=advElem('details','atlas-adv-evidence');
+   detail.append(advElem('summary','',`Inspect ${items.length} saved relationship references`));
+   for(const item of items){
+    const line=advElem('div','atlas-adv-evidence-item');
+    line.append(advElem('strong','',`${item.source} → ${item.label} → ${item.target}`));
+    line.append(advElem('small','',`${item.confidence||'Unverified'} · ${item.provider||'No provider'} · ${item.observedAt||'No observation date'} · ${item.id}`));
+    if(item.citation)line.append(advElem('p','',item.citation));
+    if(item.url){try{const url=new URL(item.url);if(['https:','http:'].includes(url.protocol)){
+     const link=advElem('a','','Open saved source');link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';line.append(link);
+    }}catch(_e){/* Saved malformed source URLs stay as plain citations. */}}
+    line.append(advButton('Inspect relationship',()=>safeInspect('edge',item.id)));
+    detail.append(line);
+   }
+   target.append(detail);
+  };
+  const sum=data.summary;
+  const overview=section('Investigation coverage','Counts describe saved records, not verified facts.');
+  const stats=advElem('div','atlas-adv-brief-stats');
+  for(const [label,value] of [['Entities',sum.entities],['Relationships',sum.relationships],['Source-referenced',sum.sourceReferencedRelationships],['Network components',sum.components],['Structural connectors',sum.structuralConnectors],['Claim-tension groups',sum.explicitClaimTensions]]){
+   const tile=advElem('div','atlas-adv-brief-stat');tile.append(advElem('strong','',value),advElem('small','',label));stats.append(tile);
+  }
+  overview.append(stats);
+  const hubs=section('Central network anchors','Ranked by distinct connections and peripheral neighbors; structural role is not actor attribution.');
+  for(const hub of data.hubs){
+   const row=record(hubs,hub.entity.label,`${hub.entity.type} · ${hub.distinctNeighbors} neighbors · ${hub.peripheralNeighbors} peripheral · ${hub.sourceReferencedRelationships}/${hub.savedRelationships} source-referenced relationships`);
+   row.append(advButton('Inspect entity',()=>safeInspect('node',hub.entity.id)));evidence(row,hub.evidence);
+  }
+  if(!data.hubs.length)hubs.append(advElem('p','atlas-adv-description','No connected hubs in the saved graph.'));
+  const connectors=section('Connecting points','These entities are structural articulation points; even a two-link entity can connect otherwise separate subgraphs.');
+  for(const bridge of data.connectors){
+   const row=record(connectors,bridge.entity.label,`${bridge.entity.type} · ${bridge.distinctNeighbors} neighbors · ${bridge.sourceReferencedRelationships}/${bridge.savedRelationships} source-referenced relationships`,bridge.reason);
+   row.append(advButton('Inspect entity',()=>safeInspect('node',bridge.entity.id)));evidence(row,bridge.evidence);
+  }
+  if(!data.connectors.length)connectors.append(advElem('p','atlas-adv-description','No articulation points identified.'));
+  const reviews=section('Evidence patterns for review','Potentially conflicting assertions and repeated or multi-publisher references still require independent source verification.');
+  for(const group of data.evidenceReviews){
+   const row=record(reviews,`${group.source.label} → ${group.predicate} → ${group.target.label}`,
+    `${group.assertionCount} saved assertions · ${group.signals.join(', ')}`);
+   evidence(row,group.evidence);
+  }
+  if(!data.evidenceReviews.length)reviews.append(advElem('p','atlas-adv-description','No highlighted correlation patterns in the displayed review groups.'));
+  const gaps=section('Research gaps and next checks','Suggestions are derived from missing metadata and structural positions, not discovered facts.');
+  for(const gap of data.researchGaps){
+   const row=record(gaps,gap.title,gap.code.replaceAll('_',' '),gap.explanation);
+   if(gap.entityId)row.append(advButton('Inspect entity',()=>safeInspect('node',gap.entityId)));
+   for(const eid of gap.edgeIds)row.append(advButton(`Inspect link ${eid}`,()=>safeInspect('edge',eid)));
+  }
+  if(!data.researchGaps.length)gaps.append(advElem('p','atlas-adv-description','No specific research gaps surfaced by these conservative rules.'));
+  results.append(advElem('p','atlas-adv-description',data.methodology));
+ }catch(err){if(activeProjectId===pid&&advTab==='briefing')advStatusText('Investigation briefing failed: '+err.message)}
+}
 const ADV_PROVIDER_BY_TYPE={'IP Address':['ripestat'],'Dataset':['ripestat'],'Organization':['gleif'],'Username':['bluesky','mastodon']};
 function advBulkPanel(){
  advBody.append(advElem('p','atlas-adv-description','Preview public-source lookups for up to four saved entities. Paid providers are excluded. Each response is reviewed separately before importing anything.'));
@@ -148,11 +226,11 @@ function advBulkPanel(){
  advBody.append(form,results);
 }
 const advResearchMenu=opsMenuRefs.find(v=>v.button.textContent==='Research');
-if(advResearchMenu){const item=advElem('button','atlas-menu-item');item.type='button';item.setAttribute('role','menuitem');item.append(advElem('span','','Advanced Investigation'),advElem('small','','Search / Entity resolution / Evidence / Correlations / Bulk'));
+if(advResearchMenu){const item=advElem('button','atlas-menu-item');item.type='button';item.setAttribute('role','menuitem');item.append(advElem('span','','Advanced Investigation'),advElem('small','','Search / Entity resolution / Evidence / Correlations / Briefing / Bulk'));
  item.onclick=()=>{opsCloseMenus();advOpen('search')};advResearchMenu.popup.append(item)}
-opsCompletions.push('investigate search','investigate resolve','investigate evidence','investigate correlate','investigate bulk');
+opsCompletions.push('investigate search','investigate resolve','investigate evidence','investigate correlate','investigate brief','investigate bulk');
 const advOldCommand=opsExecute;
 opsExecute=async function(raw){const tokens=opsTokens(String(raw||'').trim());if((tokens[0]||'').toLowerCase()!=='investigate'){
- await advOldCommand(raw);if((tokens[0]||'').toLowerCase()==='help')opsPrint('INVESTIGATION\n  investigate search\n  investigate resolve\n  investigate evidence\n  investigate correlate\n  investigate bulk');return}
- opsPrint('atlas > '+String(raw||'').trim(),'prompt');const page=({search:'search',resolve:'resolution',evidence:'quality',correlate:'correlations',bulk:'bulk'})[(tokens[1]||'search').toLowerCase()];
- if(!page)return opsPrint('Usage: investigate search | resolve | evidence | correlate | bulk','error');advOpen(page);opsPrint('Advanced Investigation opened.','success')};
+ await advOldCommand(raw);if((tokens[0]||'').toLowerCase()==='help')opsPrint('INVESTIGATION\n  investigate search\n  investigate resolve\n  investigate evidence\n  investigate correlate\n  investigate brief\n  investigate bulk');return}
+ opsPrint('atlas > '+String(raw||'').trim(),'prompt');const page=({search:'search',resolve:'resolution',evidence:'quality',correlate:'correlations',brief:'briefing',bulk:'bulk'})[(tokens[1]||'search').toLowerCase()];
+ if(!page)return opsPrint('Usage: investigate search | resolve | evidence | correlate | brief | bulk','error');advOpen(page);opsPrint('Advanced Investigation opened.','success')};

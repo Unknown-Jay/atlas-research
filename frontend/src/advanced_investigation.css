@@ -43,3 +43,11 @@
 .atlas-adv-evidence summary{cursor:pointer;color:#b7e6ec;font-size:12px}
 .atlas-adv-evidence-item{margin-top:10px;padding:10px;border-left:2px solid #45646c;background:#101f27;display:grid;gap:5px}
 .atlas-adv-evidence-item a{color:#71cad9;font-size:12px;overflow-wrap:anywhere}
+
+/* v0.29.0 read-only investigation brief. */
+.atlas-adv-section{min-width:0}
+.atlas-adv-section h3{border-bottom:1px solid #29414b;padding-bottom:6px}
+.atlas-adv-brief-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(114px,1fr));gap:8px}
+.atlas-adv-brief-stat{padding:10px;background:#10212a;border:1px solid #32505b;display:grid;gap:4px}
+.atlas-adv-brief-stat strong{font-size:18px;color:#dff7f9;font-variant-numeric:tabular-nums}
+.atlas-adv-brief-stat small{font-size:11px;color:#93b5bf}
