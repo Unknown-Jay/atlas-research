@@ -301,3 +301,7 @@ for supported templates, limits, API routes, restart behavior and security notes
 ## v0.18 — Data Integration & Smart Layouts
 
 Import local CSV entity/relationship tables or GraphML through **Data → Import CSV / GraphML**. Each import is previewed and requires explicit approval. New graph tools add **Mind map**, **Web**, and **Connected islands** layouts while retaining Radial, Grid, and Hierarchy. Connected hubs use larger symbols, and graph entity types have more distinct colors. See [Data Integration & Smart Layouts](docs/DATA_INTEGRATION_AND_LAYOUTS.md).
+
+## Atlas v0.20 — Research Monitoring
+
+Open **Monitoring → Research monitors** (or `monitor open` in the Operations Console) to create bounded, review-only public DNS or GitHub/GitLab profile monitors. The first check records a baseline; later source-data changes create in-app notifications with source links and dated check history. Neither checks nor notifications change graph records. Manual checks work by default; unattended checks require the explicit `ATLAS_MONITORING_ENABLED=1` setting and a running single-worker server. Back up PostgreSQL before deploying migration `0006`. Full setup, limits and privacy notes: [docs/RESEARCH_MONITORING.md](docs/RESEARCH_MONITORING.md).

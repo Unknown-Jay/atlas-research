@@ -197,3 +197,6 @@ runpy.run_path(str(Path(__file__).parent / 'frontend_phase16_integration_patch.p
 
 # v0.19: explicitly dated observations, local map and historical snapshot comparisons.
 runpy.run_path(str(Path(__file__).parent / 'frontend_phase17_spacetime_patch.py'))
+
+# v0.20: monitor exact public records, read-only change detection and notifications.
+runpy.run_path(str(Path(__file__).parent / 'frontend_phase18_monitoring_patch.py'))
