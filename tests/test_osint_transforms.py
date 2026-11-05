@@ -11,7 +11,7 @@ from make_frontend import render
 
 
 def test_transform_catalog_and_disabled_provider(monkeypatch):
-    monkeypatch.setenv('ATLAS_DISABLED_CONNECTORS', 'gitlab,bluesky')
+    monkeypatch.setenv('ATLAS_DISABLED_CONNECTORS', 'gitlab,bluesky,telegram_public_web')
     entry = transforms.catalog()['transforms'][0]
     assert entry['id'] == 'username_discovery'
     assert entry['providersEnabled'] == ['github']
@@ -37,6 +37,7 @@ def test_no_network_urls_in_unverified_candidate_links():
     assert transforms.profile_link_candidates('a-b') == []
 
 
+@pytest.mark.usefixtures('telegram_stub')
 @pytest.mark.asyncio
 async def test_discovery_exact_api_observations_with_caveats(monkeypatch):
     calls=[]
@@ -68,6 +69,7 @@ async def test_discovery_exact_api_observations_with_caveats(monkeypatch):
     assert len(result['metadata']['unverifiedLinks'])==4
 
 
+@pytest.mark.usefixtures('telegram_stub')
 @pytest.mark.asyncio
 async def test_provider_errors_are_unknown_not_absent(monkeypatch):
     async def social(username,provider):
@@ -81,6 +83,7 @@ async def test_provider_errors_are_unknown_not_absent(monkeypatch):
     assert result['metadata']['providerChecks'][0]=={'provider':'github','status':'unavailable'}
 
 
+@pytest.mark.usefixtures('telegram_stub')
 @pytest.mark.asyncio
 async def test_administrator_can_disable_individual_and_parent_connectors(monkeypatch):
     calls=[]
@@ -88,7 +91,7 @@ async def test_administrator_can_disable_individual_and_parent_connectors(monkey
     async def intel(*args):calls.append(args);return {'findings':[]}
     monkeypatch.setattr(transforms.social_intel,'inspect_username',social)
     monkeypatch.setattr(transforms.intelligence_sources,'inspect',intel)
-    monkeypatch.setenv('ATLAS_DISABLED_CONNECTORS','github,gitlab,bluesky')
+    monkeypatch.setenv('ATLAS_DISABLED_CONNECTORS','github,gitlab,bluesky,telegram_public_web')
     result=await transforms.username_discovery('example')
     assert calls==[]
     assert all(x['status']=='disabled' for x in result['metadata']['providerChecks'])
@@ -131,5 +134,87 @@ def test_frontend_integration_and_reproducible_build():
     assert built == (path/'app/static/index.html').read_text()
     for text in ('atlasDiscoveryForm','Public Username Discovery',
                  '/api/transforms/username-discovery','discover username',
-                 'Unchecked profile URL templates', 'v0.28.1'):
+                 'Other profile links / channel preview status', 'v0.28.1.1'):
         assert text in built
+
+
+@pytest.fixture
+def telegram_stub(monkeypatch):
+    # The unit suite must never issue real social-platform requests.
+    async def fake(handle):
+        return {'provider':'telegram_public_web','platform':'Telegram',
+                'url':'https://t.me/'+handle,'status':'inconclusive',
+                'checkedAt':'2026-11-05T12:00:00+00:00'}
+    monkeypatch.setattr(transforms, 'telegram_public_channel_preview', fake)
+
+
+def test_telegram_html_must_have_exact_channel_header():
+    positive = ('<div class="tgme_channel_info_header_title">Atlas Channel</div>'
+                '<div class="tgme_channel_info_header_username">@ExampleUser</div>')
+    assert transforms._telegram_page_matches(positive,'exampleuser')
+    assert not transforms._telegram_page_matches(positive,'anotheruser')
+    assert not transforms._telegram_page_matches('<html>Welcome back, @ExampleUser</html>', 'ExampleUser')
+    assert not transforms._telegram_page_matches('<div class="tgme_channel_info_header_username">@ExampleUser</div>', 'ExampleUser')
+
+
+@pytest.mark.asyncio
+async def test_telegram_public_channel_preview_bounded_http(monkeypatch):
+    import httpx
+    original_client = httpx.AsyncClient
+    hits=[]
+    html = ('<div class="tgme_channel_info_header_title">Test Channel</div>'
+            '<div class="tgme_channel_info_header_username">@ExampleUser</div>')
+    def fake_client(*args, **kwargs):
+        assert kwargs['follow_redirects'] is False
+        assert kwargs['trust_env'] is False
+        def respond(req):
+            hits.append(str(req.url))
+            if req.url.path.endswith('/ExampleUser'):
+                return httpx.Response(200, headers={'content-type':'text/html'},text=html)
+            if req.url.path.endswith('/NotExisting'):
+                return httpx.Response(404, headers={'content-type':'text/html'},text='Not Found')
+            if req.url.path.endswith('/LoginWall'):
+                return httpx.Response(200, headers={'content-type':'text/html'},text='<h1>Log in</h1>')
+            if req.url.path.endswith('/Blocked'):
+                return httpx.Response(429, headers={'content-type':'text/html'},text='Slow down')
+            if req.url.path.endswith('/Redirected'):
+                return httpx.Response(302, headers={'location':'https://example.com'},text='Redirect')
+            if req.url.path.endswith('/HugeBody'):
+                return httpx.Response(200, headers={'content-type':'text/html'},text='x'*170_000)
+            return httpx.Response(200, headers={'content-type':'application/json'},json={'status': 'ok'})
+        return original_client(*args,transport=httpx.MockTransport(respond),**kwargs)
+    monkeypatch.setattr(transforms.httpx,'AsyncClient',fake_client)
+    expected = {'ExampleUser':'found', 'NotExisting':'no_public_channel_preview',
+                'LoginWall':'inconclusive','Blocked':'unavailable',
+                'Redirected':'inconclusive','HugeBody':'unavailable',
+                'WrongType':'inconclusive'}
+    for handle, status in expected.items():
+        result = await transforms.telegram_public_channel_preview(handle)
+        assert result['status']==status,(handle,result)
+        assert result['url']=='https://t.me/'+handle
+        assert result.get('evidenceUrl')==('https://t.me/s/ExampleUser' if status=='found' else None)
+    assert hits==['https://t.me/s/'+x for x in expected]
+
+
+@pytest.mark.asyncio
+async def test_telegram_reviewable_only_if_positive(monkeypatch):
+    async def social(*args): return {'findings':[]}
+    async def intel(*args):return {'findings':[]}
+    async def checked(handle):
+        return {'provider':'telegram_public_web','platform':'Telegram',
+                'url':'https://t.me/'+handle,'evidenceUrl':'https://t.me/s/'+handle,
+                'status':'found','checkedAt':'2026-11-05T12:00:00+00:00'}
+    monkeypatch.setattr(transforms.social_intel,'inspect_username',social)
+    monkeypatch.setattr(transforms.intelligence_sources,'inspect',intel)
+    monkeypatch.setattr(transforms,'telegram_public_channel_preview',checked)
+    result=await transforms.username_discovery('ExampleUser')
+    assert result['status']=='found'
+    assert len(result['findings'])==1
+    finding=result['findings'][0]
+    assert finding['confidence']=='Unverified'
+    assert finding['sourceUrl']=='https://t.me/s/ExampleUser'
+    assert finding['relation']=='candidate public telegram channel'
+    assert result['metadata']['identityVerified'] is False
+    links = {l['platform']:l for l in result['metadata']['unverifiedLinks']}
+    assert links['Telegram']['status']=='found' and links['Telegram']['importable'] is False
+    assert all(links[x]['status']=='not_checked' for x in ('Instagram','Facebook','X'))

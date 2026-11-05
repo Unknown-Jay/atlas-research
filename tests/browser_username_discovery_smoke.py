@@ -1,4 +1,4 @@
-"""v0.28.1 Chromium smoke: public discovery + unverified templates + explicit approval.
+"""v0.28.1.1 Chromium smoke: public discovery + public channel + explicit approval.
 
 Uses disposable local SQLite, real Atlas authentication and project API, and
 one intercepted discovery response. No external provider queries or keys.
@@ -52,7 +52,7 @@ async def main():
                 raise AssertionError('Atlas disposable backend did not start')
             async with async_playwright() as pw:
                 browser = await pw.chromium.launch(headless=True,
-                                                     executable_path='/usr/bin/chromium',
+
                                                      args=['--no-sandbox'])
                 page = await browser.new_page(viewport={'width': 1450, 'height': 900})
                 errors=[]
@@ -66,16 +66,26 @@ async def main():
                                  'citation':'GitHub public user API','externalId':'github:101',
                                  'sourceUrl':'https://github.com/ExampleUser',
                                  'notes':'Platform account exists; identity unverified.',
+                                 'confidence':'Unverified'},
+                                {'type':'Website','label':'https://t.me/ExampleUser',
+                                 'relation':'candidate public telegram channel',
+                                 'citation':'Telegram public web channel preview',
+                                 'externalId':'telegram-public-channel:exampleuser',
+                                 'sourceUrl':'https://t.me/s/ExampleUser',
+                                 'notes':'Public channel exists; identity unverified.',
                                  'confidence':'Unverified'}],
                     'metadata':{'identityVerified':False,'providerChecks':[
                         {'provider':'github','status':'found'},
                         {'provider':'gitlab','status':'not_found'},
-                        {'provider':'bluesky','status':'unavailable'}],
+                        {'provider':'bluesky','status':'unavailable'},
+                        {'provider':'telegram_public_web','status':'found'}],
                         'unverifiedLinks':[
                           {'platform':'Instagram','url':'https://www.instagram.com/ExampleUser/',
                            'status':'not_checked','importable':False},
                           {'platform':'X','url':'https://x.com/ExampleUser',
-                           'status':'not_checked','importable':False}]}}
+                           'status':'not_checked','importable':False},
+                          {'platform':'Telegram','url':'https://t.me/ExampleUser',
+                           'status':'found','importable':False}]}}
                 async def bridge_fetch(path, options):
                     if path == '/api/transforms/username-discovery':
                         body = json.loads(options.get('body') or '{}')
@@ -108,14 +118,15 @@ async def main():
                 await page.locator('#atlasDiscoveryForm button[type=submit]').click()
                 print('step: await result',flush=True)
                 await page.locator('.transformitem').first.wait_for(timeout=10000)
-                assert await page.locator('.transformitem').count()==1
-                assert await page.locator('.atlas-discovery-link-list a').count()==2
-                assert 'not evidence' in (await page.locator('.atlas-discovery-links').inner_text()).lower()
+                assert await page.locator('.transformitem').count()==2
+                assert await page.locator('.atlas-discovery-link-list a').count()==3
+                assert 'public channel preview found' in (await page.locator('.atlas-discovery-links').inner_text())
+                assert 'unchecked' in (await page.locator('.atlas-discovery-links').inner_text()).lower()
                 assert await page.locator('#edgeCount').inner_text() == '0'
                 assert 'github: found' in (await page.locator('#transformBody').inner_text())
                 print('step: click approve',flush=True)
                 await page.locator('#commitTransform').click()
-                await page.wait_for_function("document.querySelector('#edgeCount').textContent==='1'",timeout=10000)
+                await page.wait_for_function("document.querySelector('#edgeCount').textContent==='2'",timeout=10000)
                 await page.wait_for_function("document.querySelector('#syncState').textContent.includes('Saved to database')",timeout=10000)
                 # Confirm the candidate link was NOT automatically added as an evidence-backed entity.
                 def read_saved():
@@ -128,8 +139,8 @@ async def main():
                 print('step: get persisted',flush=True)
                 saved = await asyncio.to_thread(read_saved)
                 records = {'nodes':saved['nodes'],'edges':saved['edges']}
-                assert len(records['nodes'])==2,records
-                assert records['edges'][0]['confidence']=='Unverified',records
+                assert len(records['nodes'])==3,records
+                assert all(edge['confidence']=='Unverified' for edge in records['edges']),records
                 assert all('instagram' not in n['label'].lower() for n in records['nodes'])
                 assert not errors, errors
                 print('step: close browser',flush=True)
@@ -138,7 +149,7 @@ async def main():
             server.terminate()
             try:server.wait(timeout=4)
             except subprocess.TimeoutExpired:server.kill();server.wait()
-    print('PASS: v0.28.1 discovery preview, non-importable links, reviewed import and no JS errors')
+    print('PASS: v0.28.1.1 active public channel evidence, unchecked links, reviewed import and no JS errors')
 
 
 if __name__ == '__main__':

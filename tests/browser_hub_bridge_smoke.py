@@ -72,7 +72,7 @@ async def run():
                             await asyncio.sleep(.17)
                         raise AssertionError('Atlas did not save the expected graph state')
                     async with async_playwright() as p:
-                        browser = await p.chromium.launch(executable_path='/usr/bin/chromium', headless=True,
+                        browser = await p.chromium.launch( headless=True,
                                                           args=['--no-sandbox', '--disable-dev-shm-usage'])
                         try:
                             page = await browser.new_page(viewport={'width': 1440, 'height': 900})
