@@ -45,12 +45,13 @@ def render() -> str:
     sources_css = (SOURCE / "intelligence_sources.css").read_text(encoding="utf-8")
     advanced_js = (SOURCE / "advanced_investigation.js").read_text(encoding="utf-8")
     advanced_css = (SOURCE / "advanced_investigation.css").read_text(encoding="utf-8")
+    discovery_js = (SOURCE / "username_discovery.js").read_text(encoding="utf-8")
     # Insert the renderer before application initialization while preserving the
     # closure and all existing graph event handlers.
     anchor = "void initializeBackend();"
     if js.count(anchor) != 1:
         raise ValueError("Graph performance integration point is missing")
-    js = js.replace(anchor, performance + "\n" + sources_js + "\n" + advanced_js + "\n" + anchor)
+    js = js.replace(anchor, performance + "\n" + sources_js + "\n" + advanced_js + "\n" + discovery_js + "\n" + anchor)
     css += "\n" + sources_css + "\n" + advanced_css
     for marker in ("__ATLAS_STYLES__", "__ATLAS_SCRIPT__"):
         if shell.count(marker) != 1:
