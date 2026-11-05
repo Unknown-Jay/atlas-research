@@ -40,6 +40,13 @@ def render() -> str:
     shell = (SOURCE / "shell.html").read_text(encoding="utf-8")
     css = (SOURCE / "atlas.css").read_text(encoding="utf-8")
     js = (SOURCE / "atlas.js").read_text(encoding="utf-8")
+    performance = (SOURCE / "graph_performance.js").read_text(encoding="utf-8")
+    # Insert the renderer before application initialization while preserving the
+    # closure and all existing graph event handlers.
+    anchor = "void initializeBackend();"
+    if js.count(anchor) != 1:
+        raise ValueError("Graph performance integration point is missing")
+    js = js.replace(anchor, performance + "\n" + anchor)
     for marker in ("__ATLAS_STYLES__", "__ATLAS_SCRIPT__"):
         if shell.count(marker) != 1:
             raise ValueError(f"Frontend source must contain exactly one {marker}")

@@ -921,3 +921,12 @@ button:focus-visible,[tabindex]:focus-visible,.input:focus-visible{outline:2px s
 .atlas-mon-empty{color:#8299a8!important;padding:18px 6px}.atlas-mon-error{color:#e8ab94!important}
 .atlas-mon-diff{white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.6 ui-monospace,SFMono-Regular,monospace;color:#c8dfeb;background:#060b10;border:1px solid #2b3d47;padding:10px;max-height:190px;overflow:auto;margin:8px 0}
 @media(max-width:700px){.atlas-mon-body{padding:12px}.atlas-mon-row{flex-direction:column}.atlas-mon-row .atlas-mon-actions{justify-content:start}.atlas-mon-dialog{height:98vh}.atlas-mon-head{padding:12px}}
+
+/* v0.23 — performance controls: subordinate to the existing Blacksite toolbar. */
+.atlas-perf-toolbar{position:absolute;z-index:5;top:99px;right:12px;display:flex;align-items:center;gap:7px;max-width:calc(100% - 24px);padding:5px 8px;background:#080e13f3;border:1px solid #263b45;border-radius:4px;box-shadow:0 6px 16px #0008;color:#afc1c9;font:500 10px ui-monospace,Menlo,monospace}
+.atlas-perf-select{width:138px;min-height:28px;padding:4px 6px;border-color:#344b56;background:#0a151b;border-radius:3px;color:#c6d8df;font-size:11px}
+.atlas-perf-focus{display:flex;align-items:center;gap:4px;white-space:nowrap;color:#b8c9d2;cursor:pointer}
+.atlas-perf-focus input{accent-color:#42baca;width:13px;height:13px}
+.atlas-perf-counts{white-space:nowrap;color:#7297a4;font-size:10px}
+@media(max-width:1350px){.atlas-perf-counts{display:none}}
+@media(max-width:700px){.atlas-perf-toolbar{top:125px;right:7px;padding:4px;gap:5px}.atlas-perf-select{width:110px;font-size:10px}.atlas-perf-focus{font-size:9px}}
