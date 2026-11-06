@@ -1,5 +1,7 @@
 """Owner-only operational portal, separate from Atlas's legacy API Bearer token."""
 from datetime import datetime, timezone
+import uuid
+import re
 from pathlib import Path
 import os
 
@@ -16,8 +18,11 @@ from .admin_security import (
     require_csrf, require_owner, session_view, verify_password,
 )
 from .database import get_db
-from .models import AdminSession, AuditEvent, Project
+from .models import AdminSession, AuditEvent, Project, AccessUser, ProjectGrant
 from .version import VERSION
+from .access_control import (access_mode, USER_ROLES, GRANT_ROLES, USERNAME, grant_view,
+                             user_view, revoke_user_sessions)
+from .admin_security import password_hash
 
 router = APIRouter()
 STATIC = Path(__file__).resolve().parent / 'static'
@@ -87,7 +92,8 @@ def owner_status(request: Request, db: Session = Depends(get_db)):
         'aiProviderEnabled': os.getenv('ATLAS_AI_PROVIDER', 'off').lower() not in {'off', 'none', ''},
         'secureCookie': cookie_secure(request),
         'projectCount': db.scalar(select(func.count(Project.id))) or 0,
-        'multiUserPermissions': False,
+        'multiUserPermissions': access_mode() == 'users',
+        'accessMode': access_mode(),
     }
 
 
@@ -136,3 +142,142 @@ def owner_logout(request: Request, response: Response, db: Session = Depends(get
     db.commit()
     response.delete_cookie(COOKIE_NAME, path='/api/admin', secure=cookie_secure(request), samesite='strict')
     return {'loggedOut': True}
+
+
+class NewUser(BaseModel):
+    username: str = Field(min_length=3, max_length=48)
+    password: str = Field(min_length=16, max_length=1024)
+    role: str = Field(default='analyst', max_length=16)
+
+
+class UserRoleChange(BaseModel):
+    role: str
+
+
+class UserStatusChange(BaseModel):
+    enabled: bool
+
+
+class UserPasswordChange(BaseModel):
+    password: str = Field(min_length=16, max_length=1024)
+
+
+class ProjectRoleChange(BaseModel):
+    role: str
+
+
+def owner_change_guard(request: Request, db: Session):
+    owner = require_owner(request, db)
+    require_csrf(request, owner)
+
+
+def find_user(db: Session, user_id: str) -> AccessUser:
+    user = db.get(AccessUser, user_id)
+    if user is None:
+        raise HTTPException(404, 'User account not found')
+    return user
+
+
+@router.get('/api/admin/users')
+def owner_users(request: Request, db: Session = Depends(get_db)):
+    require_owner(request, db)
+    users = db.scalars(select(AccessUser).order_by(AccessUser.username).limit(200)).all()
+    grants = db.scalars(select(ProjectGrant)).all()
+    granted = {}
+    for grant in grants:
+        granted.setdefault(grant.user_id, []).append(grant_view(grant))
+    return [{**user_view(user), 'grants': granted.get(user.id, [])} for user in users]
+
+
+@router.get('/api/admin/projects')
+def owner_projects(request: Request, db: Session = Depends(get_db)):
+    require_owner(request, db)
+    projects = db.scalars(select(Project).order_by(Project.title).limit(1000)).all()
+    return [{'id': p.id, 'title': p.title} for p in projects]
+
+
+@router.post('/api/admin/users', status_code=201)
+def owner_create_user(payload: NewUser, request: Request, db: Session = Depends(get_db)):
+    owner_change_guard(request, db)
+    username = payload.username.lower().strip()
+    if not USERNAME.fullmatch(username):
+        raise HTTPException(422, 'Username must be 3–48 lowercase letters, digits, dots, underscores, or hyphens; start with a letter')
+    if payload.role not in USER_ROLES:
+        raise HTTPException(422, 'Unsupported account role')
+    if db.scalar(select(AccessUser.id).where(AccessUser.username == username)) is not None:
+        raise HTTPException(409, 'Username already exists')
+    user = AccessUser(id=str(uuid.uuid4()), username=username, password_hash=password_hash(payload.password),
+                      role=payload.role, enabled=True, created_at=datetime.now(timezone.utc))
+    db.add(user)
+    audit_event(db, 'owner_user_create', f'Created account {username}')
+    db.commit()
+    return user_view(user)
+
+
+@router.post('/api/admin/users/{user_id}/role')
+def owner_role(user_id: str, payload: UserRoleChange, request: Request, db: Session = Depends(get_db)):
+    owner_change_guard(request, db)
+    if payload.role not in USER_ROLES:
+        raise HTTPException(422, 'Unsupported account role')
+    user = find_user(db, user_id)
+    user.role = payload.role
+    revoke_user_sessions(db, user_id)
+    audit_event(db, 'owner_user_role', f'Changed {user.username} to {user.role}')
+    db.commit()
+    return user_view(user)
+
+
+@router.post('/api/admin/users/{user_id}/status')
+def owner_status_user(user_id: str, payload: UserStatusChange, request: Request, db: Session = Depends(get_db)):
+    owner_change_guard(request, db)
+    user = find_user(db, user_id)
+    user.enabled = payload.enabled
+    revoke_user_sessions(db, user_id)
+    audit_event(db, 'owner_user_status', f'{"Enabled" if payload.enabled else "Disabled"} {user.username}')
+    db.commit()
+    return user_view(user)
+
+
+@router.post('/api/admin/users/{user_id}/password')
+def owner_reset_user_password(user_id: str, payload: UserPasswordChange,
+                              request: Request, db: Session = Depends(get_db)):
+    owner_change_guard(request, db)
+    user = find_user(db, user_id)
+    user.password_hash = password_hash(payload.password)
+    revoke_user_sessions(db, user_id)
+    audit_event(db, 'owner_user_password', f'Reset password for {user.username}')
+    db.commit()
+    return {'reset': True, 'sessionsRevoked': True}
+
+
+@router.put('/api/admin/users/{user_id}/projects/{project_id}')
+def owner_grant_project(user_id: str, project_id: str, payload: ProjectRoleChange,
+                        request: Request, db: Session = Depends(get_db)):
+    owner_change_guard(request, db)
+    user = find_user(db, user_id)
+    if payload.role not in GRANT_ROLES:
+        raise HTTPException(422, 'Unsupported project role')
+    if db.get(Project, project_id) is None:
+        raise HTTPException(404, 'Investigation not found')
+    grant = db.get(ProjectGrant, (user_id, project_id))
+    if grant is None:
+        grant = ProjectGrant(user_id=user_id, project_id=project_id, role=payload.role)
+        db.add(grant)
+    else:
+        grant.role = payload.role
+    audit_event(db, 'owner_project_grant', f'Granted {payload.role} to {user.username} for project {project_id}')
+    db.commit()
+    return grant_view(grant)
+
+
+@router.delete('/api/admin/users/{user_id}/projects/{project_id}')
+def owner_revoke_project(user_id: str, project_id: str, request: Request, db: Session = Depends(get_db)):
+    owner_change_guard(request, db)
+    user = find_user(db, user_id)
+    grant = db.get(ProjectGrant, (user_id, project_id))
+    if grant is None:
+        raise HTTPException(404, 'Grant not found')
+    db.delete(grant)
+    audit_event(db, 'owner_project_revoke', f'Revoked {user.username} access to project {project_id}')
+    db.commit()
+    return {'revoked': True}

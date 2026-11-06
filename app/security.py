@@ -1,8 +1,8 @@
 """Local-first API protection and conservative HTTP security headers.
 
-ATLAS_API_TOKEN enables single-operator Bearer authentication. Deployment with
-ATLAS_REQUIRE_TOKEN=1 fails closed when a token is missing or too short.
-This is not multi-tenant authentication or RBAC.
+ATLAS_API_TOKEN enables legacy single-operator Bearer authentication.
+ATLAS_ACCESS_MODE=users enables owner-provisioned, cookie-authenticated case RBAC
+and does not accept the legacy bearer token for investigation APIs.
 """
 import hmac
 import json
@@ -12,6 +12,9 @@ import time
 import uuid
 
 from fastapi import Request
+from fastapi import HTTPException
+from .database import SessionLocal
+from .access_control import access_mode, check_user_api
 from fastapi.responses import JSONResponse
 from prometheus_client import Counter, Histogram
 
@@ -81,7 +84,21 @@ async def security_middleware(request: Request, call_next):
             permitted = {expected} | set(filter(None, os.environ.get("ATLAS_ALLOWED_ORIGINS", "").split(",")))
             if origin not in permitted:
                 response = JSONResponse({"detail": "Cross-origin changes are disabled"}, status_code=403)
-        if response is None and path.startswith("/api/") and path not in {"/api/health", "/api/ready"} and not path.startswith("/api/admin/") and token:
+        if (response is None and path.startswith('/api/') and
+                path not in {'/api/health', '/api/ready', '/api/access/mode'} and
+                not path.startswith('/api/admin/') and not path.startswith('/api/access/') and
+                access_mode() == 'users'):
+            # All investigation APIs use the individual session in users mode.
+            # The legacy shared bearer token cannot bypass project grants.
+            try:
+                with SessionLocal() as access_db:
+                    check_user_api(request, access_db)
+            except HTTPException as exc:
+                response = JSONResponse({'detail': exc.detail}, status_code=exc.status_code)
+        if (response is None and path.startswith('/api/') and
+                path not in {'/api/health', '/api/ready'} and
+                not path.startswith('/api/admin/') and not path.startswith('/api/access/') and
+                access_mode() == 'legacy' and token):
             auth = request.headers.get("authorization", "")
             supplied = auth[7:] if auth.startswith("Bearer ") else ""
             if not hmac.compare_digest(supplied, token):
