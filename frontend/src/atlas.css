@@ -1043,3 +1043,15 @@ button:focus-visible,[tabindex]:focus-visible,.input:focus-visible{outline:2px s
 .atlas-st-history-change{border-top:1px solid #28404d;margin-top:8px;padding:8px 0 2px}
 .atlas-st-history-change>summary{cursor:pointer;color:#a5d7e2;overflow-wrap:anywhere}
 .atlas-st-history-change pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto;font-size:11px;color:#bacbd5;background:#071017;padding:8px}
+
+/* v0.29.5 — explicit cross-investigation comparison, read-only. */
+.atlas-case-compare-field{display:grid;gap:8px;margin:12px 0;max-width:680px;color:#c2d1d9}
+.atlas-case-compare-field select{font:inherit;background:#101a24;color:#e7f4f5;border:1px solid #425561;border-radius:4px;padding:10px;max-width:100%}
+.atlas-case-compare-option{display:flex;align-items:center;gap:9px;margin:14px 0;color:#b4c5ce}
+.atlas-case-compare-results{margin-top:18px}
+.atlas-case-compare-match{border:1px solid #32454e;border-radius:5px;background:#0f1923;margin:9px 0;padding:10px 14px}
+.atlas-case-compare-match>summary{cursor:pointer;color:#9ee1ed;font-weight:600;overflow-wrap:anywhere}
+.atlas-case-compare-evidence{padding:12px 4px;border-top:1px solid #293b45;display:grid;gap:7px;overflow-wrap:anywhere}
+.atlas-case-compare-evidence strong{color:#e0ecf1}.atlas-case-compare-evidence small{color:#a6bdc8}
+.atlas-case-compare-evidence a{color:#9ce6ef;max-width:max-content}
+.atlas-case-compare-evidence .atlas-case-btn{max-width:max-content}
