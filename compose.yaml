@@ -17,7 +17,7 @@ services:
     logging:
       options: {max-size: "10m", max-file: "3"}
   web:
-    image: atlas-research:v0.30.0
+    image: atlas-research:v0.30.1
     build: .
     restart: unless-stopped
     init: true
@@ -60,7 +60,7 @@ services:
     logging:
       options: {max-size: "10m", max-file: "3"}
   worker:
-    image: atlas-research:v0.30.0
+    image: atlas-research:v0.30.1
     build: .
     command: ["python", "-m", "app.background_services", "worker"]
     restart: unless-stopped
@@ -80,7 +80,7 @@ services:
     logging:
       options: {max-size: "10m", max-file: "3"}
   scheduler:
-    image: atlas-research:v0.30.0
+    image: atlas-research:v0.30.1
     build: .
     command: ["python", "-m", "app.background_services", "scheduler"]
     restart: unless-stopped

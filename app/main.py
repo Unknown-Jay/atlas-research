@@ -13,7 +13,7 @@ from sqlalchemy.orm import sessionmaker
 from fastapi import FastAPI, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from sqlalchemy import select, text, delete, func
+from sqlalchemy import select, text, delete, func, update, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -96,6 +96,14 @@ def ai_rate_limit(request: Request):
     if len(hits) >= 10:
         raise HTTPException(429, 'AI request limit reached. Try again in a minute.')
     hits.append(now)
+
+
+def require_project(db: Session, pid: str) -> Project:
+    """Check existence/revision without hydrating the complete research graph."""
+    project = db.get(Project, pid)
+    if project is None:
+        raise HTTPException(404, "Project not found")
+    return project
 
 
 def get_project(db: Session, pid: str) -> Project:
@@ -184,6 +192,73 @@ def create_project(payload: CreateProject, db: Session = Depends(get_db)):
 @app.get("/api/projects/{project_id}")
 def read_project(project_id: str, db: Session = Depends(get_db)):
     return serialize_project(get_project(db, project_id))
+
+
+@app.get("/api/projects/{project_id}/graph-summary")
+def graph_summary(project_id: str, db: Session = Depends(get_db)):
+    """Fast graph size/revision lookup; never materializes the graph itself."""
+    project = require_project(db, project_id)
+    return {"projectId": project.id, "projectVersion": project.version,
+            "nodes": db.scalar(select(func.count()).select_from(Node).where(Node.project_id == project_id)),
+            "edges": db.scalar(select(func.count()).select_from(Edge).where(Edge.project_id == project_id)),
+            "history": db.scalar(select(func.count()).select_from(TransformRun).where(
+                TransformRun.project_id == project_id))}
+
+
+@app.get("/api/projects/{project_id}/graph-records")
+def graph_records(project_id: str, kind: str, projectVersion: int,
+                  limit: int = 200, cursor: str | None = None, db: Session = Depends(get_db)):
+    """Opt-in, stable-order pages. Callers must supply the saved graph version.
+
+    A subsequent version change returns 409; clients should discard previous
+    pages and restart rather than combine records from different revisions.
+    """
+    models = {"nodes": Node, "edges": Edge, "history": TransformRun}
+    if kind not in models:
+        raise HTTPException(422, "kind must be nodes, edges or history")
+    if not 1 <= limit <= 500:
+        raise HTTPException(422, "limit must be between 1 and 500")
+    project = require_project(db, project_id)
+    if project.version != projectVersion:
+        raise HTTPException(409, "Investigation revision changed; restart graph pagination")
+    model = models[kind]
+    statement = select(model).where(model.project_id == project_id)
+    if cursor is not None:
+        # The cursor is a position, not a SQL fragment. Both parts are typed
+        # and passed as bound query values; malformed cursors fail closed.
+        if len(cursor) > 256 or ':' not in cursor:
+            raise HTTPException(422, "Invalid graph page cursor")
+        ordinal_text, id_text = cursor.split(':', 1)
+        try:
+            ordinal = int(ordinal_text)
+            record_id = int(id_text) if kind == 'history' else id_text
+        except (TypeError, ValueError):
+            raise HTTPException(422, "Invalid graph page cursor") from None
+        if not 0 <= ordinal <= 1000000 or not id_text or (kind != 'history' and len(id_text) > 100):
+            raise HTTPException(422, "Invalid graph page cursor")
+        statement = statement.where(tuple_(model.ordinal, model.id) > (ordinal, record_id))
+    rows = db.scalars(statement.order_by(model.ordinal, model.id).limit(limit + 1)).all()
+    more = len(rows) > limit
+    rows = rows[:limit]
+    # READ COMMITTED can observe a revision change during the page query.
+    # Check once more before returning; the next page always checks again.
+    if db.scalar(select(Project.version).where(Project.id == project_id)) != projectVersion:
+        raise HTTPException(409, "Investigation revision changed; restart graph pagination")
+    if kind == 'nodes':
+        records = [{"id": n.id, "type": n.type, "label": n.label, "x": n.x, "y": n.y,
+                    "description": n.description, "citation": n.citation, "url": n.url,
+                    "externalId": n.external_id} for n in rows]
+    elif kind == 'edges':
+        records = [{"id": e.id, "source": e.source, "target": e.target,
+                    "label": e.label, "confidence": e.confidence, "citation": e.citation,
+                    "url": e.url, "notes": e.notes, "provider": e.provider,
+                    "observedAt": e.observed_at} for e in rows]
+    else:
+        records = [{"provider": r.provider, "subject": r.subject,
+                    "count": r.count, "at": r.at} for r in rows]
+    return {"projectId": project_id, "projectVersion": projectVersion, "kind": kind,
+            "records": records, "hasMore": more,
+            "nextCursor": f"{rows[-1].ordinal}:{rows[-1].id}" if more else None}
 
 
 @app.get("/api/projects/{project_id}/analysis")
@@ -279,8 +354,19 @@ def save_project(project_id: str, graph: GraphData, db: Session = Depends(get_db
     p = get_project(db, project_id)
     if graph.version is None or graph.version != p.version:
         raise HTTPException(409, "Another version of this project is stored on the server. Export your local edits before reloading.")
+    # Lock the revision with an atomic compare-and-swap before touching any
+    # graph rows. PostgreSQL serializes competing writes at this UPDATE:
+    # only the first writer for a given revision can commit its replacement.
+    next_version = graph.version + 1
+    claimed = db.execute(update(Project)
+        .where(Project.id == project_id, Project.version == graph.version)
+        .values(version=next_version, title=graph.title, is_demo=graph.isDemo,
+                updated_at=datetime.now(timezone.utc))
+        .execution_options(synchronize_session='fetch'))
+    if claimed.rowcount != 1:
+        db.rollback()
+        raise HTTPException(409, "Investigation was modified concurrently; export edits before reloading")
     # One transaction: full graph replacement preserves exact v0.3 JSON semantics.
-    # For a larger graph use incremental graph commands in a later phase.
     p.edges.clear()
     p.nodes.clear()
     p.runs.clear()
@@ -297,14 +383,10 @@ def save_project(project_id: str, graph: GraphData, db: Session = Depends(get_db
     for i, r in enumerate(graph.history):
         p.runs.append(TransformRun(project_id=p.id, ordinal=i, provider=r.provider,
                                    subject=r.subject, count=r.count, at=r.at))
-    p.title = graph.title
-    p.is_demo = graph.isDemo
-    p.version += 1
-    p.updated_at = datetime.now(timezone.utc)
     db.add(AuditEvent(operation="project_saved", project_id=p.id,
-                      details=f"nodes={len(graph.nodes)} edges={len(graph.edges)} version={p.version}"))
+                      details=f"nodes={len(graph.nodes)} edges={len(graph.edges)} version={next_version}"))
     db.commit()
-    return {"id": p.id, "version": p.version, "saved": True}
+    return {"id": p.id, "version": next_version, "saved": True}
 
 
 @app.post("/api/transforms/wikidata/search", dependencies=[Depends(rate_limit)])
@@ -380,7 +462,7 @@ def workflow_catalog():
 
 @app.get("/api/projects/{project_id}/workflows")
 def list_workflows(project_id: str, db: Session = Depends(get_db)):
-    get_project(db, project_id)
+    require_project(db, project_id)
     runs = db.scalars(select(WorkflowRun).where(WorkflowRun.project_id == project_id)
                       .order_by(WorkflowRun.created_at.desc()).limit(30)).all()
     return [workflows.workflow_dict(row) for row in runs]
@@ -422,7 +504,7 @@ async def start_workflow(project_id: str, payload: StartWorkflow, db: Session = 
 
 @app.get("/api/projects/{project_id}/workflows/{run_id}")
 def read_workflow(project_id: str, run_id: str, db: Session = Depends(get_db)):
-    get_project(db, project_id)
+    require_project(db, project_id)
     run = db.get(WorkflowRun, run_id)
     if not run or run.project_id != project_id:
         raise HTTPException(404, "Workflow not found")
@@ -435,7 +517,7 @@ def read_workflow(project_id: str, run_id: str, db: Session = Depends(get_db)):
 
 @app.post("/api/projects/{project_id}/workflows/{run_id}/cancel")
 def stop_workflow(project_id: str, run_id: str, db: Session = Depends(get_db)):
-    get_project(db, project_id)
+    require_project(db, project_id)
     run = db.get(WorkflowRun, run_id)
     if not run or run.project_id != project_id:
         raise HTTPException(404, "Workflow not found")
@@ -538,7 +620,7 @@ def bulk_delete_nodes(project_id: str, payload: DeleteNodesRequest, db: Session 
 
 @app.get('/api/projects/{project_id}/snapshots')
 def list_case_snapshots(project_id: str, db: Session = Depends(get_db)):
-    get_project(db, project_id)
+    require_project(db, project_id)
     rows = db.scalars(select(CaseSnapshot).where(CaseSnapshot.project_id == project_id)
                       .order_by(CaseSnapshot.created_at.desc())).all()
     return [{'id': s.id, 'name': s.name, 'note': s.note, 'graphVersion': s.graph_version,
@@ -597,7 +679,7 @@ def create_case_collection(project_id: str, payload: CreateCollectionRequest, db
 
 @app.delete('/api/projects/{project_id}/collections/{collection_id}')
 def delete_case_collection(project_id: str, collection_id: str, db: Session = Depends(get_db)):
-    get_project(db, project_id)
+    require_project(db, project_id)
     record = db.get(CaseCollection, collection_id)
     if not record or record.project_id != project_id:
         raise HTTPException(404, 'Collection not found')
@@ -608,7 +690,7 @@ def delete_case_collection(project_id: str, collection_id: str, db: Session = De
 
 @app.get('/api/projects/{project_id}/sources')
 def list_case_sources(project_id: str, db: Session = Depends(get_db)):
-    get_project(db, project_id)
+    require_project(db, project_id)
     rows = db.scalars(select(CaseSource).where(CaseSource.project_id == project_id)
                       .order_by(CaseSource.created_at.desc())).all()
     return [{'id': s.id, 'title': s.title, 'url': s.url, 'citation': s.citation,
@@ -835,7 +917,7 @@ def monitor_catalog():
 
 @app.get('/api/projects/{project_id}/monitors')
 def list_monitors(project_id: str, db: Session = Depends(get_db)):
-    project = get_project(db, project_id)
+    project = require_project(db, project_id)
     rows = db.scalars(select(ResearchMonitor).where(ResearchMonitor.project_id == project.id)
                       .order_by(ResearchMonitor.created_at.desc())).all()
     return [monitoring.monitor_dict(m) for m in rows]
@@ -849,7 +931,7 @@ def create_monitor(project_id: str, data: monitoring.MonitorCreate, db: Session 
 @app.post('/api/projects/{project_id}/monitors/{monitor_id}/state')
 def set_monitor_state(project_id: str, monitor_id: str, data: monitoring.MonitorState,
                       db: Session = Depends(get_db)):
-    get_project(db, project_id)
+    require_project(db, project_id)
     m = monitoring.get_monitor(db, project_id, monitor_id)
     if m.status == 'running':
         raise HTTPException(409, 'Wait until the current provider check finishes')
@@ -863,7 +945,7 @@ def set_monitor_state(project_id: str, monitor_id: str, data: monitoring.Monitor
 
 @app.post('/api/projects/{project_id}/monitors/{monitor_id}/run', dependencies=[Depends(rate_limit)])
 async def run_monitor_manually(project_id: str, monitor_id: str, db: Session = Depends(get_db)):
-    get_project(db, project_id)
+    require_project(db, project_id)
     m = monitoring.get_monitor(db, project_id, monitor_id)
     if m.status == 'running' and (m.running_since is None or monitoring.now() - monitoring.aware(m.running_since) < __import__('datetime').timedelta(minutes=5)):
         raise HTTPException(409, 'Monitor is already running')
@@ -883,7 +965,7 @@ async def run_monitor_manually(project_id: str, monitor_id: str, db: Session = D
 
 @app.get('/api/projects/{project_id}/monitors/{monitor_id}/history')
 def monitor_history(project_id: str, monitor_id: str, db: Session = Depends(get_db)):
-    get_project(db, project_id)
+    require_project(db, project_id)
     monitoring.get_monitor(db, project_id, monitor_id)
     rows = db.scalars(select(MonitorCheck).where(MonitorCheck.project_id == project_id,
                        MonitorCheck.monitor_id == monitor_id)
@@ -893,7 +975,7 @@ def monitor_history(project_id: str, monitor_id: str, db: Session = Depends(get_
 
 @app.get('/api/projects/{project_id}/monitor-notifications')
 def monitor_notifications(project_id: str, db: Session = Depends(get_db)):
-    get_project(db, project_id)
+    require_project(db, project_id)
     rows = db.scalars(select(MonitorNotification).where(MonitorNotification.project_id == project_id)
                      .order_by(MonitorNotification.created_at.desc()).limit(100)).all()
     return [monitoring.notice_dict(row) for row in rows]
@@ -901,7 +983,7 @@ def monitor_notifications(project_id: str, db: Session = Depends(get_db)):
 
 @app.post('/api/projects/{project_id}/monitor-notifications/{notification_id}/read')
 def mark_monitor_notification(project_id: str, notification_id: str, db: Session = Depends(get_db)):
-    get_project(db, project_id)
+    require_project(db, project_id)
     row = db.get(MonitorNotification, notification_id)
     if not row or row.project_id != project_id:
         raise HTTPException(404, 'Monitoring notification not found')
@@ -912,7 +994,7 @@ def mark_monitor_notification(project_id: str, notification_id: str, db: Session
 
 @app.delete('/api/projects/{project_id}/monitors/{monitor_id}')
 def delete_monitor(project_id: str, monitor_id: str, db: Session = Depends(get_db)):
-    get_project(db, project_id)
+    require_project(db, project_id)
     m = monitoring.get_monitor(db, project_id, monitor_id)
     if m.status == 'running':
         raise HTTPException(409, 'Cannot remove a monitor during a provider check')
@@ -927,7 +1009,7 @@ def delete_monitor(project_id: str, monitor_id: str, db: Session = Depends(get_d
 
 @app.get('/api/projects/{project_id}/background-jobs')
 def background_jobs(project_id: str, db: Session = Depends(get_db)):
-    get_project(db, project_id)
+    require_project(db, project_id)
     rows = db.scalars(select(BackgroundJob).where(BackgroundJob.project_id == project_id)
                       .order_by(BackgroundJob.created_at.desc()).limit(50)).all()
     return [job_queue.as_dict(row) for row in rows]
