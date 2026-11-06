@@ -5,6 +5,7 @@ DATABASE_URL must point to that same database before importing app.database.
 All tests are skipped locally if the explicit test connection is absent.
 """
 import os
+from sqlalchemy import select
 from sqlalchemy.engine import make_url
 from alembic.config import Config
 from alembic.script import ScriptDirectory
