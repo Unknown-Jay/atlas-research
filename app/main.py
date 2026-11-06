@@ -27,6 +27,7 @@ from .analysis import analyze_project
 from .graph_intelligence import intelligence_overview, intelligence_path, intelligence_shared
 from .assistant import ai_status, build_context, call_ai
 from .case_reports import build_report
+from .structured_reports import StructuredReportRequest, generate_structured_report
 from .security import auth_config, security_middleware
 from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 
@@ -619,6 +620,20 @@ def report_case(project_id: str, db: Session = Depends(get_db)):
     project = get_project(db, project_id)
     source_rows = db.scalars(select(CaseSource).where(CaseSource.project_id == project_id)).all()
     return build_report(project, source_rows)
+
+
+@app.post('/api/projects/{project_id}/reports/structured')
+def structured_report_case(project_id: str, payload: StructuredReportRequest,
+                           db: Session = Depends(get_db)):
+    """Preview/download a read-only text report from one saved investigation revision."""
+    project = get_project(db, project_id)
+    if payload.projectVersion != project.version:
+        raise HTTPException(409, 'Investigation changed; refresh the report preview')
+    sources = db.scalars(select(CaseSource).where(CaseSource.project_id == project_id)).all()
+    try:
+        return generate_structured_report(project, sources, payload)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 @app.post("/api/projects/{project_id}/imports/preview")

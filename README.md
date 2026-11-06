@@ -1,3 +1,7 @@
+## Atlas v0.29.2 — Investigation Reporting & Evidence Export
+
+**Cases → Report → Structured report builder** generates version-stamped, source-referenced **Markdown (`.md`)**, **plain text (`.txt`)**, and **structured JSON (`.json`)** reports from saved investigations. Select the whole project or selected entities, choose sections, add analyst commentary, preview/edit text drafts, and optionally hide dedicated source URL fields. Each evidence tag maps to an original saved record; exports remain read-only, deterministic, and model-free. The printable HTML report and project JSON backup remain available. See [`docs/STRUCTURED_INVESTIGATION_REPORTS_V029_2.md`](docs/STRUCTURED_INVESTIGATION_REPORTS_V029_2.md). No new API keys or migrations.
+
 ## Atlas v0.29.1 — AI-Ready Investigation Analysis
 
 **Research → Advanced Investigation → Analysis** (or `investigate analyze`) generates a deterministic, evidence-linked overview, saved-claim review observations and follow-up research questions. The view is read-only, displays source-edge references, and requires **no** OpenAI API key or external model. It explicitly distinguishes saved graph assertions from verified facts. The existing optional OpenAI/Ollama assistant is unchanged and **not invoked by this workspace**. See [`docs/AI_READY_ANALYSIS_V029_1.md`](docs/AI_READY_ANALYSIS_V029_1.md).

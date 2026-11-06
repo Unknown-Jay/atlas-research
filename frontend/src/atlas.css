@@ -1012,3 +1012,14 @@ button:focus-visible,[tabindex]:focus-visible,.input:focus-visible{outline:2px s
  border:0!important;padding:0!important;margin:0!important;
  cursor:pointer;z-index:1;
 }
+
+/* v0.29.2: editable, accessible text report builder inside Cases → Report. */
+.atlas-case-export{padding-top:18px;border-top:1px solid #31414c}
+.atlas-case-export-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:12px 0 16px}
+.atlas-case-export-field{display:grid;gap:6px;color:#afc0c8;font-size:11px}
+.atlas-case-export-field select{min-height:38px;padding:8px;background:#090e14;color:#e7f0f4;border:1px solid #334855;border-radius:4px;width:100%}
+.atlas-case-export-checks{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+.atlas-case-export-option{display:flex;align-items:start;gap:8px;color:#d1e0e4;font-size:12px}
+.atlas-case-export-option input{accent-color:#5dcdd8;margin-top:2px}
+.atlas-case-export-preview{display:grid;gap:8px;margin-top:18px;color:#a9bdc5;font-size:11px}
+.atlas-case-export-preview textarea{box-sizing:border-box;width:100%;min-height:260px;max-height:480px;resize:vertical;border:1px solid #334855;border-radius:4px;background:#0d1820;color:#e4f1f3;font:12px/1.6 ui-monospace,Menlo,Monaco,monospace;padding:12px}

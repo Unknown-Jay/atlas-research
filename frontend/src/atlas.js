@@ -1922,6 +1922,80 @@ async function caseReport(){
  buttons.append(caseButton('Preview report',()=>{const blob=new Blob([report.html],{type:'text/html;charset=utf-8'}),url=URL.createObjectURL(blob);window.open(url,'_blank','noopener,noreferrer');setTimeout(()=>URL.revokeObjectURL(url),120000)}));
  buttons.append(caseButton('Export project JSON',()=>$('exportJson').click()));caseBody.append(buttons);
  caseBody.append(caseHint('The HTML report can be printed or saved to PDF from your browser. A source citation does not by itself establish that a claim is true.'));
+ await caseStructuredReport();
+}
+// v0.29.2 — offline-friendly Markdown, plain-text and evidence JSON exports.
+// Generated against the saved DB revision; manual edits are never persisted.
+async function caseStructuredReport(){
+ const pid=activeProjectId,version=serverVersion;
+ const area=caseE('section','atlas-case-section atlas-case-export');
+ area.append(caseE('h3','','Structured report builder'),caseHint('Create a readable .md or .txt investigation report, or a structured .json evidence snapshot. Saved relationships remain assertions, not verified facts. No model calls or new API keys.'));
+ const form=caseE('div','atlas-case-export-grid');
+ const selectField=(title,opts)=>{
+  const wrap=caseE('label','atlas-case-export-field'),titleEl=caseE('span','',title),el=caseE('select');
+  for(const [key,label] of opts)el.append(new Option(label,key));wrap.append(titleEl,el);form.append(wrap);return el;
+ };
+ const fmt=selectField('File format',[['markdown','Markdown (.md)'],['text','Plain text (.txt)'],['json','Structured evidence (.json)']]);
+ const scope=selectField('Report scope',[['all','Entire saved investigation'],['selected',`Only ${opsSelected.size} selected graph entities`]]);
+ scope.querySelector('option[value="selected"]').disabled=!opsSelected.size;
+ const checks=caseE('div','atlas-case-export-checks');
+ const checkbox=(caption,checked)=>{
+  const label=caseE('label','atlas-case-export-option'),input=document.createElement('input');input.type='checkbox';input.checked=checked;
+  label.append(input,document.createTextNode(caption));checks.append(label);return input;
+ };
+ const entities=checkbox('Entity register',true),links=checkbox('Relationship evidence register',true);
+ const sources=checkbox('Case source register',true),timeline=checkbox('Chronology',true);
+ const analysis=checkbox('Analytical observations and research questions',true);
+ const redact=checkbox('Remove dedicated source URL fields',false);
+ form.append(checks);
+ const notes=caseField('Analyst commentary (optional; included in report, not saved to Atlas)','Review notes, caveats, or conclusions for the report reader',true);
+ notes.input.maxLength=3000;
+ const warning=caseHint('URL redaction does not scrub names, identifiers or links embedded in free-text notes. Review the exported file before sharing.');
+ const buttons=caseE('div','atlas-case-actions');
+ const generate=caseButton('Generate report preview',async()=>{
+  const requestedId=activeProjectId;
+  if(requestedId!==pid||serverVersion!==version){caseMessage('Project or revision changed. Reopen Report.');return}
+  generate.disabled=true;downloadButton.disabled=true;caseMessage('Generating from saved records…');
+  try{
+   await settleWrites();
+   if(activeProjectId!==pid||serverVersion!==version){caseMessage('Project changed while generating. Reopen Report.');return}
+   const options={format:fmt.value,projectVersion:version,
+    selectedEntityIds:scope.value==='selected'?[...opsSelected]:[],
+    includeEntities:entities.checked,includeRelationships:links.checked,
+    includeSources:sources.checked,includeTimeline:timeline.checked,
+    includeAnalysis:analysis.checked,redactSourceUrls:redact.checked,
+    analystNotes:notes.input.value};
+   const result=await api(`/api/projects/${encodeURIComponent(pid)}/reports/structured`,
+    {method:'POST',body:JSON.stringify(options)});
+   if(activeProjectId!==pid||serverVersion!==version||caseActiveTab!=='report'||caseOverlay.hidden){return}
+   latest=result;preview.value=result.content.slice(0,120000);
+   const tooLarge=result.content.length>120000;
+   preview.readOnly=tooLarge||result.format==='json';
+   downloadButton.disabled=false;
+   exportNote.textContent=`${result.fileName} · ${result.summary.entities} entities · ${result.summary.relationships} relationships · ${result.summary.registeredSources} sources. `+
+    (tooLarge?'Preview shortened to 120,000 characters; download preserves the full report.':
+     result.format==='json'?'JSON preview is read-only.':'You can edit the preview before downloading; edits are not saved in Atlas.');
+   caseMessage('Report ready. Review the content and download.');
+  }catch(err){latest=null;preview.value='';exportNote.textContent='Unable to generate report.';caseMessage('Report failed: '+err.message)}
+  finally{generate.disabled=false}
+ },'primary');
+ const downloadButton=caseButton('Download report',()=>{
+  if(!latest||activeProjectId!==pid||serverVersion!==version){caseMessage('Report is stale. Regenerate before downloading.');return}
+  const full=latest.content.length>120000;
+  const content=latest.format==='json'||full?latest.content:preview.value;
+  download(latest.fileName,content,latest.mediaType+';charset=utf-8');
+  caseMessage('Report downloaded. Manual changes were not saved in Atlas.');
+ });downloadButton.disabled=true;
+ let latest=null;
+ buttons.append(generate,downloadButton);
+ const previewField=caseE('label','atlas-case-export-preview');previewField.append(caseE('span','','Report preview / editable draft'));
+ const preview=caseE('textarea');preview.setAttribute('aria-label','Structured report preview');preview.readOnly=true;
+ preview.placeholder='Select the format and sections, then generate your report.';
+ previewField.append(preview);
+ const exportNote=caseHint('No text report has been generated yet.');
+ const invalidate=()=>{latest=null;preview.value='';preview.readOnly=true;downloadButton.disabled=true;exportNote.textContent='Options changed; regenerate to preview and download.'};
+ for(const element of [fmt,scope,entities,links,sources,timeline,analysis,redact,notes.input])element.addEventListener('input',invalidate);
+ area.append(form,notes.wrap,warning,buttons,exportNote,previewField);caseBody.append(area);
 }
 async function caseDeleteSelected(){
  const ids=[...opsSelected];if(!ids.length){toast('Select nodes first using Shift-click or Select area');return}
