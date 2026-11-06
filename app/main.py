@@ -21,7 +21,7 @@ from .database import get_db
 from .version import VERSION
 from .models import Project, Node, Edge, TransformRun, AuditEvent, EvidenceCheckpoint, WorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
 from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest, DataImportRequest, CommitDataImport, CreateEvidenceCheckpoint
-from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring, job_queue, intelligence_sources, commercial_intelligence, advanced_investigation, osint_transforms, infrastructure_intel, evidence_correlation, investigation_briefing, analysis_workspace
+from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring, job_queue, intelligence_sources, commercial_intelligence, advanced_investigation, osint_transforms, infrastructure_intel, evidence_correlation, investigation_briefing, analysis_workspace, historical_intelligence
 from .contact_intel import inspect_email, inspect_phone
 from .social_intel import inspect_username
 from .analysis import analyze_project
@@ -783,6 +783,22 @@ def delete_temporal_observation(project_id: str, observation_id: str,
     db.add(AuditEvent(operation='temporal_observation_deleted', project_id=project_id, details=''))
     db.commit()
     return {'deleted': True, 'version': project.version}
+
+
+@app.get('/api/projects/{project_id}/spacetime/history')
+def read_historical_intelligence(project_id: str, db: Session = Depends(get_db)):
+    """Read-only event/record clocks and saved graph-state transitions."""
+    project = get_project(db, project_id)
+    snapshots = db.scalars(select(CaseSnapshot).where(CaseSnapshot.project_id == project_id)
+                           .order_by(CaseSnapshot.created_at.desc(), CaseSnapshot.id.desc())
+                           .limit(historical_intelligence.MAX_SNAPSHOTS)).all()
+    count = db.scalar(select(func.count()).select_from(CaseSnapshot)
+                      .where(CaseSnapshot.project_id == project_id)) or 0
+    observations = db.scalars(select(TemporalObservation)
+                              .where(TemporalObservation.project_id == project_id)).all()
+    sources = db.scalars(select(CaseSource).where(CaseSource.project_id == project_id)).all()
+    return historical_intelligence.build_history(project, snapshots, observations, sources,
+                                                 total_snapshots=count)
 
 
 @app.get('/api/projects/{project_id}/spacetime/compare/{snapshot_id}')

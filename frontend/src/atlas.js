@@ -2390,7 +2390,7 @@ const stMapView={projectId:null,zoom:1,cx:360,cy:180};
 function stMapReset(){stMapView.zoom=1;stMapView.cx=360;stMapView.cy=180}
 
 
-const stTabNames=[['timeline','Timeline'],['map','Map'],['observations','Observations'],['compare','Historical comparison']];
+const stTabNames=[['timeline','Timeline'],['map','Map'],['observations','Observations'],['compare','Historical comparison'],['history','Historical intelligence']];
 function stE(tag,cls='',text){const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=String(text);return e}
 function stBtn(label,fn,kind=''){const b=stE('button','atlas-st-btn '+kind,label);b.type='button';b.onclick=fn;return b}
 function stField(title,kind='text',value=''){const w=stE('label','atlas-st-field'),caption=stE('span','',title);const i=kind==='textarea'?document.createElement('textarea'):document.createElement('input');if(kind!=='textarea')i.type=kind;i.value=value;w.append(caption,i);return [w,i]}
@@ -2401,7 +2401,7 @@ stOverlay.addEventListener('pointerdown',event=>{if(event.target===stOverlay)stC
 function stUrl(s=''){return `/api/projects/${encodeURIComponent(activeProjectId)}/spacetime${s}`}
 async function stOpen(tab='timeline'){if(!activeProjectId){toast('Open an investigation first');return}if(stMapView.projectId!==activeProjectId){stMapReset();stMapView.projectId=activeProjectId;stSelectedPin=''}stTab=tab;stOverlay.hidden=false;await stRefresh()}
 async function stRefresh(){const epoch=++stEpoch;stMsg('Loading dated observations…');try{await settleWrites();const response=await api(stUrl());if(epoch!==stEpoch||stOverlay.hidden)return;stData=response;stDraw();stMsg('Loaded · graph revision '+response.projectVersion)}catch(err){if(epoch!==stEpoch)return;stMsg('Unable to load: '+err.message);stBody.replaceChildren(stE('p','atlas-st-warning',err.message))}}
-function stDraw(){stTabs.replaceChildren();for(const [id,name] of stTabNames){const b=stE('button','atlas-st-tab'+(stTab===id?' active':''),name);b.onclick=()=>{stTab=id;stDraw()};b.setAttribute('role','tab');b.setAttribute('aria-selected',String(stTab===id));stTabs.append(b)}stBody.replaceChildren();if(stTab==='timeline')stDrawTimeline();else if(stTab==='map')stDrawMap();else if(stTab==='observations')stDrawObservations();else if(stTab==='compare')void stDrawComparison()}
+function stDraw(){stTabs.replaceChildren();for(const [id,name] of stTabNames){const b=stE('button','atlas-st-tab'+(stTab===id?' active':''),name);b.onclick=()=>{stTab=id;stDraw()};b.setAttribute('role','tab');b.setAttribute('aria-selected',String(stTab===id));stTabs.append(b)}stBody.replaceChildren();if(stTab==='timeline')stDrawTimeline();else if(stTab==='map')stDrawMap();else if(stTab==='observations')stDrawObservations();else if(stTab==='compare')void stDrawComparison();else if(stTab==='history')void stDrawHistory()}
 function stSummary(){const div=stE('div','atlas-st-summary');for(const [n,v] of [['Dated records',stData.summary.total],['Mapped records',stData.summary.geolocated],['With source',stData.summary.sourceLinked],['Observations',stData.observations.length]]){const b=stE('div');b.append(stE('strong','',v),stE('small','',n));div.append(b)}return div}
 function stFilteredItems(){return stData.items.filter(row=>(!stFilter||row.title.toLowerCase().includes(stFilter.toLowerCase())||row.origin.toLowerCase().includes(stFilter.toLowerCase()))&&(!stDateFrom||row.startAt.slice(0,10)>=stDateFrom)&&(!stDateTo||row.startAt.slice(0,10)<=stDateTo))}
 function stFilters(){const bar=stE('div','atlas-st-toolbar');const search=stE('input','atlas-st-input');search.placeholder='Filter by title or source type';search.value=stFilter;search.oninput=()=>{const cursor=search.selectionStart;stFilter=search.value;stDraw();const next=stBody.querySelector('.atlas-st-toolbar input[type=text]');if(next){next.focus();next.setSelectionRange(cursor,cursor)}};const from=stE('input','atlas-st-input');from.type='date';from.value=stDateFrom;from.title='From date';from.onchange=()=>{stDateFrom=from.value;stDraw()};const to=stE('input','atlas-st-input');to.type='date';to.value=stDateTo;to.title='To date';to.onchange=()=>{stDateTo=to.value;stDraw()};bar.append(search,from,to,stBtn('Clear filters',()=>{stFilter='';stDateFrom='';stDateTo='';stDraw()}));return bar}
@@ -2486,6 +2486,63 @@ function stCreateForm(){stBody.replaceChildren(stE('h3','','Record a dated obser
  },'primary');actions.append(submit,stBtn('Cancel',()=>stDraw()));stBody.append(actions)
 }
 async function stDelete(o){if(!confirm(`Remove the observation "${o.title}"? This does not delete graph entities.`))return;try{await settleWrites();await api(stUrl('/observations/'+encodeURIComponent(o.id)+'/delete'),{method:'POST',body:JSON.stringify({projectVersion:serverVersion})});await activateServerProject(activeProjectId);await stRefresh();stMsg('Observation removed')}catch(err){stMsg('Deletion failed: '+err.message)}}
+// v0.29.4: separate asserted event dates from Atlas recording dates and compare saved states.
+async function stDrawHistory(){
+ const projectId=activeProjectId,epoch=stEpoch;
+ stBody.append(stE('h3','','Historical intelligence'),stE('p','','Read-only review of evidence clocks and saved graph snapshots. An observation date is a source/analyst assertion, not independent historical verification. Snapshot changes are changes in saved Atlas graph states, not proof of DNS or ownership changes.'));
+ const root=stE('div','atlas-st-history');stBody.append(root);
+ try{
+  const result=await api(stUrl('/history'));
+  if(stTab!=='history'||stOverlay.hidden||epoch!==stEpoch||projectId!==activeProjectId)return;
+  const summary=stE('div','atlas-st-summary');
+  for(const [label,count] of [['Dated / recorded evidence',result.summary.datedRecords],['Saved snapshots',result.summary.snapshots],['Changed intervals',result.summary.changedIntervals]]){
+   const item=stE('div');item.append(stE('strong','',count),stE('small','',label));summary.append(item)
+  }root.append(summary);
+  for(const note of result.notes)root.append(stE('p','atlas-st-history-notice',note));
+  if(result.summary.truncatedRecords||result.summary.snapshotsTruncated)root.append(stE('p','atlas-st-warning','Only the latest bounded history is displayed. Earlier records and snapshot intervals may not be included.'));
+  root.append(stE('h3','','Evidence chronology'));
+  const toolbar=stE('div','atlas-st-toolbar');
+  const axis=stE('select','atlas-st-input');axis.setAttribute('aria-label','Chronology time axis');
+  axis.append(new Option('Event time (source assertion)','eventAt'),new Option('Recorded time (Atlas timestamp)','recordedAt'));
+  const filter=stE('input','atlas-st-input');filter.placeholder='Filter evidence text';filter.setAttribute('aria-label','Search historical evidence');
+  toolbar.append(axis,filter);root.append(toolbar);
+  const list=stE('div','atlas-st-history-events');root.append(list);
+  const renderEvents=()=>{
+   list.replaceChildren();const selected=axis.value;
+   const rows=result.events.filter(item=>(item.title+' '+item.origin+' '+item.citation).toLowerCase().includes(filter.value.trim().toLowerCase()))
+    .sort((a,b)=>(a[selected]||'9999').localeCompare(b[selected]||'9999')||a.id.localeCompare(b.id));
+   if(!rows.length)list.append(stE('p','','No evidence entries match the filter.'));
+   for(const row of rows){
+    const item=stE('section','atlas-st-row atlas-st-history-row'),body=stE('div');
+    body.append(stE('strong','',row.title),stE('small','',row.origin+' · '+row.confidence));
+    body.append(stE('small','',`Event: ${row.eventAt||'Unknown'} · Recorded: ${row.recordedAt||'Unknown'}`));
+    if(row.citation)body.append(stE('small','',row.citation));
+    if(row.entityIds.length)body.append(stE('small','',`Linked entity IDs: ${row.entityIds.join(', ')}`));
+    if(row.sourceUrl){try{const url=new URL(row.sourceUrl);if(['https:','http:'].includes(url.protocol)&&!url.username&&!url.password){const link=stE('a','atlas-st-link','Open source');link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';body.append(link)}}catch{}}
+    item.append(body);list.append(item)
+   }
+  };
+  axis.onchange=renderEvents;filter.oninput=renderEvents;renderEvents();
+  root.append(stE('h3','','Saved graph-state transitions'));
+  root.append(stE('p','','Each interval compares two saved case snapshots or the latest snapshot to the current graph. Layout-only movements do not count. Expanding a change shows the saved field values for analyst inspection.'));
+  if(!result.intervals.length)root.append(stE('p','','No saved snapshots yet. Create snapshots in Cases → Snapshots to build a historical comparison.'));
+  for(const interval of result.intervals){
+   const details=stE('details','atlas-st-history-interval');
+   const title=stE('summary','',`${interval.from.name} (rev ${interval.from.revision}) → ${interval.to.name} (rev ${interval.to.revision}) · ${interval.totalChanges} changes · ${interval.counts.infrastructureRelationships} infrastructure links`);
+   details.append(title);
+   details.append(stE('small','',`Saved snapshot: ${interval.from.savedAt||'Unknown'} · Destination: ${interval.to.savedAt||'Current saved graph (no snapshot time)'}`));
+   for(const [kind,values] of [['Entities',interval.counts.entities],['Relationships',interval.counts.relationships]])details.append(stE('small','',`${kind}: +${values.added} / −${values.removed} / ~${values.modified}`));
+   if(interval.truncatedChanges)details.append(stE('p','atlas-st-warning','Change detail limited to first 60 records; counts include all changes.'));
+   for(const change of interval.changes){
+    const row=stE('details','atlas-st-history-change');
+    row.append(stE('summary','',`${change.change.toUpperCase()} · ${change.recordType} · ${change.category}: ${change.title}`));
+    const fields=stE('pre','',JSON.stringify({before:change.before,after:change.after},null,2));row.append(fields);details.append(row)
+   }
+   root.append(details)
+  }
+  stMsg(`Historical review · ${result.summary.datedRecords} evidence entries · ${result.summary.intervals} saved-state intervals`)
+ }catch(err){if(stTab==='history'&&epoch===stEpoch&&projectId===activeProjectId){root.append(stE('p','atlas-st-warning',err.message));stMsg('Historical review unavailable')}}
+}
 async function stDrawComparison(){stBody.append(stE('p','','Compare the graph stored in a Case Management snapshot with the current graph. Coordinate-only node moves are excluded. Manual spacetime records are not part of graph snapshots.'));
  const picker=stE('select'),actions=stE('div','atlas-st-toolbar');actions.append(stE('span','','Baseline snapshot: '),picker);stBody.append(actions);
  try{const snapshots=await api(`/api/projects/${encodeURIComponent(activeProjectId)}/snapshots`);if(stTab!=='compare')return;
@@ -2493,10 +2550,10 @@ async function stDrawComparison(){stBody.append(stE('p','','Compare the graph st
   const result=stE('div','atlas-st-comparison');stBody.append(stBtn('Compare graph states',async()=>{result.replaceChildren();try{const d=await api(stUrl('/compare/'+encodeURIComponent(picker.value)));for(const [label,part] of [['Entities',d.entities],['Relationships',d.relationships]]){const box=stE('section');box.append(stE('h4','',label));for(const key of ['added','removed','modified'])box.append(stE('div','atlas-st-ids',`${key}: ${part[key].length}${part[key].length?' · '+part[key].slice(0,50).join(', '):''}`));result.append(box)}stMsg(`Compared snapshot revision ${d.snapshotVersion} with revision ${d.currentVersion}`)}catch(err){stMsg(err.message)}},'primary'),result)
  }catch(err){stBody.append(stE('p','atlas-st-warning',err.message))}
 }
-opsMenu('Spacetime', [['Timeline',()=>void stOpen('timeline'),''],['Geospatial map',()=>void stOpen('map'),''],['Record observation…',()=>void stOpen('observations'),''],['Historical comparison',()=>void stOpen('compare'),'']]);
+opsMenu('Spacetime', [['Timeline',()=>void stOpen('timeline'),''],['Geospatial map',()=>void stOpen('map'),''],['Record observation…',()=>void stOpen('observations'),''],['Historical comparison',()=>void stOpen('compare'),''],['Historical intelligence',()=>void stOpen('history'),'']]);
 const stPreviousExecute=opsExecute;
-opsExecute=async function(raw){const tokens=opsTokens(String(raw||'').trim()),a=tokens[0]?.toLowerCase(),b=tokens[1]?.toLowerCase();if(a==='time'||a==='geo'){opsPrint('atlas > '+raw,'prompt');if((a==='time'&&['timeline','open'].includes(b))||(a==='geo'&&b==='timeline')){void stOpen('timeline');return opsPrint('Opened investigation timeline')}if(a==='geo'&&['map','open'].includes(b)){void stOpen('map');return opsPrint('Opened offline geospatial view')}if((a==='time'||a==='geo')&&b==='add'){void stOpen('observations');return opsPrint('Opened dated observation register')}if(a==='time'&&b==='compare'){void stOpen('compare');return opsPrint('Opened historical case comparison')}return opsPrint('Usage: time timeline | time compare | time add | geo map | geo add','error')}return stPreviousExecute(raw)};
-opsCompletions.push('time timeline','time compare','time add','geo map','geo add');
+opsExecute=async function(raw){const tokens=opsTokens(String(raw||'').trim()),a=tokens[0]?.toLowerCase(),b=tokens[1]?.toLowerCase();if(a==='time'||a==='geo'){opsPrint('atlas > '+raw,'prompt');if((a==='time'&&['timeline','open'].includes(b))||(a==='geo'&&b==='timeline')){void stOpen('timeline');return opsPrint('Opened investigation timeline')}if(a==='geo'&&['map','open'].includes(b)){void stOpen('map');return opsPrint('Opened offline geospatial view')}if((a==='time'||a==='geo')&&b==='add'){void stOpen('observations');return opsPrint('Opened dated observation register')}if(a==='time'&&b==='compare'){void stOpen('compare');return opsPrint('Opened historical case comparison')}if(a==='time'&&b==='history'){void stOpen('history');return opsPrint('Opened historical intelligence')}return opsPrint('Usage: time timeline | time compare | time history | time add | geo map | geo add','error')}return stPreviousExecute(raw)};
+opsCompletions.push('time timeline','time compare','time history','time add','geo map','geo add');
 if(typeof opsBrandCaption!=='undefined'&&opsBrandCaption)opsBrandCaption.textContent='OSINT / INVESTIGATION / ANALYSIS · __ATLAS_VERSION__';
 
 // Atlas v0.20: read-only public record monitoring + persistent in-app notifications.
