@@ -11,6 +11,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fastapi.testclient import TestClient
 from playwright.async_api import async_playwright
+from browser_runtime import chromium_launch_kwargs, screenshot_target
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from app.database import Base, get_db
@@ -51,7 +52,7 @@ async def main():
                     saved=client.put(f'/api/projects/{pid}',headers=headers,json=existing)
                     assert saved.status_code==200,saved.text
                     async with async_playwright() as playwright:
-                        browser=await playwright.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+                        browser=await playwright.chromium.launch(**chromium_launch_kwargs(),headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
                         for width,height in [(1440,900),(800,800),(550,850)]:
                             print('VIEWPORT',width, flush=True)
                             page=await browser.new_page(viewport={'width':width,'height':height})
@@ -122,7 +123,7 @@ async def main():
                                 await page.wait_for_function("() => document.querySelector('#atlasPerfCounts')?.textContent.includes('neighbor focus')",timeout=5000)
                                 await page.evaluate("() => {document.querySelector('.atlas-sidebar-scroll').scrollTop=0;document.querySelector('#fit').click()}")
                                 await page.wait_for_timeout(250)
-                                await page.screenshot(path='/mnt/data/Atlas_v0_23_2_usability_preview.png',full_page=True)
+                                await page.screenshot(path=str(screenshot_target('Atlas_v0_23_2_usability_preview.png')),full_page=True)
                                 # Zoom-out button should go well below the old 25% limit.
                                 for _ in range(15):
                                     await page.locator('.atlas-stage-right button[title="Zoom out"]').click()

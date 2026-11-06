@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from playwright.async_api import async_playwright
+from browser_runtime import chromium_launch_kwargs, screenshot_target
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -13,7 +14,7 @@ from app.database import Base,get_db
 from app.main import app
 
 ROOT=Path(__file__).resolve().parents[1]
-SCREENSHOT=Path(os.environ.get('ATLAS_CASE_SCREENSHOT','/mnt/data/atlas_v017_case_preview.png'))
+SCREENSHOT=Path(os.environ.get('ATLAS_CASE_SCREENSHOT',str(screenshot_target('atlas_v017_case_preview.png'))))
 
 
 async def run():
@@ -45,7 +46,7 @@ async def run():
                                   'confidence':'Unverified'}], 'history':[]}
                     assert client.put(f'/api/projects/{pid}',headers=auth,json=graph).status_code==200
                     async with async_playwright() as pw:
-                        browser=await pw.chromium.launch(headless=True,executable_path='/usr/bin/chromium',args=['--no-sandbox','--disable-dev-shm-usage'])
+                        browser=await pw.chromium.launch(headless=True,**chromium_launch_kwargs(),args=['--no-sandbox','--disable-dev-shm-usage'])
                         page=await browser.new_page(viewport={'width':1600,'height':990},device_scale_factor=1)
                         errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
                         async def bridged(path,opts):

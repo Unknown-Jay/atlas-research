@@ -16,6 +16,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 from playwright.async_api import async_playwright
+from browser_runtime import chromium_launch_kwargs, screenshot_target
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -74,7 +75,7 @@ async def run():
             saved=request(base+'/api/projects/'+pid,method='PUT',payload=graph)
             assert saved['version']==2
             async with async_playwright() as pw:
-                browser=await pw.chromium.launch(headless=True,executable_path=os.environ.get('ATLAS_CHROMIUM','/usr/bin/chromium'),args=['--no-sandbox','--disable-dev-shm-usage'])
+                browser=await pw.chromium.launch(headless=True,**chromium_launch_kwargs(),args=['--no-sandbox','--disable-dev-shm-usage'])
                 page=await browser.new_page(viewport={'width':1536,'height':900},device_scale_factor=1)
                 errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
                 # Chromium is not permitted to navigate to local HTTP in this runner.

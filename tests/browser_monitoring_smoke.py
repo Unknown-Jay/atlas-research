@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from playwright.async_api import async_playwright
+from browser_runtime import chromium_launch_kwargs, screenshot_target
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -19,7 +20,7 @@ from app.models import ResearchMonitor
 from datetime import timedelta
 
 ROOT=Path(__file__).resolve().parents[1]
-SCREEN=Path(os.environ.get('ATLAS_V020_SCREENSHOT','/mnt/data/atlas_v020_monitoring_preview.png'))
+SCREEN=Path(os.environ.get('ATLAS_V020_SCREENSHOT',str(screenshot_target('atlas_v020_monitoring_preview.png'))))
 
 async def run():
     token='local-monitoring-testing-token-long-enough'
@@ -52,7 +53,7 @@ async def run():
                         'edges':[],'history':[]}
                     assert client.put(f'/api/projects/{pid}',json=graph,headers=headers).status_code==200
                     async with async_playwright() as pw:
-                        browser=await pw.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+                        browser=await pw.chromium.launch(**chromium_launch_kwargs(),headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
                         page=await browser.new_page(viewport={'width':1520,'height':950})
                         errors=[];page.on('pageerror',lambda exc:errors.append(str(exc)))
                         async def bridge(path,opts):
@@ -86,7 +87,7 @@ async def run():
                         await page.get_by_role('button',name='Check now').click()
                         await page.get_by_role('tab',name='Changes & notifications').click()
                         await page.get_by_text('New · Public DNS A records changed',exact=False).wait_for(timeout=7000)
-                        await page.screenshot(path='/mnt/data/atlas_v020_changes_preview.png',full_page=True)
+                        await page.screenshot(path=str(screenshot_target('atlas_v020_changes_preview.png')),full_page=True)
                         await page.get_by_role('button',name='Mark read').click()
                         await page.get_by_role('tab',name='Check history').click()
                         await page.get_by_text('CHANGED',exact=False).first.wait_for(timeout=7000)

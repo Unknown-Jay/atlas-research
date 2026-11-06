@@ -6,13 +6,14 @@ from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from playwright.async_api import async_playwright
+from browser_runtime import chromium_launch_kwargs, screenshot_target
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from app.database import Base,get_db
 from app.main import app
 ROOT=Path(__file__).resolve().parents[1]
-SCREEN=Path(os.environ.get('ATLAS_V018_SCREENSHOT','/mnt/data/atlas_v018_import_preview.png'))
+SCREEN=Path(os.environ.get('ATLAS_V018_SCREENSHOT',str(screenshot_target('atlas_v018_import_preview.png'))))
 
 async def run():
  token='long-test-integration-secret-for-browser'
@@ -30,7 +31,7 @@ async def run():
      headers={'Authorization':'Bearer '+token}
      pid=client.post('/api/projects',headers=headers,json={'title':'Import research test'}).json()['id']
      async with async_playwright() as p:
-      browser=await p.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+      browser=await p.chromium.launch(**chromium_launch_kwargs(),headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
       page=await browser.new_page(viewport={'width':1600,'height':990})
       errors=[];page.on('pageerror',lambda x:errors.append(str(x)))
       async def bridge(path,opts):
@@ -85,7 +86,7 @@ async def run():
       await page.locator('#atlasLayout').select_option('web')
       await page.wait_for_function("document.querySelector('#nodeCount')?.textContent==='79'",timeout=10000)
       await page.wait_for_timeout(950)
-      await page.screenshot(path='/mnt/data/atlas_v018_smart_layout_preview.png',full_page=True)
+      await page.screenshot(path=str(screenshot_target('atlas_v018_smart_layout_preview.png')),full_page=True)
       assert await page.locator('#atlasLayout option[value="radial"]').count()==1
       assert await page.locator('#atlasLayout option[value="grid"]').count()==1
       assert not errors,errors

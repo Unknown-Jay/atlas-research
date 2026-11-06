@@ -16,6 +16,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from playwright.async_api import async_playwright
+from browser_runtime import chromium_launch_kwargs, screenshot_target
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = 'atlas-username-browser-test-token-at-least-32'
@@ -51,7 +52,7 @@ async def main():
             else:
                 raise AssertionError('Atlas disposable backend did not start')
             async with async_playwright() as pw:
-                browser = await pw.chromium.launch(headless=True,
+                browser = await pw.chromium.launch(**chromium_launch_kwargs(), headless=True,
 
                                                      args=['--no-sandbox'])
                 page = await browser.new_page(viewport={'width': 1450, 'height': 900})

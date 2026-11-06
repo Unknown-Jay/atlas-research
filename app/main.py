@@ -30,7 +30,7 @@ from .assistant import ai_status, build_context, call_ai
 from .case_reports import build_report
 from .structured_reports import StructuredReportRequest, generate_structured_report
 from . import evidence_provenance
-from .security import auth_config, security_middleware
+from .security import auth_config, api_body_limit, security_middleware
 from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -41,6 +41,7 @@ CALLS = defaultdict(deque)
 async def lifespan(_app: FastAPI):
     # Fail closed before accepting requests when deployment requires a token.
     auth_config()
+    api_body_limit()
     # Explicitly opt in to unattended provider requests. Only one web worker supported.
     stop = asyncio.Event()
     background = None

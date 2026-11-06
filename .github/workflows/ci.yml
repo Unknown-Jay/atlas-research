@@ -26,6 +26,10 @@ jobs:
           python -m compileall -q app scripts
           node --check frontend/src/atlas.js
           node --check frontend/src/advanced_investigation.js
+      - name: Validate all maintained JavaScript and browser test syntax
+        run: |
+          for source in frontend/src/*.js; do node --check "$source"; done
+          python -m compileall -q tests
       - name: Verify reproducible frontend without modifying files
         run: python make_frontend.py --check
       - name: Check synthetic graph performance
@@ -36,6 +40,27 @@ jobs:
         run: |
           python -m alembic upgrade head
           python -m alembic current
+
+  browser-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install API and browser test dependencies
+        run: |
+          python -m pip install -r requirements-dev.txt playwright
+          python -m playwright install --with-deps chromium
+      - name: Run local-only investigation browser smoke checks
+        env:
+          ATLAS_MONITORING_ENABLED: '0'
+          ATLAS_AI_PROVIDER: off
+        run: |
+          timeout 120s python tests/browser_cross_investigation_smoke.py
+          timeout 120s python tests/browser_spacetime_smoke.py
 
   postgres-integration:
     runs-on: ubuntu-latest
