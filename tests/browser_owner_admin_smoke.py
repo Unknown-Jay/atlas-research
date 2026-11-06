@@ -104,10 +104,14 @@ window.fetch = async (path, opts={}) => {
                     await page.get_by_label('Owner password').fill(PASSWORD)
                     await page.get_by_role('button', name='Sign in').click()
                     await page.get_by_role('heading', name='Deployment overview').wait_for()
-                    assert VERSION in await page.locator('#statusGrid').inner_text()
+                    # The dashboard is shown before asynchronous status, session,
+                    # and audit requests finish; wait for their content, not just
+                    # for the heading to become visible.
+                    await page.locator('#statusGrid').get_by_text(VERSION, exact=True).wait_for()
                     assert 'Separate password & session' in await page.locator('#statusGrid').inner_text()
+                    await page.locator('#sessionList .item').first.wait_for()
                     assert await page.locator('#sessionList .item').count() == 1
-                    assert 'owner_login' in await page.locator('#auditList').inner_text()
+                    await page.locator('#auditList').get_by_text('owner_login', exact=True).wait_for()
                     await page.get_by_role('button', name='End owner session').click()
                     await page.get_by_role('heading', name='Owner sign-in').wait_for()
                     assert not errors, errors
