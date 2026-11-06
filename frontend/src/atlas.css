@@ -1063,3 +1063,9 @@ button:focus-visible,[tabindex]:focus-visible,.input:focus-visible{outline:2px s
 .atlas-intel-path-result>div:first-child{min-width:0;flex:1}
 .atlas-intel-path-hint{font-size:11px;line-height:1.5;color:#96b0bc;margin:6px 0}
 .atlas-intel-limit{font-size:11px;color:#f6cb91;background:#2b2118;border:1px solid #655039;padding:10px;border-radius:4px}
+
+/* v0.30.8 entity resolution: reason is entered locally, never auto-approved. */
+.atlas-intel-field textarea{width:100%;min-height:66px;resize:vertical;padding:9px;background:#0b161c;border:1px solid #3a4e56;border-radius:4px;color:#e2eef2;font:inherit}
+.atlas-intel-field textarea:focus-visible{outline:2px solid #50d4df;outline-offset:2px}
+#intelResolutionPreview .atlas-intel-toggle{margin:9px 0}
+#intelResolutionHistory .atlas-intel-row{overflow-wrap:anywhere}

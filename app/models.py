@@ -157,6 +157,24 @@ class WorkflowRun(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class EntityMerge(Base):
+    """Reversible, authenticated entity-resolution decision with original evidence pointers."""
+    __tablename__ = 'entity_merges'
+    __table_args__ = (Index('ix_entity_merges_project_created', 'project_id', 'created_at'),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'), nullable=False)
+    source_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    target_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    actor_user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    explanation: Mapped[str] = mapped_column(String(500), nullable=False)
+    before: Mapped[dict] = mapped_column(JSON, nullable=False)
+    post_graph_sha: Mapped[str] = mapped_column(String(64), nullable=False)
+    snapshot_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    applied_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    undone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class CaseSnapshot(Base):
     """Immutable, manually or automatically captured research graph state."""
     __tablename__ = 'case_snapshots'

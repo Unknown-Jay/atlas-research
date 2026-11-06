@@ -1,3 +1,7 @@
+## v0.30.8 — Entity Resolution & Controlled Merging
+
+Graph Intelligence now has **Resolve entities**: bounded duplicate suggestions, analyst-reviewed preview and explicit approval, journaled and snapshot-backed merges, and safe unmerge when there have been no intervening graph/evidence changes. No automatic attribution or merges. See [v0.30.8 guide](docs/ENTITY_RESOLUTION_V030_8.md). Migration `0014` requires the usual verified backup and isolated restore drill before deployment.
+
 ## Atlas v0.30.7 — Advanced Graph Pathfinding & Relationship Exploration
 
 The **Network analysis → Shortest path** workspace now compares up to five distinct, loop-free paths, optionally follows only recorded edge directions, filters to source-backed or strictly documented links, and avoids selected intermediaries. Each alternative preserves original edge directions and provenance; highlighting is read-only. Searches are bounded and return explicit truncation notices. The new `/api/projects/{project_id}/graph-intelligence/paths/explore` endpoint reuses existing project permission enforcement, and viewers with assigned case access can run the read-only path query with CSRF. **No new database migration** (head remains `0013`) or API key is needed. See [v0.30.7 advanced pathfinding guide](docs/ADVANCED_GRAPH_PATHFINDING_V030_7.md).

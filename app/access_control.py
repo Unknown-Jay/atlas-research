@@ -30,6 +30,7 @@ PROJECT_PATH = re.compile(r'^/api/projects/([^/]+)(?:/|$)')
 # Still require CSRF, but a viewer grant is sufficient to inspect saved evidence.
 READ_ONLY_PROJECT_POST_SUFFIXES = frozenset({
     '/graph-intelligence/path', '/graph-intelligence/paths/explore',
+    '/entity-resolution/preview',
 })
 # Global endpoints are opt-in; adding a new endpoint requires an access review.
 USER_GLOBAL_READ_PATHS = frozenset({
