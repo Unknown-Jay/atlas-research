@@ -431,3 +431,19 @@ confusing saved-graph changes with external historical fact. All observations,
 citations, and before/after fields remain analyst-reviewable. There are no new
 API keys, external lookups, or database migrations. See
 [`docs/HISTORICAL_INTELLIGENCE_V029_4.md`](docs/HISTORICAL_INTELLIGENCE_V029_4.md).
+
+### Atlas v0.29.5 — Cross-Investigation Identifier Comparison
+
+**Cases → Compare investigations** (or console `case compare`) allows an investigator to
+explicitly select a second saved case and review overlapping *public domain names,
+public IP addresses, and validated Wikidata Q identifiers*. Matching username text
+can be included only as a weaker, optional **review candidate**, never as verified
+account/identity attribution. Both sides show existing citations, source links,
+and a bounded set of related relationship assertions. You can inspect each original
+entity or download a structured plain-text comparison. No graph edits, automatic
+merging, external provider calls, new API keys, or database migration are involved.
+
+**Security limitation:** Atlas still uses single-operator token authentication,
+not per-user/per-project access controls. Comparisons only involve the selected
+pair; this is not multi-tenant isolation. See
+[`docs/CROSS_INVESTIGATION_COMPARISON_V029_5.md`](docs/CROSS_INVESTIGATION_COMPARISON_V029_5.md).

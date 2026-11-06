@@ -21,7 +21,7 @@ from .database import get_db
 from .version import VERSION
 from .models import Project, Node, Edge, TransformRun, AuditEvent, EvidenceCheckpoint, WorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
 from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest, DataImportRequest, CommitDataImport, CreateEvidenceCheckpoint
-from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring, job_queue, intelligence_sources, commercial_intelligence, advanced_investigation, osint_transforms, infrastructure_intel, evidence_correlation, investigation_briefing, analysis_workspace, historical_intelligence
+from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring, job_queue, intelligence_sources, commercial_intelligence, advanced_investigation, osint_transforms, infrastructure_intel, evidence_correlation, investigation_briefing, analysis_workspace, historical_intelligence, cross_investigation
 from .contact_intel import inspect_email, inspect_phone
 from .social_intel import inspect_username
 from .analysis import analyze_project
@@ -206,6 +206,18 @@ def read_intelligence_path(project_id: str, payload: GraphPathQuery, db: Session
 def read_intelligence_shared(project_id: str, entity_id: str, documented_only: bool = False,
                              db: Session = Depends(get_db)):
     return intelligence_shared(get_project(db, project_id), entity_id, documented_only)
+
+
+@app.post('/api/projects/{project_id}/investigation/compare')
+def compare_saved_investigations(project_id: str, payload: cross_investigation.ComparisonRequest,
+                                db: Session = Depends(get_db)):
+    """Explicit comparison in this single-operator instance; never modifies data."""
+    source = get_project(db, project_id)
+    if payload.targetProjectId == project_id:
+        raise HTTPException(422, 'Select a different saved investigation to compare')
+    target = get_project(db, payload.targetProjectId)
+    return cross_investigation.compare_projects(source, target,
+                  include_handles=payload.includeHandleCandidates, limit=payload.limit)
 
 
 @app.post('/api/projects/{project_id}/investigation/search')

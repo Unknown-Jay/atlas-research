@@ -1829,10 +1829,10 @@ const wfAction=wfButton('Workflows',()=>void wfOpen());wfAction.title='Open boun
 // Atlas v0.17 Case Management. All writes use authenticated API and explicit review.
 // No arbitrary shell commands; no dynamic user content inserted as HTML.
 const caseOverlay=document.createElement('div');caseOverlay.className='atlas-case-overlay';caseOverlay.hidden=true;
-caseOverlay.innerHTML=`<section class="atlas-case-dialog" role="dialog" aria-modal="true" aria-labelledby="atlasCaseTitle"><div class="atlas-case-head"><div><strong id="atlasCaseTitle">CASE MANAGEMENT</strong><small id="atlasCaseSubtitle">Snapshots · Collections · Sources · Provenance · Reports</small></div><button class="atlas-case-btn" type="button" id="atlasCaseClose" aria-label="Close case manager">✕ Close</button></div><div class="atlas-case-tabs" role="tablist" id="atlasCaseTabs"></div><div class="atlas-case-body" id="atlasCaseBody"></div><div class="atlas-case-footer"><span>ATLAS / CASE MANAGEMENT</span><span id="atlasCaseStatus" role="status">Ready</span></div></section>`;
+caseOverlay.innerHTML=`<section class="atlas-case-dialog" role="dialog" aria-modal="true" aria-labelledby="atlasCaseTitle"><div class="atlas-case-head"><div><strong id="atlasCaseTitle">CASE MANAGEMENT</strong><small id="atlasCaseSubtitle">Snapshots · Sources · Provenance · Compare · Reports</small></div><button class="atlas-case-btn" type="button" id="atlasCaseClose" aria-label="Close case manager">✕ Close</button></div><div class="atlas-case-tabs" role="tablist" id="atlasCaseTabs"></div><div class="atlas-case-body" id="atlasCaseBody"></div><div class="atlas-case-footer"><span>ATLAS / CASE MANAGEMENT</span><span id="atlasCaseStatus" role="status">Ready</span></div></section>`;
 document.body.append(caseOverlay);
 const caseBody=document.getElementById('atlasCaseBody'),caseStatus=document.getElementById('atlasCaseStatus');
-const caseTabs=[['overview','Investigation'],['snapshots','Snapshots'],['collections','Collections'],['sources','Sources'],['provenance','Provenance'],['report','Report']];
+const caseTabs=[['overview','Investigation'],['snapshots','Snapshots'],['collections','Collections'],['sources','Sources'],['provenance','Provenance'],['compare','Compare'],['report','Report']];
 let caseActiveTab='overview';
 function caseE(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=String(text);return el}
 function caseButton(label,cb,kind=''){const b=caseE('button','atlas-case-btn '+kind,label);b.type='button';b.onclick=cb;return b}
@@ -1855,6 +1855,7 @@ async function caseRender(){
   if(caseActiveTab==='collections')return await caseCollections();
   if(caseActiveTab==='sources')return await caseSources();
   if(caseActiveTab==='provenance')return await caseProvenance();
+  if(caseActiveTab==='compare')return await caseCompare();
   if(caseActiveTab==='report')return await caseReport();
  }catch(err){caseBody.append(caseHint('Unable to load case information: '+err.message));caseMessage('Error')}
 }
@@ -1964,6 +1965,88 @@ async function caseProvenance(){
  caseBody.append(caseHint(data.limitations));
 }
 
+// v0.29.5 — deliberate, read-only comparison of exactly two saved investigations.
+async function caseCompare(){
+ const origin=activeProjectId,sourceVersion=serverVersion;
+ const section=caseE('section','atlas-case-section atlas-case-comparison');
+ section.append(caseE('h3','','Cross-investigation identifier comparison'));
+ section.append(caseHint('Choose one other saved investigation explicitly. Atlas compares exact public domain names, public IP addresses and Wikidata Q identifiers. Similar names are not identity proof; optional matching usernames are unverified candidates. No automatic scanning, merging, or graph changes.'));
+ const projects=await api('/api/projects');
+ if(origin!==activeProjectId||caseActiveTab!=='compare'||caseOverlay.hidden)return;
+ const choices=projects.filter(item=>item.id!==origin);
+ if(!choices.length){caseBody.append(section,caseHint('Create another saved investigation to compare.'));return}
+ const field=caseE('label','atlas-case-compare-field');field.append(caseE('span','','Compare current investigation with'));
+ const picker=document.createElement('select');picker.setAttribute('aria-label','Comparison investigation');
+ for(const choice of choices)picker.append(new Option(choice.title+' · revision '+choice.version,choice.id));field.append(picker);
+ const handleOption=caseE('label','atlas-case-compare-option'),handles=document.createElement('input');handles.type='checkbox';
+ handleOption.append(handles,document.createTextNode('Include exact username-text candidates (not verified account matches)'));
+ const controls=caseE('div','atlas-case-actions'),output=caseE('div','atlas-case-compare-results');
+ const run=caseButton('Compare saved investigations',async()=>{
+  if(origin!==activeProjectId||sourceVersion!==serverVersion){caseMessage('Investigation revision changed. Reopen Compare.');return}
+  run.disabled=true;output.replaceChildren();caseMessage('Comparing saved evidence…');
+  const targetId=picker.value,includeHandleCandidates=handles.checked;
+  try{
+   await settleWrites();
+   if(origin!==activeProjectId||sourceVersion!==serverVersion||caseOverlay.hidden||caseActiveTab!=='compare')throw Error('Investigation changed during comparison; reopen Compare.');
+   const result=await api(`/api/projects/${encodeURIComponent(origin)}/investigation/compare`,{
+    method:'POST',body:JSON.stringify({targetProjectId:targetId,includeHandleCandidates,limit:100})});
+   if(origin!==activeProjectId||sourceVersion!==serverVersion||caseActiveTab!=='compare'||caseOverlay.hidden||picker.value!==targetId||handles.checked!==includeHandleCandidates)return;
+   caseRenderCompareResults(output,result);
+   caseMessage(`${result.summary.shown} potential overlaps displayed · no data changed`);
+  }catch(err){if(origin===activeProjectId&&caseActiveTab==='compare'){output.append(caseHint('Comparison unavailable: '+err.message));caseMessage('Error')}}
+  finally{run.disabled=false}
+ },'primary');
+ const invalidate=()=>{output.replaceChildren();caseMessage('Selection changed. Run a new comparison.')};
+ picker.onchange=invalidate;handles.onchange=invalidate;
+ controls.append(run);section.append(field,handleOption,controls,output);caseBody.append(section);
+}
+function caseRenderCompareResults(output,data){
+ output.replaceChildren();
+ output.append(caseE('div','atlas-case-summary',`${data.summary.overlappingIndicators} shared indicators · ${data.summary.totalEntityPairs} entity pairs · ${data.summary.handleCandidatePairs} unverified handle pairs · ${data.summary.shown} shown`));
+ output.append(caseHint(data.methodology));
+ if(data.summary.truncated)output.append(caseE('div','atlas-case-warning','Only the first bounded results are shown. Refine investigation data to narrow duplicate indicators.'));
+ if(!data.matches.length){output.append(caseHint('No comparable exact public identifiers were found. This does not establish that the investigations are unrelated.'));return}
+ const download=caseButton('Download comparison (.txt)',()=>{
+  const lines=[`ATLAS CROSS-INVESTIGATION COMPARISON`,`${data.sourceProject.title} (revision ${data.sourceProject.version})`,
+   `vs ${data.targetProject.title} (revision ${data.targetProject.version})`,'',
+   `Overlapping identifiers: ${data.summary.overlappingIndicators}; entity pairs: ${data.summary.totalEntityPairs}; shown: ${data.summary.shown}`, '',
+   data.methodology,''];
+  for(const row of data.matches){lines.push(`--- ${row.kind.toUpperCase()}: ${row.canonicalValue} ---`,
+   `Basis: ${row.matchBasis} (${row.signal})`,
+   `Source entity: ${row.source.id} | ${row.source.type} | ${row.source.label}`,
+   `Source citation: ${row.source.citation||'Not recorded'}`,
+   `Source URL: ${row.source.sourceUrl||'Not recorded'}`,
+   `Compared entity: ${row.target.id} | ${row.target.type} | ${row.target.label}`,
+   `Compared citation: ${row.target.citation||'Not recorded'}`,
+   `Compared URL: ${row.target.sourceUrl||'Not recorded'}`,'');}
+  const blob=new Blob([lines.join('\n')],{type:'text/plain;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');
+  a.href=url;a.download=`atlas-cross-investigation-${new Date().toISOString().slice(0,10)}.txt`;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+ });
+ output.append(download);
+ const safeSourceLink=(parent,url)=>{if(!url)return;try{const parsed=new URL(url);
+  if(!['http:','https:'].includes(parsed.protocol)||parsed.username||parsed.password)return;
+  const a=caseE('a','','Open saved source');a.href=parsed.href;a.target='_blank';a.rel='noopener noreferrer';parent.append(a);
+ }catch{}};
+ for(const match of data.matches){
+  const details=caseE('details','atlas-case-compare-match'),title=caseE('summary','',`${match.kind==='handle'?'Review candidate':'Shared identifier'} · ${match.kind}: ${match.canonicalValue}`);
+  details.append(title,caseHint(match.matchBasis+'. This is an identifier overlap, not proof of common control or identity.'));
+  for(const [caption,item,active] of [['Current investigation',match.source,true],['Compared investigation',match.target,false]]){
+   const section=caseE('section','atlas-case-compare-evidence');section.append(caseE('strong','',`${caption}: ${item.label}`),caseE('small','',`${item.type} · Entity ID: ${item.id}`));
+   section.append(caseE('small','',`Citation: ${item.citation||'Not recorded'}`));safeSourceLink(section,item.sourceUrl);
+   section.append(caseE('small','',`${item.relatedRelationshipCount} related saved relationship(s), showing up to 3:`));
+   for(const edge of item.relationshipEvidence){section.append(caseE('small','',`${edge.id} · ${edge.label} · ${edge.confidence} · ${edge.citation||'No citation'}`));safeSourceLink(section,edge.sourceUrl)}
+   if(active)section.append(caseButton('Inspect current entity',()=>{caseClose();select('node',item.id)}));
+   else section.append(caseButton('Switch & inspect compared entity',async()=>{
+    if(!window.confirm('Switch to the compared investigation? Your current investigation will be preserved.'))return;
+    try{await settleWrites();caseClose();await activateServerProject(data.targetProject.id);select('node',item.id)}
+    catch(err){toast('Unable to open compared entity: '+err.message)}
+   }));
+   details.append(section);
+  }
+  output.append(details);
+ }
+}
+
 async function caseReport(){
  caseBody.append(caseHint('This report is generated from the current saved database revision. It includes entity descriptions, relationship evidence, and registered source records, with explicit evidence limitations.'));
  const report=await api(casePath('/report'));const m=report.summary;
@@ -2064,18 +2147,18 @@ caseInsertMenu('Investigation','Manage case…',()=>caseOpen('overview'));
 caseInsertMenu('Investigation','Delete investigation…',()=>{caseOpen('overview');void caseDeleteProjectDialog()});
 caseInsertMenu('Edit','Delete selected entities…',()=>void caseDeleteSelected());
 caseInsertMenu('Tools','Case management…',()=>caseOpen('overview'));
-opsMenu('Cases', [['Manage case',()=>caseOpen('overview'),''],['Snapshots',()=>caseOpen('snapshots'),''],['Collections',()=>caseOpen('collections'),''],['Source register',()=>caseOpen('sources'),''],['Evidence provenance',()=>caseOpen('provenance'),''],['Generate report',()=>caseOpen('report'),'']]);
+opsMenu('Cases', [['Manage case',()=>caseOpen('overview'),''],['Snapshots',()=>caseOpen('snapshots'),''],['Collections',()=>caseOpen('collections'),''],['Source register',()=>caseOpen('sources'),''],['Evidence provenance',()=>caseOpen('provenance'),''],['Compare investigations',()=>caseOpen('compare'),''],['Generate report',()=>caseOpen('report'),'']]);
 opsControls.append(caseButton('Delete selected',()=>void caseDeleteSelected(),'danger'));
 const caseOldExecute=opsExecute;
 opsExecute=async function(raw){const args=opsTokens(String(raw||'').trim());const first=(args[0]||'').toLowerCase();if(first!=='case'&&!(first==='graph'&&args[1]==='delete'))return caseOldExecute(raw);
  opsPrint('atlas > '+raw,'prompt');const sub=(args[1]||'').toLowerCase();
  if(first==='graph'&&sub==='delete'){await caseDeleteSelected();return opsPrint('Deletion requires interactive confirmation and saves a recovery snapshot.','muted')}
- const tabs={open:'overview',snapshots:'snapshots',collections:'collections',sources:'sources',provenance:'provenance',report:'report'};
+ const tabs={open:'overview',snapshots:'snapshots',collections:'collections',sources:'sources',provenance:'provenance',compare:'compare',report:'report'};
  if(sub in tabs){caseOpen(tabs[sub]);return opsPrint('Case management opened: '+sub)}
  if(sub==='delete'){caseOpen('overview');await caseDeleteProjectDialog();return opsPrint('Project deletion requires exact-title confirmation.','muted')}
- return opsPrint('Usage: case open | snapshots | collections | sources | provenance | report | delete | graph delete selected','error');
+ return opsPrint('Usage: case open | snapshots | collections | sources | provenance | compare | report | delete | graph delete selected','error');
 };
-opsCompletions.push('case open','case snapshots','case collections','case sources','case provenance','case report','case delete','graph delete selected');
+opsCompletions.push('case open','case snapshots','case collections','case sources','case provenance','case compare','case report','case delete','graph delete selected');
 
 // v0.18 / Bounded deterministic graph layouts. Does not modify graph metadata.
 const atlasSmartColors={Person:'#65c8dd',Organization:'#a894d9',Domain:'#45d6b5',Website:'#72aaf0',
