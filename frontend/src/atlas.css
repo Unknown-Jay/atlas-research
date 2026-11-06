@@ -1023,3 +1023,11 @@ button:focus-visible,[tabindex]:focus-visible,.input:focus-visible{outline:2px s
 .atlas-case-export-option input{accent-color:#5dcdd8;margin-top:2px}
 .atlas-case-export-preview{display:grid;gap:8px;margin-top:18px;color:#a9bdc5;font-size:11px}
 .atlas-case-export-preview textarea{box-sizing:border-box;width:100%;min-height:260px;max-height:480px;resize:vertical;border:1px solid #334855;border-radius:4px;background:#0d1820;color:#e4f1f3;font:12px/1.6 ui-monospace,Menlo,Monaco,monospace;padding:12px}
+
+/* v0.29.3: readable, copyable evidence fingerprints in case provenance view. */
+.atlas-case-digest{display:block;white-space:normal;overflow-wrap:anywhere;word-break:break-all;color:#8ed6e0;font:11px/1.6 ui-monospace,Menlo,Monaco,monospace;margin-top:6px}
+.atlas-case-summary small{display:block;color:#a4bdc7;margin-top:8px}
+.atlas-case-evidence-list{max-height:320px;overflow:auto;border:1px solid #293a45;border-radius:4px;margin:10px 0 20px}
+.atlas-case-evidence-row{display:grid;grid-template-columns:minmax(130px,1fr) minmax(180px,2fr);gap:14px;padding:9px 12px;border-bottom:1px solid #1d303b;font-size:12px}
+.atlas-case-evidence-row:last-child{border-bottom:0}
+@media(max-width:600px){.atlas-case-evidence-row{grid-template-columns:1fr}}

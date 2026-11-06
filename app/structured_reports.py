@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from pydantic import BaseModel, Field, model_validator
 
 from .analysis_workspace import build_analysis
+from .evidence_provenance import record_digest
 
 MAX_ENTITIES = 2000
 MAX_RELATIONSHIPS = 5000
@@ -83,13 +84,13 @@ def _report_data(project, sources, options: StructuredReportRequest):
     edge_refs = {edge.id: _ref('E', i) for i, edge in enumerate(edges, 1)}
     node_labels = {node.id: _line(node.label) for node in nodes}
     entity_rows = [{
-        'ref': node_refs[node.id], 'id': node.id, 'label': _line(node.label),
+        'ref': node_refs[node.id], 'id': node.id, 'recordSha256': record_digest('node', node), 'label': _line(node.label),
         'type': _line(node.type), 'description': _line(node.description),
         'citation': _line(node.citation), 'url': _safe_url(node.url, options.redactSourceUrls),
         'externalId': _line(getattr(node, 'external_id', '')),
     } for node in nodes]
     edge_rows = [{
-        'ref': edge_refs[edge.id], 'id': edge.id, 'sourceId': edge.source,
+        'ref': edge_refs[edge.id], 'id': edge.id, 'recordSha256': record_digest('edge', edge), 'sourceId': edge.source,
         'targetId': edge.target, 'from': node_labels[edge.source],
         'to': node_labels[edge.target], 'relationship': _line(edge.label),
         'confidence': _line(edge.confidence), 'provider': _line(edge.provider),
@@ -97,7 +98,7 @@ def _report_data(project, sources, options: StructuredReportRequest):
         'notes': _line(edge.notes), 'observedAt': _line(edge.observed_at),
     } for edge in edges]
     source_rows = [{
-        'ref': _ref('S', i), 'id': row.id, 'title': _line(row.title),
+        'ref': _ref('S', i), 'id': row.id, 'recordSha256': record_digest('source', row), 'title': _line(row.title),
         'citation': _line(row.citation), 'url': _safe_url(row.url, options.redactSourceUrls),
         'notes': _line(row.notes), 'observedAt': _line(row.observed_at),
         'linkedEntityIds': [id_ for id_ in (row.entity_ids or []) if id_ in included],
@@ -152,7 +153,7 @@ def _report_data(project, sources, options: StructuredReportRequest):
         }
     referenced_count = sum(bool(edge['citation'] or edge['url']) for edge in edge_rows)
     return {
-        'schemaVersion': 'atlas-report/1', 'generator': 'Atlas Research 0.29.2',
+        'schemaVersion': 'atlas-report/1', 'generator': 'Atlas Research 0.29.3',
         'projectId': project.id, 'projectTitle': _line(project.title),
         'projectVersion': project.version,
         'generatedAt': datetime.now(timezone.utc).isoformat(timespec='seconds'),
@@ -177,6 +178,14 @@ def _report_data(project, sources, options: StructuredReportRequest):
         'sources': source_rows if options.includeSources else [],
         'timeline': timeline if options.includeTimeline else [],
         'analysis': analysis,
+        'integrity': {
+            'algorithm': 'SHA-256', 'scope': 'included saved records only',
+            'digestMeaning': (
+                'recordSha256 hashes the complete original persisted Atlas record, '
+                'including fields omitted or redacted from the report. It does not '
+                'authenticate a cited external source or verify a factual assertion.'
+            ),
+        },
         'analystNotes': options.analystNotes.strip(),
         'methodology': (
             'This report describes saved investigation records and deterministic, '
@@ -291,6 +300,7 @@ def _render_lines(report, markdown: bool):
         for item in report['entities']:
             heading(f"[{item['ref']}] {item['label']} ({item['type']})", 3)
             field('Original entity ID', item['id'])
+            field('Saved-record SHA-256', item['recordSha256'])
             if item['description']: field('Description', item['description'])
             if item['externalId']: field('External identifier', item['externalId'])
             if item['citation']: field('Citation', item['citation'])
@@ -303,6 +313,7 @@ def _render_lines(report, markdown: bool):
         for item in report['relationships']:
             heading(f"[{item['ref']}] {item['from']} → {item['relationship']} → {item['to']}", 3)
             field('Original relationship ID', item['id'])
+            field('Saved-record SHA-256', item['recordSha256'])
             field('Entity IDs', f"{item['sourceId']} → {item['targetId']}")
             field('Confidence label', item['confidence'] or 'Unverified')
             field('Provider', item['provider'] or 'Not recorded')
@@ -318,6 +329,7 @@ def _render_lines(report, markdown: bool):
         for item in report['sources']:
             heading(f"[{item['ref']}] {item['title']}", 3)
             field('Original source ID', item['id'])
+            field('Saved-record SHA-256', item['recordSha256'])
             field('Citation', item['citation'] or 'Not recorded')
             field('Observation date', item['observedAt'] or 'Not recorded')
             if item['registeredAt']: field('Registered at', item['registeredAt'])
@@ -328,6 +340,10 @@ def _render_lines(report, markdown: bool):
     heading('Analyst commentary (not independently verified)')
     add(_md(report['analystNotes']) if markdown else _line(report['analystNotes'])
         if report['analystNotes'] else 'No analyst commentary provided.')
+    add()
+    heading('Evidence integrity (saved-record SHA-256)')
+    add(_md(report['integrity']['digestMeaning']) if markdown
+        else _line(report['integrity']['digestMeaning']))
     add()
     heading('Methodology and limitations')
     add(_md(report['methodology']) if markdown else _line(report['methodology'])); add()

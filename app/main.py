@@ -14,12 +14,13 @@ from fastapi import FastAPI, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from sqlalchemy import select, text, delete, func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from .database import get_db
 from .version import VERSION
-from .models import Project, Node, Edge, TransformRun, AuditEvent, WorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
-from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest, DataImportRequest, CommitDataImport
+from .models import Project, Node, Edge, TransformRun, AuditEvent, EvidenceCheckpoint, WorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
+from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest, DataImportRequest, CommitDataImport, CreateEvidenceCheckpoint
 from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring, job_queue, intelligence_sources, commercial_intelligence, advanced_investigation, osint_transforms, infrastructure_intel, evidence_correlation, investigation_briefing, analysis_workspace
 from .contact_intel import inspect_email, inspect_phone
 from .social_intel import inspect_username
@@ -28,6 +29,7 @@ from .graph_intelligence import intelligence_overview, intelligence_path, intell
 from .assistant import ai_status, build_context, call_ai
 from .case_reports import build_report
 from .structured_reports import StructuredReportRequest, generate_structured_report
+from . import evidence_provenance
 from .security import auth_config, security_middleware
 from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 
@@ -484,7 +486,7 @@ def delete_project(project_id: str, payload: DeleteProjectRequest, db: Session =
         raise HTTPException(409, 'Cancel active workflows before deleting this investigation')
     # Explicit child cleanup makes SQLite test behavior independent of FK PRAGMA;
     # PostgreSQL also has cascade constraints as a second safety net.
-    for table in (WorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, MonitorNotification, MonitorCheck, ResearchMonitor):
+    for table in (WorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, EvidenceCheckpoint, MonitorNotification, MonitorCheck, ResearchMonitor):
         db.execute(delete(table).where(table.project_id == project_id))
     db.delete(project)
     db.add(AuditEvent(operation='project_deleted', project_id=project_id,
@@ -620,6 +622,28 @@ def report_case(project_id: str, db: Session = Depends(get_db)):
     project = get_project(db, project_id)
     source_rows = db.scalars(select(CaseSource).where(CaseSource.project_id == project_id)).all()
     return build_report(project, source_rows)
+
+
+@app.get('/api/projects/{project_id}/provenance')
+def get_evidence_provenance(project_id: str, db: Session = Depends(get_db)):
+    """Read-only integrity comparison and project-scoped operational audit."""
+    return evidence_provenance.provenance_overview(db, get_project(db, project_id))
+
+
+@app.post('/api/projects/{project_id}/provenance/checkpoints', status_code=201)
+def add_evidence_checkpoint(project_id: str, payload: CreateEvidenceCheckpoint,
+                            db: Session = Depends(get_db)):
+    project = get_project(db, project_id)
+    case_revision(project, payload.projectVersion)
+    try:
+        checkpoint_id = evidence_provenance.create_checkpoint(db, project, payload.note.strip())
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(409, 'Concurrent checkpoint creation; refresh and retry') from exc
+    return {'checkpointId': checkpoint_id,
+            'provenance': evidence_provenance.provenance_overview(db, project)}
 
 
 @app.post('/api/projects/{project_id}/reports/structured')

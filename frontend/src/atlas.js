@@ -1829,10 +1829,10 @@ const wfAction=wfButton('Workflows',()=>void wfOpen());wfAction.title='Open boun
 // Atlas v0.17 Case Management. All writes use authenticated API and explicit review.
 // No arbitrary shell commands; no dynamic user content inserted as HTML.
 const caseOverlay=document.createElement('div');caseOverlay.className='atlas-case-overlay';caseOverlay.hidden=true;
-caseOverlay.innerHTML=`<section class="atlas-case-dialog" role="dialog" aria-modal="true" aria-labelledby="atlasCaseTitle"><div class="atlas-case-head"><div><strong id="atlasCaseTitle">CASE MANAGEMENT</strong><small id="atlasCaseSubtitle">Snapshots · Collections · Sources · Reports</small></div><button class="atlas-case-btn" type="button" id="atlasCaseClose" aria-label="Close case manager">✕ Close</button></div><div class="atlas-case-tabs" role="tablist" id="atlasCaseTabs"></div><div class="atlas-case-body" id="atlasCaseBody"></div><div class="atlas-case-footer"><span>ATLAS / CASE MANAGEMENT</span><span id="atlasCaseStatus" role="status">Ready</span></div></section>`;
+caseOverlay.innerHTML=`<section class="atlas-case-dialog" role="dialog" aria-modal="true" aria-labelledby="atlasCaseTitle"><div class="atlas-case-head"><div><strong id="atlasCaseTitle">CASE MANAGEMENT</strong><small id="atlasCaseSubtitle">Snapshots · Collections · Sources · Provenance · Reports</small></div><button class="atlas-case-btn" type="button" id="atlasCaseClose" aria-label="Close case manager">✕ Close</button></div><div class="atlas-case-tabs" role="tablist" id="atlasCaseTabs"></div><div class="atlas-case-body" id="atlasCaseBody"></div><div class="atlas-case-footer"><span>ATLAS / CASE MANAGEMENT</span><span id="atlasCaseStatus" role="status">Ready</span></div></section>`;
 document.body.append(caseOverlay);
 const caseBody=document.getElementById('atlasCaseBody'),caseStatus=document.getElementById('atlasCaseStatus');
-const caseTabs=[['overview','Investigation'],['snapshots','Snapshots'],['collections','Collections'],['sources','Sources'],['report','Report']];
+const caseTabs=[['overview','Investigation'],['snapshots','Snapshots'],['collections','Collections'],['sources','Sources'],['provenance','Provenance'],['report','Report']];
 let caseActiveTab='overview';
 function caseE(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=String(text);return el}
 function caseButton(label,cb,kind=''){const b=caseE('button','atlas-case-btn '+kind,label);b.type='button';b.onclick=cb;return b}
@@ -1854,6 +1854,7 @@ async function caseRender(){
   if(caseActiveTab==='snapshots')return await caseSnapshots();
   if(caseActiveTab==='collections')return await caseCollections();
   if(caseActiveTab==='sources')return await caseSources();
+  if(caseActiveTab==='provenance')return await caseProvenance();
   if(caseActiveTab==='report')return await caseReport();
  }catch(err){caseBody.append(caseHint('Unable to load case information: '+err.message));caseMessage('Error')}
 }
@@ -1911,6 +1912,58 @@ async function caseSources(){
  const rows=await api(casePath('/sources'));if(!rows.length)caseBody.append(caseHint('No manually registered sources. Graph edge citations are still available in reports.'));
  for(const s of rows){const buttons=[];if(s.url){const open=caseButton('Open source',()=>window.open(s.url,'_blank','noopener,noreferrer'));buttons.push(open)}caseBody.append(caseRow(s.title,`${s.citation||s.url||'No citation'} · ${s.entityIds.length} linked entities · ${s.notes||'No notes'}`,buttons))}
 }
+// v0.29.3 — Explicit, local-only evidence integrity checkpoints and audit review.
+// No background hashing and no externally certified chain-of-custody claims.
+async function caseProvenance(){
+ const pid=activeProjectId,version=serverVersion;
+ const data=await api(`/api/projects/${encodeURIComponent(pid)}/provenance`);
+ if(activeProjectId!==pid||serverVersion!==version||caseActiveTab!=='provenance'||caseOverlay.hidden)return;
+ caseBody.append(caseE('h3','','Evidence provenance & audit'));
+ caseBody.append(caseHint('SHA-256 covers saved Atlas records, including original URLs and notes. Checkpoints are explicit and stored locally. They detect differences, not external source authenticity or legally certified chain of custody.'));
+ const summary=caseE('div','atlas-case-summary');
+ summary.append(caseE('strong','','Current saved evidence fingerprint'));
+ summary.append(caseE('code','atlas-case-digest',data.sha256));
+ summary.append(caseE('small','',`${data.recordCount} records · ${data.counts.node} entities · ${data.counts.edge} relationships · ${data.counts.source} sources · ${data.counts.observation} observations · graph revision ${data.projectVersion}`));
+ caseBody.append(summary);
+ const seal=caseE('section','atlas-case-section');seal.append(caseE('h3','','Save an integrity checkpoint'));
+ seal.append(caseHint('A checkpoint saves a fingerprint of this exact database state and links it to previous checkpoints. Create one before exporting, sharing, or making important edits.'));
+ const note=caseField('Checkpoint annotation (optional)','e.g. Reviewed before report export');note.input.maxLength=240;
+ const buttons=caseE('div','atlas-case-actions');const action=caseButton('Create checkpoint',async()=>{
+  if(activeProjectId!==pid)return;
+  action.disabled=true;
+  try{
+   await settleWrites();
+   if(activeProjectId!==pid||serverVersion!==version){throw new Error('Investigation revision changed. Refresh this panel.')}
+   await api(`/api/projects/${encodeURIComponent(pid)}/provenance/checkpoints`,{
+    method:'POST',body:JSON.stringify({projectVersion:version,note:note.input.value.trim()})});
+   if(activeProjectId===pid&&caseActiveTab==='provenance'){await caseRender();caseMessage('Integrity checkpoint saved')}
+  }catch(err){caseMessage('Checkpoint failed: '+err.message);action.disabled=false}
+ },'primary');buttons.append(action,caseButton('Refresh verification',()=>void caseRender()));
+ seal.append(note.wrap,buttons);caseBody.append(seal);
+ caseBody.append(caseE('h3','','Integrity checkpoints'));
+ if(!data.checkpoints.length)caseBody.append(caseHint('No checkpoints yet. Historical revisions cannot be verified retroactively.'));
+ for(const item of data.checkpoints.slice(0,50)){
+  const state={matches_current:'Matches current saved records',historical_revision:'Historical graph revision',different_content:'Saved content differs from checkpoint',chain_broken:'Checkpoint chain integrity failed'}[item.status]||item.status;
+  const detail=`${state} · revision ${item.projectVersion} · ${item.recordCount} records · ${item.createdAt}${item.note?' · '+item.note:''}`;
+  const row=caseRow(`Checkpoint #${item.id}`,detail);
+  row.append(caseE('code','atlas-case-digest',`Evidence ${item.sha256} | Chain ${item.chainSha256}`));
+  caseBody.append(row);
+ }
+ if(data.checkpoints.length>50)caseBody.append(caseHint('Showing 50 newest checkpoints. The entire checkpoint chain was checked.'));
+ caseBody.append(caseE('h3','','Saved-record fingerprints'));
+ caseBody.append(caseHint('Displayed digests are for original stored records, not shortened report excerpts.'));
+ const list=caseE('div','atlas-case-evidence-list');
+ for(const item of data.records){
+  const row=caseE('div','atlas-case-evidence-row');row.append(caseE('span','',`${item.kind}: ${item.id}`),caseE('code','atlas-case-digest',item.sha256));list.append(row);
+ }
+ caseBody.append(list);
+ if(data.recordsTruncated)caseBody.append(caseHint('Showing the first 150 saved-record fingerprints; the complete investigation is included in the overall fingerprint.'));
+ caseBody.append(caseE('h3','','Recent investigation audit events'));
+ if(!data.audit.length)caseBody.append(caseHint('No recorded audit events.'));
+ for(const entry of data.audit){caseBody.append(caseRow(entry.operation,`${entry.at} · ${entry.details||'No metadata recorded'}`))}
+ caseBody.append(caseHint(data.limitations));
+}
+
 async function caseReport(){
  caseBody.append(caseHint('This report is generated from the current saved database revision. It includes entity descriptions, relationship evidence, and registered source records, with explicit evidence limitations.'));
  const report=await api(casePath('/report'));const m=report.summary;
@@ -2011,18 +2064,18 @@ caseInsertMenu('Investigation','Manage case…',()=>caseOpen('overview'));
 caseInsertMenu('Investigation','Delete investigation…',()=>{caseOpen('overview');void caseDeleteProjectDialog()});
 caseInsertMenu('Edit','Delete selected entities…',()=>void caseDeleteSelected());
 caseInsertMenu('Tools','Case management…',()=>caseOpen('overview'));
-opsMenu('Cases', [['Manage case',()=>caseOpen('overview'),''],['Snapshots',()=>caseOpen('snapshots'),''],['Collections',()=>caseOpen('collections'),''],['Source register',()=>caseOpen('sources'),''],['Generate report',()=>caseOpen('report'),'']]);
+opsMenu('Cases', [['Manage case',()=>caseOpen('overview'),''],['Snapshots',()=>caseOpen('snapshots'),''],['Collections',()=>caseOpen('collections'),''],['Source register',()=>caseOpen('sources'),''],['Evidence provenance',()=>caseOpen('provenance'),''],['Generate report',()=>caseOpen('report'),'']]);
 opsControls.append(caseButton('Delete selected',()=>void caseDeleteSelected(),'danger'));
 const caseOldExecute=opsExecute;
 opsExecute=async function(raw){const args=opsTokens(String(raw||'').trim());const first=(args[0]||'').toLowerCase();if(first!=='case'&&!(first==='graph'&&args[1]==='delete'))return caseOldExecute(raw);
  opsPrint('atlas > '+raw,'prompt');const sub=(args[1]||'').toLowerCase();
  if(first==='graph'&&sub==='delete'){await caseDeleteSelected();return opsPrint('Deletion requires interactive confirmation and saves a recovery snapshot.','muted')}
- const tabs={open:'overview',snapshots:'snapshots',collections:'collections',sources:'sources',report:'report'};
+ const tabs={open:'overview',snapshots:'snapshots',collections:'collections',sources:'sources',provenance:'provenance',report:'report'};
  if(sub in tabs){caseOpen(tabs[sub]);return opsPrint('Case management opened: '+sub)}
  if(sub==='delete'){caseOpen('overview');await caseDeleteProjectDialog();return opsPrint('Project deletion requires exact-title confirmation.','muted')}
- return opsPrint('Usage: case open | snapshots | collections | sources | report | delete | graph delete selected','error');
+ return opsPrint('Usage: case open | snapshots | collections | sources | provenance | report | delete | graph delete selected','error');
 };
-opsCompletions.push('case open','case snapshots','case collections','case sources','case report','case delete','graph delete selected');
+opsCompletions.push('case open','case snapshots','case collections','case sources','case provenance','case report','case delete','graph delete selected');
 
 // v0.18 / Bounded deterministic graph layouts. Does not modify graph metadata.
 const atlasSmartColors={Person:'#65c8dd',Organization:'#a894d9',Domain:'#45d6b5',Website:'#72aaf0',
