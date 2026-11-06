@@ -17,3 +17,7 @@ backups/
 *.staging-private
 # Other local staging generated artifacts
 .deploy-staging-temp/
+
+# Database backups contain sensitive investigation records
+*.dump
+*.manifest.json

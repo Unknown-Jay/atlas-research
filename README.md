@@ -1,3 +1,17 @@
+## Atlas v0.30.2 — Database Backup & Disaster Recovery
+
+Operator-invoked `python3 -m scripts.backup_restore backup` creates a private,
+consistent PostgreSQL custom-format archive plus SHA-256 integrity manifest
+under `~/Atlas_Backups/`. `verify --archive <file.dump>` checks the saved bytes;
+`drill --archive <file.dump>` restores to a **separate, disposable PostgreSQL 16
+container with no network and no ports**, checks the Alembic revision and core
+record counts, then removes that container and its anonymous volume. The live
+Atlas database is never replaced by these commands. Do not commit or share
+real backups; hashes do not encrypt evidence. The GitHub Docker job tests the
+backup/restore drill using disposable CI data. No API keys, migrations,
+recurring background jobs, or new Python dependencies. See
+[`docs/BACKUP_RESTORE_DISASTER_RECOVERY_V030_2.md`](docs/BACKUP_RESTORE_DISASTER_RECOVERY_V030_2.md).
+
 ## Atlas v0.30.1 — Large Investigation Database Reliability
 
 New read-only `/api/projects/{id}/graph-summary` and revision-scoped `/graph-records`

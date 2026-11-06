@@ -121,6 +121,15 @@ jobs:
           curl --fail --show-error http://127.0.0.1:8000/api/ready
           curl --fail --show-error http://127.0.0.1:8000/api/health
           docker compose -p atlas-ci ps
+          # Restore drill runs before the EXIT trap tears down the ephemeral CI stack.
+          mkdir -p "$RUNNER_TEMP/atlas-backups"
+          python3 -m scripts.backup_restore backup \
+            --output-dir "$RUNNER_TEMP/atlas-backups" --name ci-recovery \
+            --compose-project atlas-ci
+          python3 -m scripts.backup_restore verify \
+            --archive "$RUNNER_TEMP/atlas-backups/ci-recovery.dump"
+          python3 -m scripts.backup_restore drill \
+            --archive "$RUNNER_TEMP/atlas-backups/ci-recovery.dump"
 
   staging-smoke:
     runs-on: ubuntu-latest
