@@ -491,7 +491,7 @@ def list_workflows(project_id: str, db: Session = Depends(get_db)):
 
 
 @app.post("/api/projects/{project_id}/workflows", status_code=202)
-async def start_workflow(project_id: str, payload: StartWorkflow, db: Session = Depends(get_db)):
+async def start_workflow(project_id: str, payload: StartWorkflow, request: Request, db: Session = Depends(get_db)):
     p = get_project(db, project_id)
     inputs = workflows.ensure_inputs(p, payload.template, payload.entityIds)
     active = db.scalars(select(WorkflowRun).where(WorkflowRun.project_id == project_id,
@@ -508,6 +508,7 @@ async def start_workflow(project_id: str, payload: StartWorkflow, db: Session = 
         if len(active) >= 2:
             raise HTTPException(429, 'Only two active workflows per investigation')
     run = WorkflowRun(id=str(uuid.uuid4()), project_id=project_id, template=payload.template,
+                      actor_user_id=getattr(request.state, 'access_user_id', None) if access_mode() == 'users' else None,
                       status='queued', inputs=inputs, steps=[], findings=[], errors=[],
                       max_retries=payload.maxRetries, cancel_requested=False, approved_count=0)
     db.add(run)
@@ -551,7 +552,7 @@ def stop_workflow(project_id: str, run_id: str, db: Session = Depends(get_db)):
 
 
 @app.post("/api/projects/{project_id}/workflows/{run_id}/retry", status_code=202)
-async def retry_workflow(project_id: str, run_id: str, db: Session = Depends(get_db)):
+async def retry_workflow(project_id: str, run_id: str, request: Request, db: Session = Depends(get_db)):
     get_project(db, project_id)
     previous = db.get(WorkflowRun, run_id)
     if not previous or previous.project_id != project_id:
@@ -562,7 +563,7 @@ async def retry_workflow(project_id: str, run_id: str, db: Session = Depends(get
     ids = [row['id'] for row in previous.inputs]
     workflows.ensure_inputs(p, previous.template, ids)
     return await start_workflow(project_id, StartWorkflow(template=previous.template,
-                             entityIds=ids, maxRetries=previous.max_retries), db)
+                             entityIds=ids, maxRetries=previous.max_retries), request, db)
 
 
 @app.post("/api/projects/{project_id}/workflows/{run_id}/approve")
@@ -946,19 +947,22 @@ def list_monitors(project_id: str, db: Session = Depends(get_db)):
 
 
 @app.post('/api/projects/{project_id}/monitors', status_code=201)
-def create_monitor(project_id: str, data: monitoring.MonitorCreate, db: Session = Depends(get_db)):
-    return monitoring.monitor_dict(monitoring.register(db, get_project(db, project_id), data))
+def create_monitor(project_id: str, data: monitoring.MonitorCreate, request: Request, db: Session = Depends(get_db)):
+    actor = getattr(request.state, 'access_user_id', None) if access_mode() == 'users' else None
+    return monitoring.monitor_dict(monitoring.register(db, get_project(db, project_id), data, actor_user_id=actor))
 
 
 @app.post('/api/projects/{project_id}/monitors/{monitor_id}/state')
 def set_monitor_state(project_id: str, monitor_id: str, data: monitoring.MonitorState,
-                      db: Session = Depends(get_db)):
+                      request: Request, db: Session = Depends(get_db)):
     require_project(db, project_id)
     m = monitoring.get_monitor(db, project_id, monitor_id)
     if m.status == 'running':
         raise HTTPException(409, 'Wait until the current provider check finishes')
     m.enabled = data.enabled
     if data.enabled:
+        if access_mode() == 'users':
+            m.actor_user_id = request.state.access_user_id
         m.next_due_at = monitoring.now()
     db.add(AuditEvent(operation='monitor_state', project_id=project_id, details='enabled' if data.enabled else 'paused'))
     db.commit()
@@ -966,13 +970,16 @@ def set_monitor_state(project_id: str, monitor_id: str, data: monitoring.Monitor
 
 
 @app.post('/api/projects/{project_id}/monitors/{monitor_id}/run', dependencies=[Depends(rate_limit)])
-async def run_monitor_manually(project_id: str, monitor_id: str, db: Session = Depends(get_db)):
+async def run_monitor_manually(project_id: str, monitor_id: str, request: Request, db: Session = Depends(get_db)):
     require_project(db, project_id)
     m = monitoring.get_monitor(db, project_id, monitor_id)
     if m.status == 'running' and (m.running_since is None or monitoring.now() - monitoring.aware(m.running_since) < __import__('datetime').timedelta(minutes=5)):
         raise HTTPException(409, 'Monitor is already running')
     if m.last_checked_at and monitoring.now() - monitoring.aware(m.last_checked_at) < __import__('datetime').timedelta(seconds=60):
         raise HTTPException(429, 'Wait at least 60 seconds between manual checks')
+    if access_mode() == 'users':
+        m.actor_user_id = request.state.access_user_id
+        db.commit()  # Persist the new actor before any worker can claim the monitor.
     if job_queue.external_mode():
         job = job_queue.enqueue(db, project_id=project_id, kind='monitor', target_id=monitor_id)
         db.commit()

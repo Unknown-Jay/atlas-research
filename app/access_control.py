@@ -24,6 +24,12 @@ USER_ROLES = frozenset({'operator', 'analyst', 'viewer'})
 GRANT_ROLES = frozenset({'viewer', 'editor'})
 USERNAME = re.compile(r'^[a-z][a-z0-9_.-]{2,47}$')
 PROJECT_PATH = re.compile(r'^/api/projects/([^/]+)(?:/|$)')
+# Global endpoints are opt-in; adding a new endpoint requires an access review.
+USER_GLOBAL_READ_PATHS = frozenset({
+    '/api/audit', '/api/assistant/status', '/api/workflows/catalog',
+    '/api/connectors', '/api/monitoring/catalog', '/api/system/background',
+    '/api/system/build', '/api/metrics',
+})
 
 
 def access_mode() -> str:
@@ -136,6 +142,8 @@ def check_user_api(request: Request, db: Session) -> AccessUser:
     Other project IDs embedded in payloads are separately checked at their endpoint.
     """
     user, row, csrf = access_identity(request, db)
+    request.state.access_user_id = user.id
+    request.state.access_user_role = user.role
     path = request.url.path
     writing = request.method not in {'GET', 'HEAD', 'OPTIONS'}
     if writing:
@@ -143,16 +151,19 @@ def check_user_api(request: Request, db: Session) -> AccessUser:
     match = PROJECT_PATH.match(path)
     if match:
         check_project(db, user, match.group(1), write=writing)
-    elif path == '/api/projects' and writing:
-        if user.role != 'operator':
+    elif path == '/api/projects':
+        if writing and user.role != 'operator':
             raise HTTPException(403, 'Only operators can create investigations')
-    elif (user.role == 'viewer' and path.startswith('/api/transforms/') and
-          path not in {'/api/transforms/catalog'}):
-        # Some legacy lookup endpoints use GET despite contacting third parties.
-        raise HTTPException(403, 'Viewers cannot launch provider lookups')
-    elif writing and user.role == 'viewer':
-        # Includes global transform requests and manual provider actions.
-        raise HTTPException(403, 'Viewers cannot make changes or launch transforms')
+    elif path.startswith('/api/transforms/'):
+        if path != '/api/transforms/catalog' and user.role == 'viewer':
+            # Some transforms are GET requests but still contact external providers.
+            raise HTTPException(403, 'Viewers cannot launch provider lookups')
+    elif path in USER_GLOBAL_READ_PATHS:
+        if writing:
+            raise HTTPException(403, 'Read-only global API resource')
+    else:
+        # Fail closed when a new global API is added without a permissions review.
+        raise HTTPException(403, 'API resource lacks a user-mode access policy')
     request.state.access_user_id = user.id
     request.state.access_user_role = user.role
     return user

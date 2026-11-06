@@ -14,7 +14,8 @@ import uuid
 from fastapi import Request
 from fastapi import HTTPException
 from .database import SessionLocal
-from .access_control import access_mode, check_user_api
+from .models import AuditEvent
+from .access_control import access_mode, check_user_api, PROJECT_PATH
 from fastapi.responses import JSONResponse
 from prometheus_client import Counter, Histogram
 
@@ -90,11 +91,18 @@ async def security_middleware(request: Request, call_next):
                 access_mode() == 'users'):
             # All investigation APIs use the individual session in users mode.
             # The legacy shared bearer token cannot bypass project grants.
-            try:
-                with SessionLocal() as access_db:
+            with SessionLocal() as access_db:
+                try:
                     check_user_api(request, access_db)
-            except HTTPException as exc:
-                response = JSONResponse({'detail': exc.detail}, status_code=exc.status_code)
+                except HTTPException as exc:
+                    # Auditable access denial: no requested project ID, query, or
+                    # provider evidence is persisted in this security event.
+                    actor_id = getattr(request.state, 'access_user_id', None)
+                    if actor_id and exc.status_code in (403, 404) and PROJECT_PATH.match(path):
+                        access_db.add(AuditEvent(operation='access_denied', project_id='system',
+                            details=f'actor={actor_id} method={request.method}'))
+                        access_db.commit()
+                    response = JSONResponse({'detail': exc.detail}, status_code=exc.status_code)
         if (response is None and path.startswith('/api/') and
                 path not in {'/api/health', '/api/ready'} and
                 not path.startswith('/api/admin/') and not path.startswith('/api/access/') and

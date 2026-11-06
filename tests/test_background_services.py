@@ -19,6 +19,7 @@ def sample(tmp_path, monkeypatch):
     monkeypatch.setenv('ATLAS_REQUIRE_TOKEN', '0')
     monkeypatch.setenv('ATLAS_BACKGROUND_MODE', 'external')
     monkeypatch.setenv('ATLAS_MONITORING_ENABLED', '0')
+    workflows.PROVIDER_TIMES.clear()  # Shared provider-budget state must not leak across tests.
     engine = create_engine(f'sqlite:///{tmp_path / "jobs.db"}', connect_args={'check_same_thread': False})
     Base.metadata.create_all(engine)
     factory = sessionmaker(bind=engine, expire_on_commit=False)

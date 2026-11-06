@@ -152,6 +152,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('role', choices=['worker', 'scheduler'])
     args = parser.parse_args()
+    # Standalone worker/scheduler processes must declare their access mode.
+    # Silently defaulting to legacy would bypass user-mode job ownership checks.
+    if os.getenv('ATLAS_ACCESS_MODE') not in ('legacy', 'users'):
+        parser.error('Set ATLAS_ACCESS_MODE=legacy or users for background services')
     logging.basicConfig(level=logging.INFO)
     if SessionLocal.kw['bind'].dialect.name != 'postgresql' and os.getenv('ATLAS_ALLOW_SQLITE_WORKER') != '1':
         parser.error('Durable external services require PostgreSQL (SQLite allowed only for isolated tests)')

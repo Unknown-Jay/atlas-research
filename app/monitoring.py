@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from . import providers, social_intel
 from .database import SessionLocal
 from .models import ResearchMonitor, MonitorCheck, MonitorNotification, AuditEvent, Node
-from . import job_queue
+from . import job_queue, job_authorization
 
 WORKER_LEASE = ContextVar("atlas_monitor_lease", default=None)
 
@@ -155,7 +155,7 @@ def get_monitor(db: Session, project_id: str, monitor_id: str) -> ResearchMonito
     return m
 
 
-def register(db: Session, project, data: MonitorCreate) -> ResearchMonitor:
+def register(db: Session, project, data: MonitorCreate, *, actor_user_id: str | None = None) -> ResearchMonitor:
     if project.version != data.projectVersion:
         raise HTTPException(409, 'Project changed. Reload before creating a monitor')
     node = next((n for n in project.nodes if n.id == data.entityId), None)
@@ -175,7 +175,8 @@ def register(db: Session, project, data: MonitorCreate) -> ResearchMonitor:
     if existing:
         raise HTTPException(409, 'This entity/provider is already monitored')
     row = ResearchMonitor(id=__import__('uuid').uuid4().hex, project_id=project.id,
-                          entity_id=node.id, subject_label=node.label, kind=data.kind, interval_minutes=data.intervalMinutes,
+                          entity_id=node.id, subject_label=node.label, kind=data.kind,
+                          actor_user_id=actor_user_id, interval_minutes=data.intervalMinutes,
                           enabled=True, status='idle', next_due_at=now())
     db.add(row)
     db.add(AuditEvent(operation='monitor_created', project_id=project.id, details=data.kind))
@@ -183,9 +184,23 @@ def register(db: Session, project, data: MonitorCreate) -> ResearchMonitor:
     return row
 
 
+def _authorized_monitor(db: Session, m: ResearchMonitor) -> bool:
+    if job_authorization.editor_permitted(db, m.project_id, m.actor_user_id):
+        return True
+    m.enabled = False
+    m.status = 'error'
+    m.running_since = None
+    m.last_error = 'Monitor paused: initiator no longer has editor access'
+    job_authorization.audit_stopped(db, m.project_id, 'monitor')
+    db.commit()
+    return False
+
+
 def claim(db: Session, monitor_id: str, *, scheduled: bool) -> tuple[str, str] | None:
     m = db.get(ResearchMonitor, monitor_id)
     if not m or (scheduled and not m.enabled):
+        return None
+    if not _authorized_monitor(db, m):
         return None
     if m.status == 'running':
         # A terminated manual check must not leave a permanent lock. The public
@@ -231,6 +246,8 @@ async def run_check(monitor_id: str, *, scheduled: bool = False) -> dict | None:
         m = db.get(ResearchMonitor, monitor_id)
         if m is None:
             return None
+        if not _authorized_monitor(db, m):
+            return None  # A revoked user cannot publish a post-revocation result.
         lease = WORKER_LEASE.get()
         if lease is not None and not job_queue.owned(db, target_id=monitor_id, kind='monitor', token=lease):
             # A worker whose lease expired must not publish an obsolete result.
