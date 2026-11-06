@@ -106,6 +106,22 @@ class GraphPathQuery(BaseModel):
     maxHops: int = Field(default=12, ge=1, le=12)
 
 
+class GraphPathsExploreQuery(BaseModel):
+    sourceId: str = Field(min_length=1, max_length=100)
+    targetId: str = Field(min_length=1, max_length=100)
+    evidence: Literal["all", "sourced", "documented"] = "all"
+    direction: Literal["undirected", "forward"] = "undirected"
+    maxHops: int = Field(default=12, ge=1, le=12)
+    maxPaths: int = Field(default=3, ge=1, le=5)
+    excludeNodeIds: list[str] = Field(default_factory=list, max_length=50)
+
+    @model_validator(mode='after')
+    def unique_exclusions(self):
+        if len(self.excludeNodeIds) != len(set(self.excludeNodeIds)):
+            raise ValueError('Duplicate excluded entity IDs')
+        return self
+
+
 class StartWorkflow(BaseModel):
     template: Literal["domain-footprint", "username-profiles", "email-infrastructure", "phone-metadata", "domain-infrastructure-chain"]
     entityIds: list[str] = Field(min_length=1, max_length=4)

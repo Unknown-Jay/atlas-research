@@ -1,3 +1,7 @@
+## Atlas v0.30.7 — Advanced Graph Pathfinding & Relationship Exploration
+
+The **Network analysis → Shortest path** workspace now compares up to five distinct, loop-free paths, optionally follows only recorded edge directions, filters to source-backed or strictly documented links, and avoids selected intermediaries. Each alternative preserves original edge directions and provenance; highlighting is read-only. Searches are bounded and return explicit truncation notices. The new `/api/projects/{project_id}/graph-intelligence/paths/explore` endpoint reuses existing project permission enforcement, and viewers with assigned case access can run the read-only path query with CSRF. **No new database migration** (head remains `0013`) or API key is needed. See [v0.30.7 advanced pathfinding guide](docs/ADVANCED_GRAPH_PATHFINDING_V030_7.md).
+
 ## Atlas v0.30.5 — Authorization & Background-Job Security
 
 In individual-user mode, workflow and monitoring jobs retain the initiating account and recheck its current editor grant before provider calls and before saving results. Revoking case access or disabling an account cancels affected research; monitoring pauses. Unclassified global APIs are denied by default, and project-access denials are available in the owner security audit. Docker web/worker/scheduler must share `ATLAS_ACCESS_MODE`. Database migration: `0012`. See [the v0.30.5 security guide](docs/AUTHORIZATION_BACKGROUND_JOBS_V030_5.md) for upgrade safety, legacy-job handling, and limits.

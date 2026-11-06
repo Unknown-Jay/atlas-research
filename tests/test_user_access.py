@@ -208,3 +208,38 @@ def test_access_migration_upgrade_and_downgrade(tmp_path):
         assert {'access_users','access_sessions','project_grants'} <= set(inspect(eng).get_table_names())
     finally:
         eng.dispose()
+
+
+def test_read_only_path_exploration_viewer_access_and_case_isolation(env):
+    """Graph path POSTs require CSRF but do not require editor privileges."""
+    owner, factory, monkeypatch = env
+    permitted = create_project(owner, 'Allowed research')
+    forbidden = create_project(owner, 'Private research')
+    graph = {'version': 1, 'title': 'Allowed research',
+             'nodes': [{'id': n, 'type': 'Domain', 'label': n} for n in ('a', 'b')],
+             'edges': [{'id': 'e', 'source': 'a', 'target': 'b', 'label': 'links to',
+                        'confidence': 'Documented', 'citation': 'Source A'}]}
+    assert owner.put(f'/api/projects/{permitted}', json=graph,
+                     headers={'Authorization': 'Bearer ' + API_TOKEN}).status_code == 200
+    owner_csrf = ologin(owner)
+    uid = new_account(owner, owner_csrf, 'viewroutes', 'viewer', VIEW_PASSWORD)
+    grant(owner, owner_csrf, uid, permitted, 'viewer')
+    monkeypatch.setenv('ATLAS_ACCESS_MODE', 'users')
+    with TestClient(app, base_url='http://127.0.0.1:8000') as client:
+        payload = {'sourceId': 'a', 'targetId': 'b'}
+        endpoint = f'/api/projects/{permitted}/graph-intelligence/paths/explore'
+        old_path = f'/api/projects/{permitted}/graph-intelligence/path'
+        blocked = f'/api/projects/{forbidden}/graph-intelligence/paths/explore'
+        assert client.post(endpoint, json=payload,
+                           headers={'Authorization': 'Bearer ' + API_TOKEN}).status_code == 401
+        user_csrf = staff_login(client, 'viewroutes', VIEW_PASSWORD)
+        assert client.post(endpoint, json=payload).status_code == 403  # CSRF is mandatory
+        response = client.post(endpoint, json=payload, headers=user_csrf)
+        assert response.status_code == 200, response.text
+        assert response.json()['paths'][0]['steps'][0]['citation'] == 'Source A'
+        assert client.post(old_path, json=payload, headers=user_csrf).status_code == 200
+        assert client.post(blocked, json=payload, headers=user_csrf).status_code == 404
+        assert client.put(f'/api/projects/{permitted}', json=graph, headers=user_csrf).status_code == 403
+        assert client.get(f'/api/projects/{permitted}').json()['version'] == 2
+        assert owner.delete(f'/api/admin/users/{uid}/projects/{permitted}',headers=owner_csrf).status_code == 200
+        assert client.post(endpoint, json=payload, headers=user_csrf).status_code == 404
