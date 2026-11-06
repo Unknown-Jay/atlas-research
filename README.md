@@ -1,3 +1,7 @@
+## Atlas v0.29.3 — Evidence Provenance & Audit Trail
+
+**Cases → Evidence provenance** (or `case provenance`) provides project-scoped audit events, SHA-256 fingerprints for saved entities, relationships, sources and observations, and user-created integrity checkpoints linked into a locally stored hash chain. Structured `.md`, `.txt`, and `.json` report exports now include per-record hashes of original saved evidence. Checkpoints are not external signatures or certified chain of custody. Requires new **Alembic migration `0008`** (run automatically by Docker startup); back up the database before upgrading. No OpenAI API key is required. See [`docs/EVIDENCE_PROVENANCE_AUDIT_V029_3.md`](docs/EVIDENCE_PROVENANCE_AUDIT_V029_3.md).
+
 ## Atlas v0.29.2 — Investigation Reporting & Evidence Export
 
 **Cases → Report → Structured report builder** generates version-stamped, source-referenced **Markdown (`.md`)**, **plain text (`.txt`)**, and **structured JSON (`.json`)** reports from saved investigations. Select the whole project or selected entities, choose sections, add analyst commentary, preview/edit text drafts, and optionally hide dedicated source URL fields. Each evidence tag maps to an original saved record; exports remain read-only, deterministic, and model-free. The printable HTML report and project JSON backup remain available. See [`docs/STRUCTURED_INVESTIGATION_REPORTS_V029_2.md`](docs/STRUCTURED_INVESTIGATION_REPORTS_V029_2.md). No new API keys or migrations.

@@ -1,6 +1,6 @@
 """Normalized research entities, links and import audit."""
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Float, String, Text, JSON
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Float, String, Text, JSON, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
 
@@ -75,6 +75,21 @@ class AuditEvent(Base):
     operation: Mapped[str] = mapped_column(String(40), nullable=False)
     project_id: Mapped[str] = mapped_column(String(36), nullable=False)
     details: Mapped[str] = mapped_column(String(200), default="")
+
+
+class EvidenceCheckpoint(Base):
+    """Append-only (at API level) local hash-chain checkpoint for saved evidence."""
+    __tablename__ = "evidence_checkpoints"
+    __table_args__ = (UniqueConstraint("project_id", "previous_hash", name="uq_evidence_checkpoints_predecessor"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    project_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    note: Mapped[str] = mapped_column(String(240), default="", nullable=False)
+    snapshot_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    previous_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    chain_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    record_count: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
 class WorkflowRun(Base):
