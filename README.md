@@ -1,3 +1,18 @@
+## Atlas v0.30.1 — Large Investigation Database Reliability
+
+New read-only `/api/projects/{id}/graph-summary` and revision-scoped `/graph-records`
+endpoints deliver counts and **bounded, keyset-paginated** entity/relationship/
+transform history records without hydrating the whole graph. Case source, snapshot,
+workflow, monitor and background-job list paths now avoid unnecessary full-graph
+loading. Full-graph saves atomically claim the expected project revision so two
+competing PostgreSQL writers cannot both commit it. Migration **`0009`** adds
+three ordinal-scan indexes without rewriting evidence; **back up PostgreSQL
+before updating Docker**. Run the disposable database read benchmark with
+`python3 -m scripts.benchmark_project_reads --nodes 2000 --edges 5000`.
+The existing graph editor and the 2,000-entity / 8,000-relationship graph save
+limits are unchanged. No OpenAI API key is needed. See
+[`docs/LARGE_GRAPH_DATABASE_RELIABILITY_V030_1.md`](docs/LARGE_GRAPH_DATABASE_RELIABILITY_V030_1.md).
+
 ## Atlas v0.30.0 — Reliability, Security & Performance Hardening
 
 **Operational maintenance release:** bounded streamed API writes (default 16 MiB),

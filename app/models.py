@@ -1,6 +1,6 @@
 """Normalized research entities, links and import audit."""
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Float, String, Text, JSON, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Float, String, Text, JSON, UniqueConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
 
@@ -24,6 +24,7 @@ class Project(Base):
 
 class Node(Base):
     __tablename__ = "nodes"
+    __table_args__ = (Index("ix_nodes_project_ordinal_id", "project_id", "ordinal", "id"),)
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
     id: Mapped[str] = mapped_column(String(100), primary_key=True)
     ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -40,6 +41,7 @@ class Node(Base):
 
 class Edge(Base):
     __tablename__ = "edges"
+    __table_args__ = (Index("ix_edges_project_ordinal_id", "project_id", "ordinal", "id"),)
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
     id: Mapped[str] = mapped_column(String(100), primary_key=True)
     ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -57,6 +59,7 @@ class Edge(Base):
 
 class TransformRun(Base):
     __tablename__ = "transform_runs"
+    __table_args__ = (Index("ix_transform_runs_project_ordinal_id", "project_id", "ordinal", "id"),)
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     ordinal: Mapped[int] = mapped_column(Integer, nullable=False)

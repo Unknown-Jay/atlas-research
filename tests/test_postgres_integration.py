@@ -96,3 +96,48 @@ def test_postgres_durable_job_claim_and_recovery():
         with Session(engine) as db:
             db.delete(db.get(Project,pid))
             db.commit()
+
+
+def test_postgres_concurrent_full_save_only_one_writer_wins():
+    """Two writers starting at one revision must never overwrite each other."""
+    from concurrent.futures import ThreadPoolExecutor
+    from fastapi import HTTPException
+    from sqlalchemy.orm import Session
+    from app.database import engine
+    from app.main import save_project
+    from app.models import Project, Node
+    from app.schemas import GraphData
+    import uuid
+
+    if make_url(TEST_URL).database != 'atlas_test' or str(engine.url) != str(make_url(TEST_URL)):
+        raise AssertionError('Refusing concurrency test outside disposable atlas_test database')
+    project_id = str(uuid.uuid4())
+    with Session(engine) as db:
+        db.add(Project(id=project_id, title='Concurrent disposable case', version=1))
+        db.commit()
+    try:
+        def attempt(label):
+            payload = GraphData.model_validate({'version': 1, 'title': label,
+                'nodes': [{'id': label, 'type': 'Domain', 'label': 'example.org'}],
+                'edges': [], 'history': []})
+            with Session(engine) as db:
+                try:
+                    save_project(project_id, payload, db)
+                    return 200
+                except HTTPException as exc:
+                    return exc.status_code
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(attempt, ('writer-one', 'writer-two')))
+        assert sorted(results) == [200, 409]
+        with Session(engine) as db:
+            project = db.get(Project, project_id)
+            assert project.version == 2
+            rows = db.scalars(select(Node).where(Node.project_id == project_id)).all()
+            assert len(rows) == 1
+            assert rows[0].id in ('writer-one', 'writer-two')
+    finally:
+        with Session(engine) as db:
+            record = db.get(Project, project_id)
+            if record:
+                db.delete(record)
+                db.commit()
