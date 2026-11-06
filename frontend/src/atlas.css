@@ -1055,3 +1055,11 @@ button:focus-visible,[tabindex]:focus-visible,.input:focus-visible{outline:2px s
 .atlas-case-compare-evidence strong{color:#e0ecf1}.atlas-case-compare-evidence small{color:#a6bdc8}
 .atlas-case-compare-evidence a{color:#9ce6ef;max-width:max-content}
 .atlas-case-compare-evidence .atlas-case-btn{max-width:max-content}
+
+/* Atlas v0.30.7 — alternative path exploration, read-only controls. */
+.atlas-intel-control-group{display:grid;gap:7px;padding:4px 0;flex:1 1 210px}
+.atlas-intel-control-group .atlas-intel-toggle{padding-bottom:0}
+.atlas-intel-path-summary{font:600 11px/1.5 ui-monospace,Menlo,monospace;color:#a6dce4;letter-spacing:.015em;padding:9px 10px;background:#10262e;border:1px solid #2a5460;border-radius:4px}
+.atlas-intel-path-result>div:first-child{min-width:0;flex:1}
+.atlas-intel-path-hint{font-size:11px;line-height:1.5;color:#96b0bc;margin:6px 0}
+.atlas-intel-limit{font-size:11px;color:#f6cb91;background:#2b2118;border:1px solid #655039;padding:10px;border-radius:4px}

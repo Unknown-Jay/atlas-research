@@ -26,6 +26,11 @@ USER_ROLES = frozenset({'operator', 'analyst', 'viewer'})
 GRANT_ROLES = frozenset({'viewer', 'editor'})
 USERNAME = re.compile(r'^[a-z][a-z0-9_.-]{2,47}$')
 PROJECT_PATH = re.compile(r'^/api/projects/([^/]+)(?:/|$)')
+# Read-only graph exploration uses POST for bounded structured query bodies.
+# Still require CSRF, but a viewer grant is sufficient to inspect saved evidence.
+READ_ONLY_PROJECT_POST_SUFFIXES = frozenset({
+    '/graph-intelligence/path', '/graph-intelligence/paths/explore',
+})
 # Global endpoints are opt-in; adding a new endpoint requires an access review.
 USER_GLOBAL_READ_PATHS = frozenset({
     '/api/audit', '/api/assistant/status', '/api/workflows/catalog',
@@ -161,7 +166,8 @@ def check_user_api(request: Request, db: Session) -> AccessUser:
         require_access_csrf(request, row, csrf)
     match = PROJECT_PATH.match(path)
     if match:
-        check_project(db, user, match.group(1), write=writing)
+        readonly_graph_query = request.method == 'POST' and path.endswith(tuple(READ_ONLY_PROJECT_POST_SUFFIXES))
+        check_project(db, user, match.group(1), write=writing and not readonly_graph_query)
     elif path == '/api/projects':
         if writing and user.role != 'operator':
             raise HTTPException(403, 'Only operators can create investigations')

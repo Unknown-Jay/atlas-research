@@ -1634,31 +1634,77 @@ function intelRenderCandidates(){
  }
  if(!list.childElementCount)intelEmpty('No additional two-hop overlaps found in this investigation.');else intelContent.append(list);
 }
+let intelPathsRequest=0;
 async function intelRunPath(){
- const one=$('intelPathFrom'),two=$('intelPathTo'),only=$('intelDocumented'),out=$('intelPathResults');out.replaceChildren();
- if(!one?.value||!two?.value)return;
- out.append(intelEl('p','', 'Calculating shortest path…'));
+ const one=$('intelPathFrom'),two=$('intelPathTo'),documented=$('intelDocumented');
+ const sourced=$('intelSourced'),direction=$('intelPathDirection'),count=$('intelPathCount');
+ const hops=$('intelPathMaxHops'),avoid=$('intelPathAvoid'),out=$('intelPathResults');
+ if(!one?.value||!two?.value||!out)return;
+ const requestNumber=++intelPathsRequest;
+ const projectId=activeProjectId;
+ out.replaceChildren(intelEl('p','','Finding evidence-backed alternative routes…'));
  try{
-  const result=await api(`/api/projects/${encodeURIComponent(activeProjectId)}/graph-intelligence/path`,{
-   method:'POST',body:JSON.stringify({sourceId:one.value,targetId:two.value,documentedOnly:only.checked,maxHops:12})});
+  const result=await api(`/api/projects/${encodeURIComponent(projectId)}/graph-intelligence/paths/explore`,{
+   method:'POST',body:JSON.stringify({sourceId:one.value,targetId:two.value,
+    evidence:documented.checked?'documented':sourced.checked?'sourced':'all',
+    direction:direction.value,maxHops:Number(hops.value),maxPaths:Number(count.value),
+    excludeNodeIds:avoid.value?[avoid.value]:[]})});
+  if(requestNumber!==intelPathsRequest||!out.isConnected||intelBackdrop.hidden||activeProjectId!==projectId)return;
   out.replaceChildren();
+  if(result.projectVersion!==intelOverview?.version){
+   out.append(intelEl('div','atlas-intel-empty','This investigation changed. Close and reopen Network analysis to refresh the graph.'));return;
+  }
   if(!result.found){out.append(intelEl('div','atlas-intel-empty',result.notice));return}
-  const {row,body}=intelRow(`${result.hops} hop(s): ${result.nodes.map(n=>n.label).join(' → ')}`,
-    'Path direction is analytical only; supporting edge directions and sources remain unchanged.');
-  body.append(intelEvidenceDetails(result.steps.map((e,i)=>({entity:result.nodes[i+1],edges:[e]}))));
-  row.append(intelButton('Highlight path',()=>intelHighlight(result.nodes.map(n=>n.id)),'atlas-intel-primary'));out.append(row);
- }catch(err){out.replaceChildren(intelEl('div','atlas-intel-empty',err.message||'Path request failed'))}
+  const summary=intelEl('div','atlas-intel-path-summary',`${result.paths.length} distinct route(s) · ${result.filters.evidence} evidence · ${result.filters.direction} exploration`);
+  out.append(summary);
+  for(const path of result.paths){
+   const prefix=path.rank===1?`${path.hops} hop(s): `:`Alternative ${path.rank} · ${path.hops} hop(s) · `;
+   const {row,body}=intelRow(prefix+path.nodes.map(n=>n.label).join(' → '),
+    `${path.documentedSteps}/${path.hops} documented · ${path.sourcedSteps}/${path.hops} source-backed link(s)`);
+   row.classList.add('atlas-intel-path-result');
+   body.append(intelEvidenceDetails(path.steps.map((e,i)=>({entity:path.nodes[i+1],edges:[e]}))));
+   row.append(intelButton('Highlight path',()=>intelHighlight(path.nodes.map(n=>n.id)),'atlas-intel-primary'));
+   out.append(row);
+  }
+  if(result.truncated)out.append(intelEl('p','atlas-intel-limit',result.notice));
+  else if(result.maxPathsReached)out.append(intelEl('p','atlas-intel-path-hint','Showing up to the selected route limit. Additional routes may exist.'));
+  out.append(intelEl('p','atlas-intel-path-hint','Path traversal is analytical only; the original direction, confidence and source records are retained. A connection is not attribution.'));
+ }catch(err){
+  if(requestNumber===intelPathsRequest&&out.isConnected)out.replaceChildren(intelEl('div','atlas-intel-empty',err.message||'Path request failed'));
+ }
 }
 function intelRenderPath(){
- intelNote('Shortest paths use graph connections as undirected links for exploration. “Source-backed documented only” requires both a Documented label and a citation or source URL.');
+ intelNote('Explore multiple distinct, loop-free paths. Paths are ranked by fewest hops, then by documented and source-backed relationships. The analysis is read-only.');
  const controls=intelEl('div','atlas-intel-controls');
  const sel=selected?.kind==='node'?selected.id:null;
  const a=intelControlSelect('From entity','intelPathFrom',sel||project.nodes[0]?.id);
  const b=intelControlSelect('To entity','intelPathTo',project.nodes.find(n=>n.id!==a.sel.value)?.id);
- const toggle=intelEl('label','atlas-intel-toggle'),cb=document.createElement('input');cb.type='checkbox';cb.id='intelDocumented';toggle.append(cb,document.createTextNode('Source-backed documented only'));
- controls.append(a.div,b.div,toggle,intelButton('Find path',()=>void intelRunPath(),'atlas-intel-primary'));intelContent.append(controls);
+ const evidenceOptions=intelEl('div','atlas-intel-control-group');
+ const sourced=intelEl('label','atlas-intel-toggle'),sc=document.createElement('input');sc.type='checkbox';sc.id='intelSourced';
+ sourced.append(sc,document.createTextNode('Source-backed only'));
+ const documented=intelEl('label','atlas-intel-toggle'),dc=document.createElement('input');dc.type='checkbox';dc.id='intelDocumented';
+ documented.append(dc,document.createTextNode('Source-backed documented only'));
+ dc.onchange=()=>{if(dc.checked)sc.checked=false};sc.onchange=()=>{if(sc.checked)dc.checked=false};
+ evidenceOptions.append(sourced,documented);
+ const opts=(label,id,choices,selectedValue)=>{
+  const field=intelEl('div','atlas-intel-field'),lb=intelEl('label','',label),s=document.createElement('select');
+  s.id=id;lb.htmlFor=id;
+  for(const [value,title] of choices){const op=document.createElement('option');op.value=value;op.textContent=title;s.append(op)}
+  s.value=selectedValue;field.append(lb,s);return field;
+ };
+ const direction=opts('Traversal direction','intelPathDirection',[
+  ['undirected','Either direction (explore)'],['forward','Stored direction only']],'undirected');
+ const count=opts('Routes to show','intelPathCount',[['1','1'],['2','2'],['3','3'],['5','5']],'3');
+ const hops=opts('Maximum hops','intelPathMaxHops',[
+  ['2','2'],['3','3'],['4','4'],['6','6'],['8','8'],['12','12']],'12');
+ const avoid=opts('Avoid intermediary','intelPathAvoid',[
+  ['','No exclusions'],...[...project.nodes].sort((x,y)=>x.label.localeCompare(y.label)||x.id.localeCompare(y.id))
+   .map(n=>[n.id,`${n.label} · ${n.type}`])],'');
+ controls.append(a.div,b.div,direction,count,hops,avoid,evidenceOptions,
+  intelButton('Find paths',()=>void intelRunPath(),'atlas-intel-primary'));
+ intelContent.append(controls);
  const out=intelEl('div','atlas-intel-list');out.id='intelPathResults';intelContent.append(out);
- if(project.nodes.length>=2)void intelRunPath();else intelEmpty('Add at least two entities to find a path.');
+ if(project.nodes.length>=2)void intelRunPath();else intelEmpty('Add at least two entities to find paths.');
 }
 async function intelRunShared(){
  const sel=$('intelSharedEntity'),cb=$('intelSharedDocumented'),list=$('intelSharedResults');list.replaceChildren();

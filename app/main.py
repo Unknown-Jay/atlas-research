@@ -20,12 +20,13 @@ from sqlalchemy.orm import Session, selectinload
 from .database import get_db
 from .version import VERSION
 from .models import Project, Node, Edge, TransformRun, ProjectGrant, AccessUser, AuditEvent, EvidenceCheckpoint, WorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
-from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest, DataImportRequest, CommitDataImport, CreateEvidenceCheckpoint
+from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, GraphPathsExploreQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest, DataImportRequest, CommitDataImport, CreateEvidenceCheckpoint
 from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring, job_queue, intelligence_sources, commercial_intelligence, advanced_investigation, osint_transforms, infrastructure_intel, evidence_correlation, investigation_briefing, analysis_workspace, historical_intelligence, cross_investigation
 from .contact_intel import inspect_email, inspect_phone
 from .social_intel import inspect_username
 from .analysis import analyze_project
 from .graph_intelligence import intelligence_overview, intelligence_path, intelligence_shared
+from .path_exploration import explore_paths
 from .assistant import ai_status, build_context, call_ai
 from .case_reports import build_report
 from .structured_reports import StructuredReportRequest, generate_structured_report
@@ -296,6 +297,15 @@ def read_graph_intelligence(project_id: str, db: Session = Depends(get_db)):
 def read_intelligence_path(project_id: str, payload: GraphPathQuery, db: Session = Depends(get_db)):
     return intelligence_path(get_project(db, project_id), payload.sourceId, payload.targetId,
                              payload.documentedOnly, payload.maxHops)
+
+
+@app.post("/api/projects/{project_id}/graph-intelligence/paths/explore")
+def read_intelligence_paths(project_id: str, payload: GraphPathsExploreQuery, db: Session = Depends(get_db)):
+    # The same project-scoped authorization boundary as the existing path API.
+    return explore_paths(get_project(db, project_id), payload.sourceId, payload.targetId,
+                         evidence=payload.evidence, direction=payload.direction,
+                         max_hops=payload.maxHops, max_paths=payload.maxPaths,
+                         excluded=payload.excludeNodeIds)
 
 
 @app.get("/api/projects/{project_id}/graph-intelligence/shared")
