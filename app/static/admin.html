@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Atlas Research | Owner Administration</title>
+  <link rel="stylesheet" href="/admin/app.css">
+  <script defer src="/admin/app.js"></script>
+</head>
+<body>
+  <header>
+    <div><div class="eyebrow">ATLAS RESEARCH</div><h1>Owner administration</h1>
+      <p class="muted">Private operational overview and revocable owner sessions.</p></div>
+    <a class="button secondary" href="/">Return to Atlas</a>
+  </header>
+  <main>
+    <section id="loginView" class="panel login">
+      <h2>Owner sign-in</h2>
+      <p class="muted">Use your separate owner password. The normal investigation API token does not grant access to this page.</p>
+      <form id="ownerLogin">
+        <label for="ownerPassword">Owner password</label>
+        <input id="ownerPassword" type="password" required autocomplete="current-password" minlength="16" maxlength="1024">
+        <button class="button primary" type="submit">Sign in</button>
+      </form>
+      <p class="fine">Private access: localhost or HTTPS only. No public registration.</p>
+    </section>
+    <section id="dashboard" hidden>
+      <div class="dashboard-title"><div><h2>Deployment overview</h2><p class="muted">Configuration indicators only; changes to credentials still require editing the private server environment.</p></div>
+      <button class="button secondary" id="logout" type="button">End owner session</button></div>
+      <div id="statusGrid" class="grid" aria-label="Security posture"></div>
+      <section class="panel"><h2>Active owner sessions</h2><p class="muted">Only these sessions can access the owner portal. You can revoke a session immediately.</p><div id="sessionList"></div></section>
+      <section class="panel"><h2>Recent owner security events</h2><div id="auditList" aria-live="polite"></div></section>
+      <section class="notice"><strong>Scope of this release:</strong> The legacy Atlas API Bearer token still permits broad investigation operations. The owner portal has separate authentication, but full multi-user RBAC and project permissions are not implemented yet.</section>
+    </section>
+    <p id="message" role="status" aria-live="polite"></p>
+  </main>
+</body>
+</html>

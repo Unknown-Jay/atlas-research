@@ -434,6 +434,8 @@ async function initializeBackend(){
   let wanted=null;try{wanted=localStorage.getItem(LOCAL_ACTIVE_KEY)}catch{};
   const record=list.find(p=>p.id===wanted)||list[0]||await api('/api/projects',{method:'POST',body:JSON.stringify({title:'Untitled research'})});
   await activateServerProject(record.id);loginBox.hidden=true;atlasTokenField.value='';
+  try { const status=await api('/api/system/build'); $('atlasOwnerAdmin').hidden=!status.ownerPortalEnabled; }
+  catch { $('atlasOwnerAdmin').hidden=true; }
  }catch(err){serverReady=false;if(err.status===401){showAtlasLogin()}else{syncStatus('Backend unavailable: launch the Python server','#ffb47a');toast('Cannot connect to the local database API')}}
 }
 // Reuse Phase 2's graph review interfaces with server-side, normalized transforms.

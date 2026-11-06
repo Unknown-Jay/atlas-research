@@ -81,7 +81,7 @@ async def security_middleware(request: Request, call_next):
             permitted = {expected} | set(filter(None, os.environ.get("ATLAS_ALLOWED_ORIGINS", "").split(",")))
             if origin not in permitted:
                 response = JSONResponse({"detail": "Cross-origin changes are disabled"}, status_code=403)
-        if response is None and path.startswith("/api/") and path not in {"/api/health", "/api/ready"} and token:
+        if response is None and path.startswith("/api/") and path not in {"/api/health", "/api/ready"} and not path.startswith("/api/admin/") and token:
             auth = request.headers.get("authorization", "")
             supplied = auth[7:] if auth.startswith("Bearer ") else ""
             if not hmac.compare_digest(supplied, token):

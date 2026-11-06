@@ -31,6 +31,8 @@ from .case_reports import build_report
 from .structured_reports import StructuredReportRequest, generate_structured_report
 from . import evidence_provenance
 from .security import auth_config, api_body_limit, security_middleware
+from . import admin_portal
+from .admin_security import admin_enabled
 from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -42,6 +44,7 @@ async def lifespan(_app: FastAPI):
     # Fail closed before accepting requests when deployment requires a token.
     auth_config()
     api_body_limit()
+    admin_enabled()
     # Explicitly opt in to unattended provider requests. Only one web worker supported.
     stop = asyncio.Event()
     background = None
@@ -67,6 +70,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="Atlas Research", description="Evidence-first OSINT research workbench", version=VERSION, lifespan=lifespan)
 app.middleware("http")(security_middleware)
+app.include_router(admin_portal.router)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"] +
                    [h.strip() for h in os.environ.get("ATLAS_ALLOWED_HOSTS", "").split(",") if h.strip()])
 
@@ -156,6 +160,7 @@ def build_information():
     return {"version": VERSION,
             "frontendSha256": sha256(frontend.read_bytes()).hexdigest() if frontend.exists() else None,
             "monitoringEnabled": os.getenv("ATLAS_MONITORING_ENABLED", "0") == "1",
+            "ownerPortalEnabled": admin_enabled(),
             "backgroundMode": "external" if job_queue.external_mode() else "embedded"}
 
 
