@@ -420,3 +420,14 @@ From a Domain entity, run **Domain → IP → ASN / Threat** using its contextua
 ### v0.29.1 — AI-Ready Investigation Analysis
 
 **Research → Advanced Investigation → Analysis** (or `investigate analyze`) now generates a deterministic, evidence-linked overview, saved-claim review observations and follow-up research questions. The view is read-only, displays source-edge references, and requires **no** OpenAI API key or external model. It explicitly distinguishes saved graph assertions from verified facts. The existing optional OpenAI/Ollama assistant integration is unchanged and is **not invoked by this workspace**. See [`docs/AI_READY_ANALYSIS_V029_1.md`](docs/AI_READY_ANALYSIS_V029_1.md).
+
+### Atlas v0.29.4 — Historical Intelligence (read-only)
+
+Under **Spacetime → Historical intelligence** (or console `time history`), Atlas
+separates source/analyst event dates from dates on which evidence was stored.
+It also compares consecutive saved case snapshots and the latest snapshot with
+the current graph, highlighting infrastructure relationship changes without
+confusing saved-graph changes with external historical fact. All observations,
+citations, and before/after fields remain analyst-reviewable. There are no new
+API keys, external lookups, or database migrations. See
+[`docs/HISTORICAL_INTELLIGENCE_V029_4.md`](docs/HISTORICAL_INTELLIGENCE_V029_4.md).

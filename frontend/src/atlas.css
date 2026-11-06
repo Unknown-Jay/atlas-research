@@ -1031,3 +1031,15 @@ button:focus-visible,[tabindex]:focus-visible,.input:focus-visible{outline:2px s
 .atlas-case-evidence-row{display:grid;grid-template-columns:minmax(130px,1fr) minmax(180px,2fr);gap:14px;padding:9px 12px;border-bottom:1px solid #1d303b;font-size:12px}
 .atlas-case-evidence-row:last-child{border-bottom:0}
 @media(max-width:600px){.atlas-case-evidence-row{grid-template-columns:1fr}}
+
+/* Atlas v0.29.4 — historical intelligence, all evidence rendered as text. */
+.atlas-st-history-notice{border-left:2px solid #385b68;padding-left:10px}
+.atlas-st-history-row{display:block}
+.atlas-st-history-events{max-height:360px;overflow:auto;padding-right:5px;margin-bottom:18px}
+.atlas-st-history-row a{display:inline-block;margin-top:6px}
+.atlas-st-history-interval{border:1px solid #304957;background:#0b1820;padding:12px;margin:9px 0}
+.atlas-st-history-interval>summary{cursor:pointer;color:#d8f0f4;font-weight:600;font-size:12px;line-height:1.5}
+.atlas-st-history-interval>small{display:block;color:#9cb4c1;margin:6px 0}
+.atlas-st-history-change{border-top:1px solid #28404d;margin-top:8px;padding:8px 0 2px}
+.atlas-st-history-change>summary{cursor:pointer;color:#a5d7e2;overflow-wrap:anywhere}
+.atlas-st-history-change pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto;font-size:11px;color:#bacbd5;background:#071017;padding:8px}
