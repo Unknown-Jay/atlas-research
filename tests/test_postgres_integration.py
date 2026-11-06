@@ -25,7 +25,7 @@ def test_postgres_persistence_and_optimistic_revision():
     with engine.connect() as conn:
         assert conn.execute(text('SELECT current_database()')).scalar_one() == 'atlas_test'
         # CI must run Alembic before test collection.
-        assert conn.execute(text('SELECT version_num FROM alembic_version')).scalar_one() == '0007'
+        assert conn.execute(text('SELECT version_num FROM alembic_version')).scalar_one() == '0008'
     headers = {}
     if os.environ.get('ATLAS_API_TOKEN'):
         headers['Authorization'] = 'Bearer ' + os.environ['ATLAS_API_TOKEN']
