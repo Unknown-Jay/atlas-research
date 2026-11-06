@@ -338,13 +338,15 @@ let atlasToken='';
 try { atlasToken=sessionStorage.getItem('atlas-api-token')||'' } catch {}
 let atlasAccessCsrf='', atlasAccessRole='', atlasAccessName='';
 const loginBox=document.createElement('div');loginBox.className='atlas-login';loginBox.hidden=true;
-loginBox.innerHTML='<label id="atlasLoginLabel" for="atlasTokenField" class="fineprint">This server requires an API access token</label><input id="atlasUsername" class="input" autocomplete="username" placeholder="Your username" style="margin:8px 0;width:100%" hidden><input id="atlasTokenField" class="input" type="password" autocomplete="current-password" placeholder="Paste ATLAS_API_TOKEN" style="margin:8px 0;width:100%"><button class="button" type="button" id="atlasConnect">Connect</button> <button class="button quiet" type="button" id="atlasLogout" aria-label="Sign out">Sign out</button>';
+loginBox.innerHTML='<label id="atlasLoginLabel" for="atlasTokenField" class="fineprint">This server requires an API access token</label><input id="atlasUsername" class="input" autocomplete="username" placeholder="Your username" style="margin:8px 0;width:100%" hidden><input id="atlasTokenField" class="input" type="password" autocomplete="current-password" placeholder="Paste ATLAS_API_TOKEN" style="margin:8px 0;width:100%"><input id="atlasLoginMfaCode" class="input" autocomplete="one-time-code" maxlength="64" placeholder="Authenticator or recovery code (if enabled)" style="margin:8px 0;width:100%" hidden><button class="button" type="button" id="atlasConnect">Connect</button> <button class="button quiet" type="button" id="atlasLogout" aria-label="Sign out">Sign out</button>';
 panel.append(loginBox);
+const atlasAccountSecurity=document.createElement('a');atlasAccountSecurity.href='/account';atlasAccountSecurity.className='button quiet';atlasAccountSecurity.textContent='Account security / MFA';atlasAccountSecurity.hidden=true;panel.append(atlasAccountSecurity);
 const atlasTokenField=$('atlasTokenField');
 function showAtlasLogin(){
  loginBox.hidden=false;
  const multi=atlasAccessMode==='users';
  $('atlasUsername').hidden=!multi;
+ $('atlasLoginMfaCode').hidden=!multi;
  $('atlasLoginLabel').textContent=multi?'Sign in with your Atlas user account':'This server requires an API access token';
  atlasTokenField.placeholder=multi?'User password':'Paste ATLAS_API_TOKEN';
  syncStatus(multi?'Individual user login required':'Authentication required — enter your API token','#ffb47a');
@@ -354,14 +356,14 @@ $('atlasConnect').onclick=async()=>{
   try{
    const response=await fetch('/api/access/login',{method:'POST',credentials:'same-origin',
       headers:{'Content-Type':'application/json','Accept':'application/json'},
-      body:JSON.stringify({username:$('atlasUsername').value,password:atlasTokenField.value})});
+      body:JSON.stringify({username:$('atlasUsername').value,password:atlasTokenField.value,code:$('atlasLoginMfaCode').value.trim()})});
    const result=await response.json().catch(()=>({}));
    if(!response.ok)throw Error(result.detail||'Sign in failed');
    atlasAccessCsrf=result.csrfToken;atlasAccessRole=result.role;atlasAccessName=result.username;
    atlasToken='';try{sessionStorage.removeItem('atlas-api-token')}catch{}
    await initializeBackend();
   }catch(error){syncStatus('Login failed: '+error.message,'#ffb47a')}
-  finally{atlasTokenField.value=''}
+  finally{atlasTokenField.value='';$('atlasLoginMfaCode').value=''}
   return;
  }
  atlasToken=atlasTokenField.value.trim();if(!atlasToken){toast('Please enter an API token');return}
@@ -372,7 +374,7 @@ $('atlasLogout').onclick=async()=>{
  if(atlasAccessMode==='users'&&atlasAccessCsrf){
   await fetch('/api/access/logout',{method:'POST',credentials:'same-origin',headers:{'X-Atlas-CSRF':atlasAccessCsrf}}).catch(()=>{});
  }
- atlasAccessCsrf='';atlasAccessRole='';atlasAccessName='';atlasToken='';atlasTokenField.value='';
+ atlasAccessCsrf='';atlasAccessRole='';atlasAccessName='';atlasToken='';atlasTokenField.value='';$('atlasLoginMfaCode').value='';
  try{sessionStorage.removeItem('atlas-api-token')}catch{}
  serverReady=false;project=demo();selected=null;renderUI();draw();showAtlasLogin();
 };
@@ -494,6 +496,7 @@ async function initializeBackend(){
    atlasAccessRole=session.role;atlasAccessName=session.username;
    atlasToken='';try{sessionStorage.removeItem('atlas-api-token')}catch{}
   }
+  atlasAccountSecurity.hidden=atlasAccessMode!=='users';
   const list=await api('/api/projects');
   if(!list.length&&atlasAccessMode==='users'&&atlasAccessRole!=='operator'){
    loginBox.hidden=true;syncStatus('No investigations assigned. Ask the owner to grant access.','#ffb47a');return;

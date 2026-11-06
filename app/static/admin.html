@@ -21,6 +21,8 @@
       <form id="ownerLogin">
         <label for="ownerPassword">Owner password</label>
         <input id="ownerPassword" type="password" required autocomplete="current-password" minlength="16" maxlength="1024">
+        <label for="ownerMfaCode">Authenticator code or recovery code (only if MFA is enabled)</label>
+        <input id="ownerMfaCode" autocomplete="one-time-code" inputmode="text" placeholder="6-digit code / recovery code" maxlength="64">
         <button class="button primary" type="submit">Sign in</button>
       </form>
       <p class="fine">Private access: localhost or HTTPS only. No public registration.</p>
@@ -29,6 +31,29 @@
       <div class="dashboard-title"><div><h2>Deployment overview</h2><p class="muted">Configuration indicators only; changes to credentials still require editing the private server environment.</p></div>
       <button class="button secondary" id="logout" type="button">End owner session</button></div>
       <div id="statusGrid" class="grid" aria-label="Security posture"></div>
+      <section class="panel" id="ownerMfaPanel">
+        <h2>Owner multi-factor authentication</h2>
+        <p class="muted">Enroll using an authenticator app. Keep the encryption key and one-time recovery codes in separate secure backups. Enrollment signs out existing owner sessions.</p>
+        <p id="ownerMfaStatus" class="muted">Checking MFA status…</p>
+        <button class="button primary" type="button" id="ownerMfaEnroll">Set up authenticator</button>
+        <div id="ownerMfaSetup" hidden>
+          <p class="muted">Enter this secret into your authenticator app. The secret is only shown during setup.</p>
+          <label for="ownerMfaSecret">Authenticator secret</label><input id="ownerMfaSecret" readonly autocomplete="off">
+          <label for="ownerMfaConfirmCode">Current 6-digit code</label><input id="ownerMfaConfirmCode" autocomplete="one-time-code" inputmode="numeric" maxlength="6">
+          <button class="button primary" type="button" id="ownerMfaConfirm">Confirm and enable MFA</button>
+        </div>
+        <div id="ownerMfaExisting" hidden>
+          <label for="ownerMfaCurrentCode">Current authenticator or unused recovery code</label>
+          <input id="ownerMfaCurrentCode" autocomplete="one-time-code" maxlength="64">
+          <button class="button secondary" type="button" id="ownerMfaRotate">Generate new recovery codes</button>
+          <button class="button secondary" type="button" id="ownerMfaDisable">Disable MFA and revoke all sessions</button>
+        </div>
+        <div id="ownerMfaCodesArea" hidden>
+          <p class="muted"><strong>Store these one-time recovery codes now.</strong> They will not be shown again. Generating a new set invalidates the old set.</p>
+          <textarea id="ownerMfaCodes" rows="10" readonly autocomplete="off" aria-label="One-time recovery codes"></textarea>
+          <button class="button secondary" type="button" id="ownerMfaSaved">I have saved these codes</button>
+        </div>
+      </section>
       <section class="panel"><h2>Active owner sessions</h2><p class="muted">Only these sessions can access the owner portal. You can revoke a session immediately.</p><div id="sessionList"></div></section>
       <section class="panel" id="userManagement">
         <h2>Individual accounts and investigation access</h2>

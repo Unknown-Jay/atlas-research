@@ -38,7 +38,12 @@
       tile('Billable lookups',friendly(status.billableLookupsEnabled)),
       tile('Model provider',friendly(status.aiProviderEnabled)),
       tile('Secure cookie',status.secureCookie?'HTTPS / Secure':'Localhost-only HTTP'),
-      tile('Investigation access mode',status.accessMode||'legacy'));
+      tile('Investigation access mode',status.accessMode||'legacy'),
+      tile('Owner MFA',friendly(status.ownerMfaEnabled)),
+      tile('Enrolled user authenticators',status.userMfaEnrolled),
+      tile('Owner recovery codes remaining',status.ownerMfaRecoveryRemaining),
+      tile('Recorded access denials',status.accessDenialEvents),
+      tile('Recorded failed sign-ins',status.failedSignInEvents));
     const list=$('sessionList');list.replaceChildren();
     if(!sessions.length)list.append(row('No active sessions',''));
     sessions.forEach(({session, current})=>{
@@ -53,6 +58,7 @@
       list.append(row(`${current?'Current session':'Owner session'} · ${session.id.slice(0,8)}`,
         `Created ${session.createdAt} · Expires ${session.expiresAt}`,button));
     });
+    await refreshOwnerMfa();
     await refreshUsers();
     const logs=$('auditList');logs.replaceChildren();
     if(!audit.length)logs.append(row('No owner security events yet',''));
@@ -64,11 +70,17 @@
     if(!users.length)list.append(row('No user accounts yet','Create an operator account before enabling user mode.'));
     for(const user of users){
       const container=document.createElement('div');container.className='item';
-      const heading=document.createElement('strong');heading.textContent=`${user.username} · ${user.role} · ${user.enabled?'enabled':'disabled'}`;
+      const heading=document.createElement('strong');heading.textContent=`${user.username} · ${user.role} · ${user.enabled?'enabled':'disabled'} · MFA ${user.mfaEnabled?'enabled':'off'}`;
       const actions=document.createElement('div');actions.className='access-actions';
       function action(label,fn){const b=document.createElement('button');b.type='button';b.className='button secondary';b.textContent=label;
         b.onclick=async()=>{try{await fn();await refreshUsers();message('User permissions updated.');}catch(e){message(e.message)}};actions.append(b)}
       action(user.enabled?'Disable':'Enable',()=>api(`/api/admin/users/${user.id}/status`,{method:'POST',body:JSON.stringify({enabled:!user.enabled})}));
+      if(user.mfaEnabled)action('Reset user MFA',async()=>{
+        if(!window.confirm(`Reset MFA for ${user.username} and revoke their sessions?`))return;
+        const password=window.prompt('Re-enter your owner password to authorize the reset:');if(!password)return;
+        const code=window.prompt('Current owner authenticator or recovery code (leave blank only if not enrolled):')||'';
+        await api(`/api/admin/users/${user.id}/mfa/reset`,{method:'POST',body:JSON.stringify({password,code})});
+      });
       const resetPassword=document.createElement('input');resetPassword.type='password';
       resetPassword.autocomplete='new-password';resetPassword.placeholder='New password (16+ characters)';
       resetPassword.minLength=16;resetPassword.maxLength=1024;
@@ -106,15 +118,62 @@
       $('newUserPassword').value='';$('newUsername').value='';await refreshUsers();message('User created. Assign investigations before enabling user mode.')}
     catch(e){message(e.message)}
   });
-  function signedIn(){ $('loginView').hidden=true;$('dashboard').hidden=false;$('ownerPassword').value=''; }
-  function signedOut(){ csrf='';$('dashboard').hidden=true;$('loginView').hidden=false; }
+  function showRecoveryCodes(codes){
+    $('ownerMfaCodes').value=codes.join('\n');$('ownerMfaCodesArea').hidden=false;
+    message('Copy these recovery codes to a secure location. They will not be shown again.');
+  }
+  async function refreshOwnerMfa(){
+    const data=await api('/api/admin/mfa/status');
+    $('ownerMfaStatus').textContent=data.enabled?
+      `Enabled · ${data.recoveryCodesRemaining} unused recovery codes`:'Not enabled';
+    $('ownerMfaEnroll').hidden=data.enabled;
+    $('ownerMfaExisting').hidden=!data.enabled;
+    if(data.enabled)$('ownerMfaSetup').hidden=true;
+  }
+  $('ownerMfaEnroll').onclick=async()=>{
+    try{const data=await api('/api/admin/mfa/enroll',{method:'POST'});
+      $('ownerMfaSecret').value=data.secret;$('ownerMfaSetup').hidden=false;
+      message('Set up your authenticator, then enter its current six-digit code.');}
+    catch(e){message(e.message)}
+  };
+  $('ownerMfaConfirm').onclick=async()=>{
+    try{const data=await api('/api/admin/mfa/confirm',{method:'POST',
+      body:JSON.stringify({code:$('ownerMfaConfirmCode').value.trim()})});
+      showRecoveryCodes(data.recoveryCodes);
+      // Keep codes visible until owner confirms storage; session is now revoked.
+      $('ownerMfaSetup').hidden=true;$('ownerMfaSecret').value='';
+      $('ownerMfaConfirmCode').value='';$('ownerMfaExisting').hidden=true;
+      $('ownerMfaEnroll').hidden=true;
+      message('MFA enabled. Save the recovery codes, then sign in again with a NEW authenticator code.');
+    }catch(e){message(e.message)}
+  };
+  $('ownerMfaSaved').onclick=()=>{
+    $('ownerMfaCodes').value='';$('ownerMfaCodesArea').hidden=true;signedOut();
+    message('Recovery codes cleared from this page. Sign in with your owner password and authenticator.');
+  };
+  $('ownerMfaRotate').onclick=async()=>{
+    try{const data=await api('/api/admin/mfa/recovery/regenerate',{method:'POST',
+      body:JSON.stringify({code:$('ownerMfaCurrentCode').value.trim()})});
+      $('ownerMfaCurrentCode').value='';showRecoveryCodes(data.recoveryCodes);await refreshOwnerMfa();}
+    catch(e){message(e.message)}
+  };
+  $('ownerMfaDisable').onclick=async()=>{
+    if(!window.confirm('Disable owner MFA and revoke all owner sessions?'))return;
+    try{await api('/api/admin/mfa/disable',{method:'POST',
+      body:JSON.stringify({code:$('ownerMfaCurrentCode').value.trim()})});
+      $('ownerMfaCurrentCode').value='';signedOut();message('Owner MFA disabled. Sign in again.');}
+    catch(e){message(e.message)}
+  };
+  function signedIn(){ $('loginView').hidden=true;$('dashboard').hidden=false;$('ownerPassword').value='';$('ownerMfaCode').value=''; }
+  function signedOut(){ csrf='';$('dashboard').hidden=true;$('loginView').hidden=false;
+    $('ownerMfaCodes').value='';$('ownerMfaCodesArea').hidden=true;$('ownerMfaSecret').value='';$('ownerMfaSetup').hidden=true; }
   async function resume(){
     try{const session=await api('/api/admin/session');csrf=session.csrfToken;signedIn();await refresh();}
     catch{signedOut();}
   }
   $('ownerLogin').addEventListener('submit',async event=>{
     event.preventDefault();message('');
-    try{const login=await api('/api/admin/login',{method:'POST',body:JSON.stringify({password:$('ownerPassword').value})});
+    try{const login=await api('/api/admin/login',{method:'POST',body:JSON.stringify({password:$('ownerPassword').value,code:$('ownerMfaCode').value.trim()})});
       csrf=login.csrfToken;signedIn();await refresh();}
     catch(error){message(error.message);}
   });

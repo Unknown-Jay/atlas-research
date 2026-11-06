@@ -17,7 +17,7 @@ services:
     logging:
       options: {max-size: "10m", max-file: "3"}
   web:
-    image: atlas-research:v0.30.5
+    image: atlas-research:v0.30.6
     build: .
     restart: unless-stopped
     init: true
@@ -32,6 +32,7 @@ services:
       ATLAS_ACCESS_MODE: ${ATLAS_ACCESS_MODE:-legacy}
       ATLAS_ADMIN_PASSWORD_HASH: ${ATLAS_ADMIN_PASSWORD_HASH:-}
       ATLAS_ADMIN_COOKIE_SECURE: ${ATLAS_ADMIN_COOKIE_SECURE:-0}
+      ATLAS_MFA_ENCRYPTION_KEY: ${ATLAS_MFA_ENCRYPTION_KEY:-}
       ATLAS_MAX_API_BODY_BYTES: ${ATLAS_MAX_API_BODY_BYTES:-16777216}
       ATLAS_MONITORING_ENABLED: ${ATLAS_MONITORING_ENABLED:-0}
       ATLAS_BACKGROUND_MODE: external
@@ -64,7 +65,7 @@ services:
     logging:
       options: {max-size: "10m", max-file: "3"}
   worker:
-    image: atlas-research:v0.30.5
+    image: atlas-research:v0.30.6
     build: .
     command: ["python", "-m", "app.background_services", "worker"]
     restart: unless-stopped
@@ -85,7 +86,7 @@ services:
     logging:
       options: {max-size: "10m", max-file: "3"}
   scheduler:
-    image: atlas-research:v0.30.5
+    image: atlas-research:v0.30.6
     build: .
     command: ["python", "-m", "app.background_services", "scheduler"]
     restart: unless-stopped

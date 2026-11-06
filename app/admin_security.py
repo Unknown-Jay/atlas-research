@@ -23,6 +23,8 @@ COOKIE_NAME = 'atlas_admin_session'
 HASH_ALGORITHM = 'pbkdf2_sha256'
 HASH_ITERATIONS = 600_000
 MAX_SESSION_AGE = timedelta(hours=2)
+IDLE_TIMEOUT = timedelta(minutes=30)
+LAST_SEEN_WRITE_INTERVAL = timedelta(minutes=1)
 FAILED_ATTEMPT_WINDOW = 15 * 60
 MAX_FAILED_ATTEMPTS = 5
 _FAILED: dict[str, deque[float]] = defaultdict(deque)
@@ -112,10 +114,17 @@ def require_owner(request: Request, db: Session) -> AdminSession:
         raise HTTPException(401, 'Owner login required')
     row = db.get(AdminSession, hash_secret(token))
     fingerprint = hashlib.sha256(os.environ['ATLAS_ADMIN_PASSWORD_HASH'].encode()).hexdigest()
+    now = datetime.now(timezone.utc)
+    from .mfa import is_enabled
     if (row is None or row.revoked_at is not None or
-            _utc(row.expires_at) <= datetime.now(timezone.utc) or
+            _utc(row.expires_at) <= now or
+            (row.last_seen_at is not None and _utc(row.last_seen_at) + IDLE_TIMEOUT <= now) or
+            (is_enabled(db) and not row.mfa_verified) or
             not hmac.compare_digest(row.credential_fingerprint, fingerprint)):
         raise HTTPException(401, 'Owner session expired or revoked')
+    if row.last_seen_at is None or _utc(row.last_seen_at) + LAST_SEEN_WRITE_INTERVAL < now:
+        row.last_seen_at = now
+        db.commit()
     return row
 
 
@@ -157,14 +166,15 @@ def record_successful_login(client_host: str) -> None:
     _FAILED.pop(client_host, None)
 
 
-def create_session(db: Session) -> tuple[str, str, AdminSession]:
+def create_session(db: Session, *, mfa_verified: bool = False) -> tuple[str, str, AdminSession]:
     token = secrets.token_hex(32)
     csrf = session_csrf(token)
     now = datetime.now(timezone.utc)
     fingerprint = hashlib.sha256(os.environ['ATLAS_ADMIN_PASSWORD_HASH'].encode()).hexdigest()
     row = AdminSession(id=hash_secret(token), csrf_sha256=hash_secret(csrf),
                        credential_fingerprint=fingerprint,
-                       created_at=now, expires_at=now + MAX_SESSION_AGE)
+                       created_at=now, expires_at=now + MAX_SESSION_AGE,
+                       last_seen_at=now, mfa_verified=mfa_verified)
     db.add(row)
     audit_event(db, 'owner_login', 'Owner session created')
     db.commit()
@@ -177,6 +187,7 @@ def audit_event(db: Session, operation: str, detail: str) -> None:
 
 def session_view(row: AdminSession) -> dict:
     return {'id': row.id[:16], 'createdAt': _utc(row.created_at).isoformat(),
+            'lastSeenAt': _utc(row.last_seen_at).isoformat() if row.last_seen_at else None,
             'expiresAt': _utc(row.expires_at).isoformat(),
             'revoked': row.revoked_at is not None or _utc(row.expires_at) <= datetime.now(timezone.utc)}
 

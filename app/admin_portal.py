@@ -18,11 +18,12 @@ from .admin_security import (
     require_csrf, require_owner, session_view, verify_password,
 )
 from .database import get_db
-from .models import AdminSession, AuditEvent, Project, AccessUser, ProjectGrant
+from .models import AdminSession, AuditEvent, Project, AccessUser, ProjectGrant, UserMFA, MFARecoveryCode
 from .version import VERSION
 from .access_control import (access_mode, USER_ROLES, GRANT_ROLES, USERNAME, grant_view,
                              user_view, revoke_user_sessions)
 from .admin_security import password_hash
+from . import mfa
 
 router = APIRouter()
 STATIC = Path(__file__).resolve().parent / 'static'
@@ -30,6 +31,7 @@ STATIC = Path(__file__).resolve().parent / 'static'
 
 class OwnerLogin(BaseModel):
     password: str = Field(min_length=1, max_length=1024)
+    code: str = Field(default="", max_length=64)
 
 
 @router.get('/admin', include_in_schema=False)
@@ -61,11 +63,20 @@ def owner_login(payload: OwnerLogin, request: Request, response: Response,
     ip = request.client.host if request.client else 'unknown'
     if not login_allowed(ip):
         raise HTTPException(429, 'Too many owner login attempts. Try again later.')
-    if not verify_password(payload.password, os.environ['ATLAS_ADMIN_PASSWORD_HASH']):
+    valid = verify_password(payload.password, os.environ['ATLAS_ADMIN_PASSWORD_HASH'])
+    if not valid:
         record_failed_login(ip)
-        raise HTTPException(401, 'Incorrect owner credentials')
+        audit_event(db, 'owner_login_denied', 'Invalid owner authentication attempt')
+        db.commit()
+        raise HTTPException(401, 'Invalid owner credentials or authenticator code')
+    needs_mfa = mfa.is_enabled(db)
+    if needs_mfa and not mfa.verify_factor(db, None, payload.code):
+        record_failed_login(ip)
+        audit_event(db, 'owner_mfa_denied', 'Invalid owner second factor')
+        db.commit()
+        raise HTTPException(401, 'Invalid owner credentials or authenticator code')
     record_successful_login(ip)
-    token, csrf, session = create_session(db)
+    token, csrf, session = create_session(db, mfa_verified=needs_mfa)
     response.set_cookie(COOKIE_NAME, token, max_age=int(MAX_SESSION_AGE.total_seconds()),
                         httponly=True, secure=cookie_secure(request), samesite='strict',
                         path='/api/admin')
@@ -76,7 +87,7 @@ def owner_login(payload: OwnerLogin, request: Request, response: Response,
 def owner_session(request: Request, db: Session = Depends(get_db)):
     session = require_owner(request, db)
     return {'role': 'owner', 'csrfToken': session_csrf(request.cookies[COOKIE_NAME]),
-            'expiresAt': session.expires_at.isoformat()}
+            'expiresAt': session.expires_at.isoformat(), 'mfaEnabled': mfa.is_enabled(db)}
 
 
 @router.get('/api/admin/status')
@@ -94,6 +105,12 @@ def owner_status(request: Request, db: Session = Depends(get_db)):
         'projectCount': db.scalar(select(func.count(Project.id))) or 0,
         'multiUserPermissions': access_mode() == 'users',
         'accessMode': access_mode(),
+        'ownerMfaEnabled': mfa.is_enabled(db),
+        'ownerMfaRecoveryRemaining': mfa.remaining_recovery(db, None) if mfa.is_enabled(db) else 0,
+        'userMfaEnrolled': db.scalar(select(func.count(UserMFA.user_id)).where(UserMFA.secret_enc.is_not(None))) or 0,
+        'accessDenialEvents': db.scalar(select(func.count(AuditEvent.id)).where(AuditEvent.operation == 'access_denied')) or 0,
+        'failedSignInEvents': db.scalar(select(func.count(AuditEvent.id)).where(
+            AuditEvent.operation.in_(['owner_login_denied','owner_mfa_denied','user_login_denied','user_mfa_denied']))) or 0,
     }
 
 
@@ -144,6 +161,71 @@ def owner_logout(request: Request, response: Response, db: Session = Depends(get
     return {'loggedOut': True}
 
 
+
+class FactorCode(BaseModel):
+    code: str = Field(min_length=6, max_length=64)
+
+
+@router.get('/api/admin/mfa/status')
+def owner_mfa_status(request: Request, db: Session = Depends(get_db)):
+    require_owner(request, db)
+    enabled = mfa.is_enabled(db)
+    return {'enabled': enabled, 'recoveryCodesRemaining': mfa.remaining_recovery(db, None) if enabled else 0}
+
+
+@router.post('/api/admin/mfa/enroll')
+def owner_mfa_enroll(request: Request, db: Session = Depends(get_db)):
+    current = require_owner(request, db)
+    require_csrf(request, current)
+    result = mfa.start_enrollment(db, None, 'Owner')
+    audit_event(db, 'owner_mfa_enroll_start', 'Started MFA setup')
+    db.commit()
+    return result
+
+
+@router.post('/api/admin/mfa/confirm')
+def owner_mfa_confirm(payload: FactorCode, request: Request, response: Response,
+                      db: Session = Depends(get_db)):
+    current = require_owner(request, db)
+    require_csrf(request, current)
+    codes = mfa.confirm_enrollment(db, None, payload.code)
+    # Revoke ALL password-only sessions, including the enrolling one.
+    for row in db.scalars(select(AdminSession).where(AdminSession.revoked_at.is_(None))).all():
+        row.revoked_at = datetime.now(timezone.utc)
+    audit_event(db, 'owner_mfa_enabled', 'Owner authenticator enabled; previous sessions revoked')
+    db.commit()
+    response.delete_cookie(COOKIE_NAME, path='/api/admin', secure=cookie_secure(request), samesite='strict')
+    return {'enabled': True, 'recoveryCodes': codes, 'signedOut': True}
+
+
+@router.post('/api/admin/mfa/recovery/regenerate')
+def owner_mfa_rotate(payload: FactorCode, request: Request, db: Session = Depends(get_db)):
+    current = require_owner(request, db)
+    require_csrf(request, current)
+    if not mfa.is_enabled(db) or not mfa.verify_factor(db, None, payload.code):
+        raise HTTPException(401, 'Current authenticator or recovery code required')
+    codes = mfa.replace_recovery(db, None)
+    audit_event(db, 'owner_mfa_recovery_rotate', 'Rotated owner recovery codes')
+    db.commit()
+    return {'recoveryCodes': codes}
+
+
+@router.post('/api/admin/mfa/disable')
+def owner_mfa_disable(payload: FactorCode, request: Request, response: Response,
+                      db: Session = Depends(get_db)):
+    current = require_owner(request, db)
+    require_csrf(request, current)
+    if not mfa.is_enabled(db) or not mfa.verify_factor(db, None, payload.code):
+        raise HTTPException(401, 'Current authenticator or recovery code required')
+    mfa.clear_factor(db, None)
+    for session in db.scalars(select(AdminSession).where(AdminSession.revoked_at.is_(None))).all():
+        session.revoked_at = datetime.now(timezone.utc)
+
+    audit_event(db, 'owner_mfa_disabled', 'Owner MFA disabled; all sessions revoked')
+    db.commit()
+    response.delete_cookie(COOKIE_NAME, path='/api/admin', secure=cookie_secure(request), samesite='strict')
+    return {'enabled': False, 'signedOut': True}
+
 class NewUser(BaseModel):
     username: str = Field(min_length=3, max_length=48)
     password: str = Field(min_length=16, max_length=1024)
@@ -160,6 +242,28 @@ class UserStatusChange(BaseModel):
 
 class UserPasswordChange(BaseModel):
     password: str = Field(min_length=16, max_length=1024)
+
+
+class ResetUserMFA(BaseModel):
+    password: str = Field(min_length=1, max_length=1024)
+    code: str = Field(default='', max_length=64)
+
+
+@router.post('/api/admin/users/{user_id}/mfa/reset')
+def owner_reset_user_mfa(user_id: str, payload: ResetUserMFA, request: Request,
+                         db: Session = Depends(get_db)):
+    owner_change_guard(request, db)
+    # Fresh owner-password proof, plus a second factor if enabled.
+    if not verify_password(payload.password, os.environ['ATLAS_ADMIN_PASSWORD_HASH']):
+        raise HTTPException(401, 'Owner reauthentication required')
+    if mfa.is_enabled(db) and not mfa.verify_factor(db, None, payload.code):
+        raise HTTPException(401, 'Owner second factor required')
+    user = find_user(db, user_id)
+    mfa.clear_factor(db, user_id)
+    revoke_user_sessions(db, user_id)
+    audit_event(db, 'owner_user_mfa_reset', f'Reset MFA and revoked sessions for {user.username}')
+    db.commit()
+    return {'reset': True, 'sessionsRevoked': True}
 
 
 class ProjectRoleChange(BaseModel):
@@ -183,10 +287,12 @@ def owner_users(request: Request, db: Session = Depends(get_db)):
     require_owner(request, db)
     users = db.scalars(select(AccessUser).order_by(AccessUser.username).limit(200)).all()
     grants = db.scalars(select(ProjectGrant)).all()
+    mfa_users = set(db.scalars(select(UserMFA.user_id).where(UserMFA.secret_enc.is_not(None))).all())
     granted = {}
     for grant in grants:
         granted.setdefault(grant.user_id, []).append(grant_view(grant))
-    return [{**user_view(user), 'grants': granted.get(user.id, [])} for user in users]
+    return [{**user_view(user), 'mfaEnabled': user.id in mfa_users,
+             'grants': granted.get(user.id, [])} for user in users]
 
 
 @router.get('/api/admin/projects')

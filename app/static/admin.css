@@ -12,3 +12,7 @@ form{display:grid;gap:12px;margin-top:22px}label{font-size:14px;font-weight:600}
 [hidden]{display:none!important}@media(max-width:640px){header,.dashboard-title{align-items:flex-start;flex-direction:column}header{padding:25px}main{padding:0 15px}h1{font-size:23px}}
 
 select{color:#fff;border:1px solid #476274;border-radius:8px;background:#091623;padding:11px;font:inherit}#usersList .item{align-items:flex-start}#usersList button{margin:3px 5px 3px 0}#newUserForm{max-width:480px;margin-bottom:25px}#usersList select{max-width:170px;margin:4px} .access-actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px}
+
+#ownerMfaPanel input{display:block;width:min(100%,520px);margin:7px 0 13px}#ownerMfaPanel textarea{display:block;width:min(100%,520px);background:#091623;color:#fff;border:1px solid #476274;border-radius:8px;padding:12px;font:14px ui-monospace,monospace;margin:10px 0}#ownerMfaPanel button{margin:7px 7px 10px 0}
+#setup input,#existing input,#accountStatus~input{display:block;width:min(100%,520px);margin:7px 0 13px}
+#recovery textarea{display:block;width:min(100%,520px);background:#091623;color:#fff;border:1px solid #476274;border-radius:8px;padding:12px;font:14px ui-monospace,monospace;margin:10px 0}

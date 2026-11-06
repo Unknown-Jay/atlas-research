@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Atlas Research | Account Security</title>
+  <link rel="stylesheet" href="/admin/app.css">
+  <script defer src="/account/app.js"></script>
+</head>
+<body>
+  <header><div><div class="eyebrow">ATLAS RESEARCH</div><h1>Account security</h1>
+  <p class="muted">Personal authenticator enrollment and session protection.</p></div>
+  <a class="button secondary" href="/">Return to Atlas</a></header>
+  <main>
+    <section class="panel">
+      <h2>Multi-factor authentication</h2><p id="accountStatus" class="muted">Checking login session…</p>
+      <button id="startEnroll" type="button" class="button primary" hidden>Set up authenticator</button>
+      <div id="setup" hidden>
+        <p class="muted">Add this secret to your authenticator app. It is displayed only during enrollment.</p>
+        <label for="mfaSecret">Authenticator secret</label><input id="mfaSecret" readonly>
+        <label for="confirmCode">Current six-digit code</label><input id="confirmCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
+        <button class="button primary" id="confirm" type="button">Confirm and enable</button>
+      </div>
+      <div id="existing" hidden>
+        <label for="currentCode">Authenticator or unused recovery code</label>
+        <input id="currentCode" maxlength="64" autocomplete="one-time-code">
+        <button class="button secondary" id="rotate" type="button">Regenerate recovery codes</button>
+        <button class="button secondary" id="disable" type="button">Disable MFA</button>
+      </div>
+      <div id="recovery" hidden>
+        <p class="muted"><strong>Save these recovery codes now.</strong> They will never be displayed again. Each code works only once.</p>
+        <textarea id="codes" rows="10" readonly></textarea>
+        <button class="button secondary" id="saved" type="button">I've saved these codes</button>
+      </div>
+    </section>
+    <section class="panel"><h2>Your active sessions</h2>
+      <p class="muted">Review signed-in browser sessions and revoke any you no longer use.</p>
+      <div id="sessions"></div></section>
+    <p id="message" role="status" aria-live="polite"></p>
+  </main>
+</body>
+</html>
