@@ -35,3 +35,16 @@ def test_payload_override_is_bounded():
         validate(settings)
     settings['ATLAS_MAX_API_BODY_BYTES'] = '65536'
     assert validate(settings) == []
+
+
+def test_owner_portal_preflight_rejects_missing_hash_and_warns_about_local_cookie():
+    from app.admin_security import password_hash
+    settings = env()
+    settings['ATLAS_ADMIN_ENABLED'] = '1'
+    with pytest.raises(ValueError, match='ATLAS_ADMIN_PASSWORD_HASH'):
+        validate(settings)
+    settings['ATLAS_ADMIN_PASSWORD_HASH'] = password_hash('test-owner-passphrase-for-config')
+    notes = validate(settings)
+    assert len(notes) == 1 and 'localhost' in notes[0]
+    settings['ATLAS_ADMIN_COOKIE_SECURE'] = '1'
+    assert validate(settings) == []

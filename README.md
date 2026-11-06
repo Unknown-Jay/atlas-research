@@ -1,3 +1,15 @@
+## Atlas v0.30.3 — Owner Portal & Session Security
+
+**Optional owner portal** at `/admin`, disabled by default. Separate owner
+password (generated as a salted PBKDF2 hash with `python3 -m scripts.admin_password`),
+two-hour revocable database-backed cookie sessions, CSRF protection, session
+revocation, owner audit events and a deployment-security overview. **Full RBAC,
+multi-user accounts and per-investigation permissions are not implemented**;
+existing API Bearer credentials still authorize the regular investigation APIs.
+Requires new database migration **`0010`**. Back up and restore-drill before
+upgrading; never commit `.env`. Detailed setup and limitations:
+[`docs/OWNER_ADMIN_SESSION_SECURITY_V030_3.md`](docs/OWNER_ADMIN_SESSION_SECURITY_V030_3.md).
+
 ## Atlas v0.30.2 — Database Backup & Disaster Recovery
 
 Operator-invoked `python3 -m scripts.backup_restore backup` creates a private,

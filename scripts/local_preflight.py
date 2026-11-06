@@ -10,6 +10,7 @@ from pathlib import Path
 import stat
 
 from scripts.staging_preflight import read_env
+from app.admin_security import validate_password_hash
 
 
 def validate(env: dict[str, str]) -> list[str]:
@@ -27,7 +28,23 @@ def validate(env: dict[str, str]) -> list[str]:
         raise ValueError('ATLAS_MAX_API_BODY_BYTES must be a number') from exc
     if not 65536 <= limit <= 67108864:
         raise ValueError('ATLAS_MAX_API_BODY_BYTES must be between 65536 and 67108864')
+    if env.get('ATLAS_ADMIN_ENABLED', '0') == '1':
+        if not env.get('ATLAS_ADMIN_PASSWORD_HASH'):
+            raise ValueError('ATLAS_ADMIN_ENABLED=1 requires ATLAS_ADMIN_PASSWORD_HASH')
+        try:
+            validate_password_hash(env['ATLAS_ADMIN_PASSWORD_HASH'])
+        except ValueError as exc:
+            raise ValueError(str(exc)) from exc
+        if env.get('ATLAS_ADMIN_COOKIE_SECURE', '0') != '1':
+            # HTTP cookie accepted only for localhost. HTTPS deploys must enable Secure.
+            admin_notice = 'Owner portal enabled: HTTP cookie mode is suitable only for localhost'
+        else:
+            admin_notice = ''
+    else:
+        admin_notice = ''
     notices = []
+    if admin_notice:
+        notices.append(admin_notice)
     if env.get('ATLAS_MONITORING_ENABLED', '0') == '1':
         notices.append('Unattended monitoring is enabled and may contact providers')
     if env.get('ATLAS_ALLOW_BILLABLE_LOOKUPS', '0') == '1':

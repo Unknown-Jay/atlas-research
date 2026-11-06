@@ -80,6 +80,17 @@ class AuditEvent(Base):
     details: Mapped[str] = mapped_column(String(200), default="")
 
 
+class AdminSession(Base):
+    """Server-revocable, expiring owner sessions; only hashes are stored."""
+    __tablename__ = "admin_sessions"
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    csrf_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    credential_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class EvidenceCheckpoint(Base):
     """Append-only (at API level) local hash-chain checkpoint for saved evidence."""
     __tablename__ = "evidence_checkpoints"
