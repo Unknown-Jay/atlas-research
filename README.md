@@ -1,3 +1,7 @@
+## Atlas v0.30.4 — Owner-managed User Accounts & Investigation Permissions
+
+This release introduces **opt-in** individual user sessions, `operator`/`analyst`/`viewer` account roles, and explicit `viewer`/`editor` investigation grants controlled from `/admin`. See [USER_ACCESS_CONTROL_V030_4.md](docs/USER_ACCESS_CONTROL_V030_4.md) for safe migration, role descriptions, tests, and limitations. Default remains `ATLAS_ACCESS_MODE=legacy` until the owner provisions accounts and opts in. In `users` mode, the old shared API token does **not** bypass case permissions. Alembic migration: `0011`.
+
 ## Atlas v0.30.3 — Owner Portal & Session Security
 
 **Optional owner portal** at `/admin`, disabled by default. Separate owner

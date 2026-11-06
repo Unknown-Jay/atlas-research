@@ -3,6 +3,7 @@
 const TYPES={Phone:'#6ca9b8',Domain:'#ad85d6',Website:'#86b4dd','IP Address':'#a499cf',Organization:'#4bc7d5',Person:'#c18edb',Email:'#6ec4d0',Username:'#af9bd7',Place:'#86afbc',Document:'#a5b5d4',Event:'#c38dad',Dataset:'#7daacd'};
 const SYMBOL={Phone:'☎',Domain:'D',Website:'W','IP Address':'IP',Organization:'O',Person:'P',Email:'@',Username:'U',Place:'L',Document:'F',Event:'E',Dataset:'S'};
 const STORAGE='atlas-research-v0.10',LEGACY_STORAGE='atlas-research-v0.2',OLDER_STORAGE='atlas-research-v0.1';
+let atlasAccessMode=null;
 const $=id=>document.getElementById(id);
 const demo=()=>({title:'OSINT Network · Demo',isDemo:true,nodes:[
 {id:'n1',label:'Northwind Research (fictional)',type:'Organization',x:-278,y:-15,description:'Fictional organization to illustrate an investigation. Not a real-world attribution.',citation:'DEMO / fabricated example',url:''},
@@ -22,10 +23,10 @@ const demo=()=>({title:'OSINT Network · Demo',isDemo:true,nodes:[
 ]});
 function validHttpUrl(s){try{let u=new URL(s);return u.protocol==='https:'||u.protocol==='http:'}catch{return false}}
 function decodeProject(v){if(!v||!Array.isArray(v.nodes)||!Array.isArray(v.edges))throw Error('This is not an Atlas graph JSON file.');if(v.nodes.length>2000||v.edges.length>8000)throw Error('Maximum 2,000 entities and 8,000 connections per project.');let seen=new Set();let nodes=v.nodes.map((n,i)=>{let id=String(n.id??'n'+i);if(seen.has(id))throw Error('Duplicate entity ID.');seen.add(id);return {id,label:String(n.label||'Untitled').slice(0,130),type:TYPES[n.type]?n.type:'Document',x:Number.isFinite(n.x)?Math.max(-50000,Math.min(50000,n.x)):Math.cos(i)*240,y:Number.isFinite(n.y)?Math.max(-50000,Math.min(50000,n.y)):Math.sin(i)*240,description:String(n.description||'').slice(0,4000),citation:String(n.citation||'').slice(0,600),url:String(n.url||'').slice(0,1000),externalId:String(n.externalId||'').slice(0,80)}});let edges=v.edges.filter(e=>seen.has(String(e.source))&&seen.has(String(e.target))).map((e,i)=>({id:String(e.id??'e'+i),source:String(e.source),target:String(e.target),label:String(e.label||'connected to').slice(0,130),confidence:['Documented','Probable','Unverified'].includes(e.confidence)?e.confidence:'Unverified',citation:String(e.citation||'').slice(0,600),url:String(e.url||'').slice(0,1000),notes:String(e.notes||'').slice(0,4000),provider:String(e.provider||'').slice(0,60),observedAt:String(e.observedAt||'').slice(0,40)}));return {title:String(v.title||'Untitled research').slice(0,150),isDemo:!!v.isDemo,nodes,edges,history:Array.isArray(v.history)?v.history.slice(-80).map(h=>({provider:String(h.provider||'').slice(0,40),subject:String(h.subject||'').slice(0,130),count:Number(h.count)||0,at:String(h.at||'').slice(0,40)})):[]}}
-let project;try{let saved=localStorage.getItem(STORAGE)||localStorage.getItem(LEGACY_STORAGE)||localStorage.getItem(OLDER_STORAGE);project=saved?decodeProject(JSON.parse(saved)):demo()}catch{project=demo()}
+let project=demo(); // Never render a prior operator's locally cached evidence before authentication.
 let selected=null,mode=null,editingId=null,spawn=null,transformState=null,view={x:0,y:0,scale:1},stage={w:0,h:0},pointer=null,dirty=true,toastTimeout=null;
 const canvas=$('graph'),ctx=canvas.getContext('2d');
-function save(){try{localStorage.setItem(STORAGE,JSON.stringify(project))}catch{}; scheduleServerSave()}
+function save(){if(atlasAccessMode!=='users')try{localStorage.setItem(STORAGE,JSON.stringify(project))}catch{}; scheduleServerSave()}
 function toast(msg){let el=$('status');el.textContent=msg;el.classList.add('show');clearTimeout(toastTimeout);toastTimeout=setTimeout(()=>el.classList.remove('show'),2800)}
 function refresh(){save();renderUI();draw();}
 function make(tag,className,text){let el=document.createElement(tag);if(className)el.className=className;if(text!=null)el.textContent=text;return el}
@@ -335,13 +336,46 @@ atlasSyncProjectPickerText();
 
 let atlasToken='';
 try { atlasToken=sessionStorage.getItem('atlas-api-token')||'' } catch {}
+let atlasAccessCsrf='', atlasAccessRole='', atlasAccessName='';
 const loginBox=document.createElement('div');loginBox.className='atlas-login';loginBox.hidden=true;
-loginBox.innerHTML='<label for="atlasTokenField" class="fineprint">This server requires an API access token</label><input id="atlasTokenField" class="input" type="password" autocomplete="off" placeholder="Paste ATLAS_API_TOKEN" style="margin:8px 0;width:100%"><button class="button" type="button" id="atlasConnect">Connect</button> <button class="button quiet" type="button" id="atlasLogout" aria-label="Clear session token">Clear token</button>';
+loginBox.innerHTML='<label id="atlasLoginLabel" for="atlasTokenField" class="fineprint">This server requires an API access token</label><input id="atlasUsername" class="input" autocomplete="username" placeholder="Your username" style="margin:8px 0;width:100%" hidden><input id="atlasTokenField" class="input" type="password" autocomplete="current-password" placeholder="Paste ATLAS_API_TOKEN" style="margin:8px 0;width:100%"><button class="button" type="button" id="atlasConnect">Connect</button> <button class="button quiet" type="button" id="atlasLogout" aria-label="Sign out">Sign out</button>';
 panel.append(loginBox);
 const atlasTokenField=$('atlasTokenField');
-function showAtlasLogin(){loginBox.hidden=false;syncStatus('Authentication required — enter your API token','#ffb47a');}
-$('atlasConnect').onclick=()=>{atlasToken=atlasTokenField.value.trim();if(!atlasToken){toast('Please enter an API token');return}try{sessionStorage.setItem('atlas-api-token',atlasToken)}catch{};void initializeBackend()};
-$('atlasLogout').onclick=()=>{atlasToken='';atlasTokenField.value='';try{sessionStorage.removeItem('atlas-api-token')}catch{};serverReady=false;showAtlasLogin();};
+function showAtlasLogin(){
+ loginBox.hidden=false;
+ const multi=atlasAccessMode==='users';
+ $('atlasUsername').hidden=!multi;
+ $('atlasLoginLabel').textContent=multi?'Sign in with your Atlas user account':'This server requires an API access token';
+ atlasTokenField.placeholder=multi?'User password':'Paste ATLAS_API_TOKEN';
+ syncStatus(multi?'Individual user login required':'Authentication required — enter your API token','#ffb47a');
+}
+$('atlasConnect').onclick=async()=>{
+ if(atlasAccessMode==='users'){
+  try{
+   const response=await fetch('/api/access/login',{method:'POST',credentials:'same-origin',
+      headers:{'Content-Type':'application/json','Accept':'application/json'},
+      body:JSON.stringify({username:$('atlasUsername').value,password:atlasTokenField.value})});
+   const result=await response.json().catch(()=>({}));
+   if(!response.ok)throw Error(result.detail||'Sign in failed');
+   atlasAccessCsrf=result.csrfToken;atlasAccessRole=result.role;atlasAccessName=result.username;
+   atlasToken='';try{sessionStorage.removeItem('atlas-api-token')}catch{}
+   await initializeBackend();
+  }catch(error){syncStatus('Login failed: '+error.message,'#ffb47a')}
+  finally{atlasTokenField.value=''}
+  return;
+ }
+ atlasToken=atlasTokenField.value.trim();if(!atlasToken){toast('Please enter an API token');return}
+ try{sessionStorage.setItem('atlas-api-token',atlasToken)}catch{}
+ initializeBackend();
+};
+$('atlasLogout').onclick=async()=>{
+ if(atlasAccessMode==='users'&&atlasAccessCsrf){
+  await fetch('/api/access/logout',{method:'POST',credentials:'same-origin',headers:{'X-Atlas-CSRF':atlasAccessCsrf}}).catch(()=>{});
+ }
+ atlasAccessCsrf='';atlasAccessRole='';atlasAccessName='';atlasToken='';atlasTokenField.value='';
+ try{sessionStorage.removeItem('atlas-api-token')}catch{}
+ serverReady=false;project=demo();selected=null;renderUI();draw();showAtlasLogin();
+};
 atlasTokenField.addEventListener('keydown',e=>{if(e.key==='Enter')$('atlasConnect').click()});
 
 let activeProjectId=null,serverVersion=null,serverReady=false,serverConflict=false;
@@ -349,7 +383,11 @@ let desiredSnapshot=null,writeRunning=false,writePromise=Promise.resolve(),saveT
 const LOCAL_ACTIVE_KEY='atlas-research-v0.10-project-id';
 function syncStatus(message,color){syncLabel.textContent=message;syncLabel.style.color=color||''}
 async function api(path,opts={}){
- const response=await fetch(path,{...opts,headers:{Accept:'application/json',...(atlasToken?{Authorization:'Bearer '+atlasToken}:{}),...(opts.body?{'Content-Type':'application/json'}:{}),...(opts.headers||{})}});
+ const writing=opts.method&&!['GET','HEAD','OPTIONS'].includes(opts.method.toUpperCase());
+ const response=await fetch(path,{credentials:'same-origin',...opts,headers:{Accept:'application/json',
+  ...(atlasAccessMode!=='users'&&atlasToken?{Authorization:'Bearer '+atlasToken}:{}),
+  ...(atlasAccessMode==='users'&&writing&&atlasAccessCsrf?{'X-Atlas-CSRF':atlasAccessCsrf}:{}),
+  ...(opts.body?{'Content-Type':'application/json'}:{}),...(opts.headers||{})}});
  const payload=await response.json().catch(()=>({}));
  if(!response.ok){let msg=typeof payload.detail==='string'?payload.detail:`HTTP ${response.status}`;const err=new Error(msg);err.status=response.status;throw err}
  return payload;
@@ -403,9 +441,16 @@ async function activateServerProject(id){
  project=decodeProject(record);selected=null;activeProjectId=record.id;serverVersion=record.version;
  closeTransform(); // Never retain provider findings across investigations.
  serverConflict=false;desiredSnapshot=null;
- try{localStorage.setItem(LOCAL_ACTIVE_KEY,id)}catch{};
+ if(atlasAccessMode!=='users')try{localStorage.setItem(LOCAL_ACTIVE_KEY,id)}catch{};
  $('search').value='';renderUI();resize();fit();serverReady=true;
- syncStatus('Saved to database · v'+serverVersion,'#87d9bc');
+ syncStatus('Saved to database · v'+serverVersion+(atlasAccessMode==='users'?' · '+atlasAccessName:''),'#87d9bc');
+ const accessible=await api('/api/projects');
+ const picked=accessible.find(item=>item.id===id);
+ const readonly=atlasAccessMode==='users'&&(atlasAccessRole==='viewer'||picked?.access==='viewer');
+ for(const button of ['addEntity','addEdge','quickAdd','rename','newBlank','sample','importButton']){
+  $(button).disabled=readonly||(atlasAccessMode==='users'&&atlasAccessRole!=='operator'&&['newBlank','sample'].includes(button));
+ }
+ if(readonly)syncStatus('Read-only investigation · '+atlasAccessName,'#ffcb8a');
  await projectOptions();
 }
 async function newServerProject(makeDemo=false){
@@ -430,7 +475,29 @@ $('sample').onclick=()=>{if(confirm('Create a new database project with fictiona
 // The editor imports into the active project, never destroys another saved project.
 async function initializeBackend(){
  try{
+  if(atlasAccessMode===null){
+   const response=await fetch('/api/access/mode',{credentials:'same-origin'});
+   const config=await response.json();atlasAccessMode=config.mode==='users'?'users':'legacy';
+   if(atlasAccessMode==='users'){
+    // A shared browser must never reveal a previous operator's cached graph.
+    try{for(const key of [STORAGE,LEGACY_STORAGE,OLDER_STORAGE,LOCAL_ACTIVE_KEY])localStorage.removeItem(key)}catch{}
+    project=demo();selected=null;renderUI();draw();
+   }else{
+    try{const cached=localStorage.getItem(STORAGE)||localStorage.getItem(LEGACY_STORAGE)||localStorage.getItem(OLDER_STORAGE);
+      if(cached){project=decodeProject(JSON.parse(cached));renderUI();draw()}}catch{}
+   }
+  }
+  if(atlasAccessMode==='users'&&!atlasAccessCsrf){
+   const response=await fetch('/api/access/session',{credentials:'same-origin'});
+   if(!response.ok){const error=Error('Individual login required');error.status=401;throw error}
+   const session=await response.json();atlasAccessCsrf=session.csrfToken;
+   atlasAccessRole=session.role;atlasAccessName=session.username;
+   atlasToken='';try{sessionStorage.removeItem('atlas-api-token')}catch{}
+  }
   const list=await api('/api/projects');
+  if(!list.length&&atlasAccessMode==='users'&&atlasAccessRole!=='operator'){
+   loginBox.hidden=true;syncStatus('No investigations assigned. Ask the owner to grant access.','#ffb47a');return;
+  }
   let wanted=null;try{wanted=localStorage.getItem(LOCAL_ACTIVE_KEY)}catch{};
   const record=list.find(p=>p.id===wanted)||list[0]||await api('/api/projects',{method:'POST',body:JSON.stringify({title:'Untitled research'})});
   await activateServerProject(record.id);loginBox.hidden=true;atlasTokenField.value='';

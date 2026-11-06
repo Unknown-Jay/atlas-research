@@ -249,3 +249,34 @@ class ServiceHeartbeat(Base):
     role: Mapped[str] = mapped_column(String(20), primary_key=True)
     instance_id: Mapped[str] = mapped_column(String(64), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class AccessUser(Base):
+    """Owner-provisioned user; cannot access any investigation without a grant."""
+    __tablename__ = 'access_users'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    username: Mapped[str] = mapped_column(String(48), nullable=False, unique=True)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(180), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
+class AccessSession(Base):
+    """Revocable, HttpOnly cookie session; never stores raw bearer secrets."""
+    __tablename__ = 'access_sessions'
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(ForeignKey('access_users.id', ondelete='CASCADE'), nullable=False, index=True)
+    csrf_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    credential_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ProjectGrant(Base):
+    """Explicit project-specific read/editor grant; absent means no access."""
+    __tablename__ = 'project_grants'
+    user_id: Mapped[str] = mapped_column(ForeignKey('access_users.id', ondelete='CASCADE'), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'), primary_key=True)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)

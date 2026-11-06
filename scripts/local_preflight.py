@@ -43,6 +43,15 @@ def validate(env: dict[str, str]) -> list[str]:
     else:
         admin_notice = ''
     notices = []
+    mode = env.get('ATLAS_ACCESS_MODE', 'legacy').strip().lower()
+    if mode not in {'legacy', 'users'}:
+        raise ValueError('ATLAS_ACCESS_MODE must be legacy or users')
+    if mode == 'users':
+        if env.get('ATLAS_ADMIN_ENABLED') != '1':
+            raise ValueError('User access mode requires the owner portal and its password hash')
+        if env.get('ATLAS_REQUIRE_TOKEN', '1') != '1':
+            raise ValueError('User access mode requires ATLAS_REQUIRE_TOKEN=1')
+        notices.append('Individual-user mode: only assigned investigations are available; shared API token will not bypass grants')
     if admin_notice:
         notices.append(admin_notice)
     if env.get('ATLAS_MONITORING_ENABLED', '0') == '1':

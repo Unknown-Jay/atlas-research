@@ -142,3 +142,53 @@ def test_postgres_concurrent_full_save_only_one_writer_wins():
             if record:
                 db.delete(record)
                 db.commit()
+
+
+def test_postgres_individual_user_project_access(monkeypatch):
+    """Real PostgreSQL permissions: old Bearer cannot bypass revocable project grant."""
+    import uuid
+    from fastapi.testclient import TestClient
+    from sqlalchemy.orm import Session
+    from app.admin_security import password_hash
+    from app.database import engine
+    from app.main import app
+    from app.models import AccessUser, Project, ProjectGrant
+
+    if make_url(TEST_URL).database != 'atlas_test' or str(engine.url) != str(make_url(TEST_URL)):
+        raise AssertionError('Refusing user-access integration outside disposable atlas_test')
+    username = 'pguser' + uuid.uuid4().hex[:12]
+    password = 'disposable-postgres-user-test-password'
+    uid, allowed_id, denied_id = (str(uuid.uuid4()) for _ in range(3))
+    monkeypatch.setenv('ATLAS_ADMIN_ENABLED', '1')
+    monkeypatch.setenv('ATLAS_ADMIN_PASSWORD_HASH', password_hash('separate-postgres-owner-password'))
+    monkeypatch.setenv('ATLAS_ACCESS_MODE', 'users')
+    with Session(engine) as db:
+        db.add_all([Project(id=allowed_id, title='Allowed database case', version=1),
+                    Project(id=denied_id, title='Denied database case', version=1),
+                    AccessUser(id=uid, username=username, password_hash=password_hash(password),
+                               enabled=True, role='analyst'),
+                    ProjectGrant(user_id=uid, project_id=allowed_id, role='editor')])
+        db.commit()
+    try:
+        with TestClient(app, base_url='http://127.0.0.1:8000') as client:
+            auth = {'Authorization': 'Bearer ' + os.environ.get('ATLAS_API_TOKEN', '')}
+            assert client.get('/api/projects', headers=auth).status_code == 401
+            logged = client.post('/api/access/login', json={'username': username, 'password': password})
+            assert logged.status_code == 200, logged.text
+            csrf = {'X-Atlas-CSRF': logged.json()['csrfToken']}
+            assert [p['id'] for p in client.get('/api/projects').json()] == [allowed_id]
+            assert client.get('/api/projects/'+allowed_id).status_code == 200
+            assert client.get('/api/projects/'+denied_id, headers=auth).status_code == 404
+            assert client.post('/api/projects',json={'title':'Not operator'},headers=csrf).status_code == 403
+            assert client.post('/api/access/logout',headers=csrf).status_code == 200
+            assert client.get('/api/projects').status_code == 401
+    finally:
+        with Session(engine) as db:
+            grant=db.get(ProjectGrant,(uid,allowed_id))
+            if grant:db.delete(grant)
+            user=db.get(AccessUser,uid)
+            if user:db.delete(user)
+            for pid in (allowed_id,denied_id):
+                row=db.get(Project,pid)
+                if row:db.delete(row)
+            db.commit()

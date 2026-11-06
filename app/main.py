@@ -1,4 +1,4 @@
-"""Atlas Research Phase 4 — local-first API with optional single-operator token."""
+"""Atlas Research API — local-first with optional individual project access."""
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
 import asyncio
@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from .database import get_db
 from .version import VERSION
-from .models import Project, Node, Edge, TransformRun, AuditEvent, EvidenceCheckpoint, WorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
+from .models import Project, Node, Edge, TransformRun, ProjectGrant, AccessUser, AuditEvent, EvidenceCheckpoint, WorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
 from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest, DataImportRequest, CommitDataImport, CreateEvidenceCheckpoint
 from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring, job_queue, intelligence_sources, commercial_intelligence, advanced_investigation, osint_transforms, infrastructure_intel, evidence_correlation, investigation_briefing, analysis_workspace, historical_intelligence, cross_investigation
 from .contact_intel import inspect_email, inspect_phone
@@ -31,7 +31,8 @@ from .case_reports import build_report
 from .structured_reports import StructuredReportRequest, generate_structured_report
 from . import evidence_provenance
 from .security import auth_config, api_body_limit, security_middleware
-from . import admin_portal
+from . import admin_portal, access_portal
+from .access_control import access_mode, accessible_projects, audit as access_audit, check_project
 from .admin_security import admin_enabled
 from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 
@@ -45,6 +46,7 @@ async def lifespan(_app: FastAPI):
     auth_config()
     api_body_limit()
     admin_enabled()
+    access_mode()
     # Explicitly opt in to unattended provider requests. Only one web worker supported.
     stop = asyncio.Event()
     background = None
@@ -71,6 +73,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="Atlas Research", description="Evidence-first OSINT research workbench", version=VERSION, lifespan=lifespan)
 app.middleware("http")(security_middleware)
 app.include_router(admin_portal.router)
+app.include_router(access_portal.router)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"] +
                    [h.strip() for h in os.environ.get("ATLAS_ALLOWED_HOSTS", "").split(",") if h.strip()])
 
@@ -170,25 +173,37 @@ def metrics():
 
 
 @app.get("/api/audit")
-def audit_events(limit: int = 50, db: Session = Depends(get_db)):
+def audit_events(request: Request, limit: int = 50, db: Session = Depends(get_db)):
     if not 1 <= limit <= 200:
         raise HTTPException(422, "limit must be between 1 and 200")
-    rows = db.scalars(select(AuditEvent).order_by(AuditEvent.id.desc()).limit(limit)).all()
+    query = select(AuditEvent)
+    if access_mode() == 'users':
+        allowed = list(accessible_projects(db, request.state.access_user_id))
+        query = query.where(AuditEvent.project_id.in_(allowed))
+    rows = db.scalars(query.order_by(AuditEvent.id.desc()).limit(limit)).all()
     return [{"id": e.id, "at": e.at.isoformat() if e.at else "", "operation": e.operation,
              "projectId": e.project_id, "details": e.details} for e in rows]
 
 
 @app.get("/api/projects")
-def list_projects(db: Session = Depends(get_db)):
-    rows = db.scalars(select(Project).order_by(Project.updated_at.desc())).all()
+def list_projects(request: Request, db: Session = Depends(get_db)):
+    query = select(Project)
+    roles = {}
+    if access_mode() == 'users':
+        roles = accessible_projects(db, request.state.access_user_id)
+        query = query.where(Project.id.in_(list(roles)))
+    rows = db.scalars(query.order_by(Project.updated_at.desc())).all()
     return [{"id": p.id, "title": p.title, "version": p.version,
+             "access": roles.get(p.id, 'editor'),
              "updatedAt": p.updated_at.isoformat() if p.updated_at else ""} for p in rows]
 
 
 @app.post("/api/projects", status_code=201)
-def create_project(payload: CreateProject, db: Session = Depends(get_db)):
+def create_project(payload: CreateProject, request: Request, db: Session = Depends(get_db)):
     p = Project(id=str(uuid.uuid4()), title=payload.title, is_demo=payload.isDemo, version=1)
     db.add(p)
+    if access_mode() == 'users':
+        db.add(ProjectGrant(user_id=request.state.access_user_id, project_id=p.id, role='editor'))
     db.add(AuditEvent(operation="project_created", project_id=p.id, details=""))
     db.commit()
     return serialize_project(get_project(db, p.id))
@@ -291,8 +306,10 @@ def read_intelligence_shared(project_id: str, entity_id: str, documented_only: b
 
 @app.post('/api/projects/{project_id}/investigation/compare')
 def compare_saved_investigations(project_id: str, payload: cross_investigation.ComparisonRequest,
-                                db: Session = Depends(get_db)):
-    """Explicit comparison in this single-operator instance; never modifies data."""
+                                request: Request, db: Session = Depends(get_db)):
+    """Only compare two investigations the current individual can access."""
+    if access_mode() == 'users':
+        check_project(db, db.get(AccessUser, request.state.access_user_id), payload.targetProjectId)
     source = get_project(db, project_id)
     if payload.targetProjectId == project_id:
         raise HTTPException(422, 'Select a different saved investigation to compare')

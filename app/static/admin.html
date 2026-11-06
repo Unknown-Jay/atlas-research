@@ -30,8 +30,19 @@
       <button class="button secondary" id="logout" type="button">End owner session</button></div>
       <div id="statusGrid" class="grid" aria-label="Security posture"></div>
       <section class="panel"><h2>Active owner sessions</h2><p class="muted">Only these sessions can access the owner portal. You can revoke a session immediately.</p><div id="sessionList"></div></section>
+      <section class="panel" id="userManagement">
+        <h2>Individual accounts and investigation access</h2>
+        <p class="muted">Provision private accounts, assign explicit case access, and disable accounts. User mode is opt-in; account creation does not automatically grant access.</p>
+        <form id="newUserForm" autocomplete="off">
+          <label for="newUsername">Username</label><input id="newUsername" required minlength="3" maxlength="48" autocomplete="off" placeholder="researcher01">
+          <label for="newUserPassword">Temporary password (16+ characters)</label><input id="newUserPassword" type="password" required minlength="16" maxlength="1024" autocomplete="new-password">
+          <label for="newUserRole">Account role</label><select id="newUserRole"><option value="analyst">Analyst</option><option value="viewer">Viewer</option><option value="operator">Operator</option></select>
+          <button class="button primary" type="submit">Create user</button>
+        </form>
+        <div id="usersList" aria-live="polite"></div>
+      </section>
       <section class="panel"><h2>Recent owner security events</h2><div id="auditList" aria-live="polite"></div></section>
-      <section class="notice"><strong>Scope of this release:</strong> The legacy Atlas API Bearer token still permits broad investigation operations. The owner portal has separate authentication, but full multi-user RBAC and project permissions are not implemented yet.</section>
+      <section class="notice"><strong>Scope of this release:</strong> Individual accounts and project grants are active only when <code>ATLAS_ACCESS_MODE=users</code>. In legacy mode, the shared API token still has broad investigation access. Enable user mode only after provisioning an operator account and assigning its investigations. The owner login remains separate from ordinary Atlas user login.</section>
     </section>
     <p id="message" role="status" aria-live="polite"></p>
   </main>
