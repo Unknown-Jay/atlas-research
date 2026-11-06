@@ -29,10 +29,35 @@ def classify(path: str) -> str | None:
     return None
 
 
+def _route_entries(routes, prefix: str = ''):
+    """Traverse both flattened and lazily included FastAPI router trees.
+
+    FastAPI 0.137+ leaves included routers as `_IncludedRouter` wrappers,
+    which have no `.path`. Silently skipping them would omit their security
+    policies from the inventory. In older versions the same routes are flat.
+    """
+    for route in routes:
+        included = getattr(route, 'original_router', None)
+        if included is not None:
+            context = getattr(route, 'include_context', None)
+            child_prefix = getattr(context, 'prefix', '') or ''
+            yield from _route_entries(included.routes, prefix + child_prefix)
+            continue
+        nested = getattr(route, 'routes', None)
+        if nested is not None:
+            yield from _route_entries(nested, prefix + (getattr(route, 'path', '') or ''))
+            continue
+        path = getattr(route, 'path', None)
+        if path is None:
+            # A future framework change must not silently remove endpoints
+            # from a security inventory.
+            raise ValueError(f'Unsupported FastAPI route object: {type(route).__name__}')
+        yield prefix + path, route
+
+
 def inventory(app) -> list[tuple[str, str, str]]:
     rows = []
-    for route in app.routes:
-        path = getattr(route, 'path', '')
+    for path, route in _route_entries(app.routes):
         if not path.startswith('/api/'):
             continue
         category = classify(path)

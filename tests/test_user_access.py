@@ -243,3 +243,49 @@ def test_read_only_path_exploration_viewer_access_and_case_isolation(env):
         assert client.get(f'/api/projects/{permitted}').json()['version'] == 2
         assert owner.delete(f'/api/admin/users/{uid}/projects/{permitted}',headers=owner_csrf).status_code == 200
         assert client.post(endpoint, json=payload, headers=user_csrf).status_code == 404
+
+
+def test_entity_resolution_previews_allow_viewers_but_merge_requires_editor(env):
+    """A POST-based read preview requires CSRF, but does not grant edit capability."""
+    owner, factory, monkeypatch = env
+    pid = create_project(owner, 'Entity resolution permissions')
+    graph = {'title':'Entity resolution permissions','version':1,'nodes':[
+        {'id':'d1','type':'Domain','label':'EXAMPLE.ORG'},
+        {'id':'d2','type':'Domain','label':'example.org.'}],
+        'edges':[],'history':[]}
+    assert owner.put(f'/api/projects/{pid}',json=graph,headers={'Authorization':'Bearer '+API_TOKEN}).status_code==200
+    admin_csrf=ologin(owner)
+    viewer_id=new_account(owner,admin_csrf,'resviewer','viewer',VIEW_PASSWORD)
+    editor_id=new_account(owner,admin_csrf,'reseditor','analyst',OP_PASSWORD)
+    grant(owner,admin_csrf,viewer_id,pid,'viewer')
+    grant(owner,admin_csrf,editor_id,pid,'editor')
+    monkeypatch.setenv('ATLAS_ACCESS_MODE','users')
+    endpoint=f'/api/projects/{pid}/entity-resolution/'
+    with TestClient(app,base_url='http://127.0.0.1:8000') as reader:
+        assert reader.get(endpoint+'suggestions').status_code==401
+        csrf=staff_login(reader,'resviewer',VIEW_PASSWORD)
+        assert reader.get(endpoint+'suggestions').json()['total']==1
+        pair={'sourceId':'d2','targetId':'d1','projectVersion':2}
+        assert reader.post(endpoint+'preview',json=pair).status_code==403
+        preview=reader.post(endpoint+'preview',json=pair,headers=csrf)
+        assert preview.status_code==200, preview.text
+        approval={**pair,'previewToken':preview.json()['previewToken'],
+                  'reason':'Reviewed identical public infrastructure identifiers','confirmed':True}
+        assert reader.post(endpoint+'merge',json=approval,headers=csrf).status_code==403
+        assert reader.get(endpoint+'history').status_code==200
+    with TestClient(app,base_url='http://127.0.0.1:8000') as editor:
+        csrf=staff_login(editor,'reseditor',OP_PASSWORD)
+        preview=editor.post(endpoint+'preview',json=pair,headers=csrf)
+        assert preview.status_code==200
+        approval={**pair,'previewToken':preview.json()['previewToken'],
+                  'reason':'Reviewed identical public infrastructure identifiers','confirmed':True}
+        result=editor.post(endpoint+'merge',json=approval,headers=csrf)
+        assert result.status_code==200,result.text
+        assert len(editor.get(f'/api/projects/{pid}').json()['nodes'])==1
+        assert editor.post(endpoint+f"merges/{result.json()['mergeId']}/undo",
+            json={'projectVersion':3,'confirmed':True},headers=csrf).status_code==200
+        assert len(editor.get(f'/api/projects/{pid}').json()['nodes'])==2
+    with TestClient(app,base_url='http://127.0.0.1:8000') as reader:
+        csrf=staff_login(reader,'resviewer',VIEW_PASSWORD)
+        assert reader.post(endpoint+f"merges/{result.json()['mergeId']}/undo",
+            json={'projectVersion':4,'confirmed':True},headers=csrf).status_code==403

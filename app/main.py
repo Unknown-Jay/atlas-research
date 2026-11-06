@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from .database import get_db
 from .version import VERSION
-from .models import Project, Node, Edge, TransformRun, ProjectGrant, AccessUser, AuditEvent, EvidenceCheckpoint, WorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
+from .models import Project, Node, Edge, EntityMerge, TransformRun, ProjectGrant, AccessUser, AuditEvent, EvidenceCheckpoint, WorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
 from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, GraphPathsExploreQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest, DataImportRequest, CommitDataImport, CreateEvidenceCheckpoint
 from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring, job_queue, intelligence_sources, commercial_intelligence, advanced_investigation, osint_transforms, infrastructure_intel, evidence_correlation, investigation_briefing, analysis_workspace, historical_intelligence, cross_investigation
 from .contact_intel import inspect_email, inspect_phone
@@ -27,6 +27,7 @@ from .social_intel import inspect_username
 from .analysis import analyze_project
 from .graph_intelligence import intelligence_overview, intelligence_path, intelligence_shared
 from .path_exploration import explore_paths
+from . import entity_resolution
 from .assistant import ai_status, build_context, call_ai
 from .case_reports import build_report
 from .structured_reports import StructuredReportRequest, generate_structured_report
@@ -306,6 +307,60 @@ def read_intelligence_paths(project_id: str, payload: GraphPathsExploreQuery, db
                          evidence=payload.evidence, direction=payload.direction,
                          max_hops=payload.maxHops, max_paths=payload.maxPaths,
                          excluded=payload.excludeNodeIds)
+
+
+# v0.30.8 — operator-reviewed entity resolution; never automatically merge identities.
+@app.get('/api/projects/{project_id}/entity-resolution/suggestions')
+def entity_resolution_suggestions(project_id: str, limit: int = 50, db: Session = Depends(get_db)):
+    return entity_resolution.suggestions(get_project(db, project_id), limit)
+
+
+@app.post('/api/projects/{project_id}/entity-resolution/preview')
+def entity_resolution_preview(project_id: str, payload: entity_resolution.MergePair,
+                              db: Session = Depends(get_db)):
+    return entity_resolution.preview(get_project(db, project_id), db, payload)
+
+
+@app.post('/api/projects/{project_id}/entity-resolution/merge')
+def entity_resolution_merge(project_id: str, payload: entity_resolution.MergeApproval,
+                            request: Request, db: Session = Depends(get_db)):
+    project = get_project(db, project_id)
+    actor = request.state.access_user_id if access_mode() == 'users' else None
+    return entity_resolution.apply(project, db, payload, case_snapshot, actor)
+
+
+@app.get('/api/projects/{project_id}/entity-resolution/history')
+def entity_resolution_history(project_id: str, limit: int = 20, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    return entity_resolution.history(db, project_id, limit)
+
+
+@app.get('/api/projects/{project_id}/entity-resolution/merges/{merge_id}')
+def entity_resolution_merge_detail(project_id: str, merge_id: str, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    row = db.get(EntityMerge, merge_id)
+    if row is None or row.project_id != project_id:
+        raise HTTPException(404, 'Entity merge not found')
+    original = row.before
+    edges = original['originalEdges']
+    links = original['links']
+    return {'id': row.id, 'sourceId': row.source_id, 'targetId': row.target_id,
+            'reason': row.explanation, 'originalEntity': original['sourceNode'],
+            'originalRelationships': edges[:100], 'relationshipCount': len(edges),
+            'relationshipsTruncated': len(edges)>100,
+            'linkedRecordIds': {name:[item['id'] for item in entries[:100]] for name,entries in links.items()},
+            'snapshotId': row.snapshot_id, 'appliedVersion': row.applied_version,
+            'undoneAt': row.undone_at.isoformat() if row.undone_at else None}
+
+
+@app.post('/api/projects/{project_id}/entity-resolution/merges/{merge_id}/undo')
+def entity_resolution_undo(project_id: str, merge_id: str, payload: entity_resolution.MergeUndo,
+                           db: Session = Depends(get_db)):
+    project = get_project(db, project_id)
+    record = db.get(EntityMerge, merge_id)
+    if record is None or record.project_id != project_id:
+        raise HTTPException(404, 'Entity merge not found')
+    return entity_resolution.undo(project, db, record, payload, case_snapshot)
 
 
 @app.get("/api/projects/{project_id}/graph-intelligence/shared")
@@ -614,7 +669,7 @@ def delete_project(project_id: str, payload: DeleteProjectRequest, db: Session =
         raise HTTPException(409, 'Cancel active workflows before deleting this investigation')
     # Explicit child cleanup makes SQLite test behavior independent of FK PRAGMA;
     # PostgreSQL also has cascade constraints as a second safety net.
-    for table in (WorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, EvidenceCheckpoint, MonitorNotification, MonitorCheck, ResearchMonitor):
+    for table in (WorkflowRun, BackgroundJob, EntityMerge, CaseSnapshot, CaseCollection, CaseSource, EvidenceCheckpoint, MonitorNotification, MonitorCheck, ResearchMonitor):
         db.execute(delete(table).where(table.project_id == project_id))
     db.delete(project)
     db.add(AuditEvent(operation='project_deleted', project_id=project_id,

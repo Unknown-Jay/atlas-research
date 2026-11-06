@@ -1545,7 +1545,7 @@ intelBackdrop.innerHTML=`<section class="atlas-intel-dialog" role="dialog" aria-
 document.body.append(intelBackdrop);
 const intelContent=$('atlasIntelContent'),intelTabs=$('atlasIntelTabs');
 let intelOverview=null,intelProject=null,intelTab='overview',intelLastFocus=null;
-const intelViews=[['overview','Overview'],['paths','Shortest path'],['shared','Shared neighbors'],['clusters','Clusters'],['candidates','Research leads']];
+const intelViews=[['overview','Overview'],['paths','Shortest path'],['shared','Shared neighbors'],['clusters','Clusters'],['candidates','Research leads'],['resolve','Resolve entities']];
 function intelEl(tag,cls='',content=''){
  const e=document.createElement(tag);if(cls)e.className=cls;if(content!==undefined)e.textContent=String(content);return e;
 }
@@ -1733,6 +1733,125 @@ function intelRenderShared(){
  const results=intelEl('div','atlas-intel-list');results.id='intelSharedResults';intelContent.append(results);
  if(project.nodes.length)void intelRunShared();else intelEmpty('Add entities to begin.');
 }
+// Atlas v0.30.8: explicit, evidence-linked and reversible entity resolution.
+const intelResolvePath=(suffix)=>`/api/projects/${encodeURIComponent(activeProjectId)}/entity-resolution/${suffix}`;
+function intelResolutionField(label, id, nodes, defaultId){
+ const field=intelEl('div','atlas-intel-field'), caption=intelEl('label','',label), select=document.createElement('select');
+ select.id=id;caption.htmlFor=id;
+ for(const n of nodes){const opt=document.createElement('option');opt.value=n.id;opt.textContent=`${n.label} · ${n.type} · ${n.id}`;select.append(opt)}
+ if(defaultId)select.value=defaultId;
+ field.append(caption,select);return {field,select};
+}
+async function intelResolutionReload(){
+ const id=activeProjectId;
+ await activateServerProject(id);
+ await intelOpen('resolve');
+}
+function intelRenderResolution(){
+ intelNote('Matching identifiers are duplicate research leads, not verified identities. Atlas never merges automatically. The source record will be removed; its original metadata and evidence links are preserved in a reversible journal.');
+ const nodes=[...project.nodes].sort((a,b)=>a.label.localeCompare(b.label)||a.id.localeCompare(b.id));
+ const controls=intelEl('div','atlas-intel-controls');
+ const source=intelResolutionField('Source entity to merge away','intelResolveSource',nodes,nodes[1]?.id);
+ const target=intelResolutionField('Retained entity','intelResolveTarget',nodes,nodes[0]?.id);
+ const previewOut=intelEl('div','atlas-intel-list');previewOut.id='intelResolutionPreview';
+ const recOut=intelEl('div','atlas-intel-list');recOut.id='intelResolutionCandidates';
+ const historyOut=intelEl('div','atlas-intel-list');historyOut.id='intelResolutionHistory';
+ let reviewed=null;
+ function invalidate(){reviewed=null;previewOut.replaceChildren(intelEl('p','atlas-intel-note','Review the impact before approving a merge.'))}
+ source.select.onchange=invalidate;target.select.onchange=invalidate;
+ async function showPreview(){
+  reviewed=null;previewOut.replaceChildren(intelEl('p','atlas-intel-note','Checking linked evidence and active jobs…'));
+  try{
+   await settleWrites();
+   const result=await api(intelResolvePath('preview'),{method:'POST',body:JSON.stringify({
+     sourceId:source.select.value,targetId:target.select.value,projectVersion:serverVersion})});
+   if(intelTab!=='resolve'||!previewOut.isConnected)return;
+   reviewed=result;previewOut.replaceChildren();
+   const {row}=intelRow(`${result.source.label} → ${result.target.label}`,
+     `${result.redirectedRelationships} relationships rewired · ${result.collapsedSelfRelationships} collapsed self-links`);
+   previewOut.append(row);
+   previewOut.append(intelEl('p','atlas-intel-note',
+     `${result.linkedSources} source record(s) · ${result.linkedCollections} collection(s) · ${result.linkedObservations} observation(s) retargeted. Original evidence remains in the merge journal.`));
+   const details=intelEl('details','atlas-intel-evidence');details.append(intelEl('summary','','Inspect original supporting relationships'));
+   for(const e of result.originalRelationships){
+    details.append(intelEl('p','',`${e.id}: ${e.source} → ${e.target} · ${e.label} · ${e.confidence}`));
+    if(e.citation)details.append(intelEl('p','','Citation: '+e.citation));
+    if(e.url)details.append(intelEl('p','','Source: '+e.url));
+   }
+   previewOut.append(details);
+   const field=intelEl('div','atlas-intel-field'),lbl=intelEl('label','','Analyst reason for merging'),reason=document.createElement('textarea');
+   reason.id='intelResolutionReason';reason.rows=2;reason.maxLength=500;reason.placeholder='Explain why the evidence supports consolidating these graph records';
+   field.append(lbl,reason);lbl.htmlFor=reason.id;previewOut.append(field);
+   const acknowledgment=intelEl('label','atlas-intel-toggle'),check=document.createElement('input');
+   check.id='intelResolutionConfirm';check.type='checkbox';acknowledgment.append(check,document.createTextNode('I reviewed the evidence and approve this graph change'));
+   previewOut.append(acknowledgment);
+   previewOut.append(intelButton('Apply reviewed merge',async()=>{
+    if(!reviewed||!check.checked||reason.value.trim().length<10)return toast('Enter a reason and confirm the reviewed merge.');
+    try{
+     await settleWrites();
+     const result=await api(intelResolvePath('merge'),{method:'POST',body:JSON.stringify({
+      sourceId:reviewed.source.id,targetId:reviewed.target.id,projectVersion:reviewed.projectVersion,
+      previewToken:reviewed.previewToken,reason:reason.value.trim(),confirmed:true})});
+     toast('Entity merge saved at revision '+result.version+' · recovery snapshot created');
+     await intelResolutionReload();
+    }catch(err){previewOut.append(intelEl('p','atlas-intel-note','Merge rejected: '+err.message+' · refresh the preview if necessary.'))}
+   },'atlas-intel-primary'));
+  }catch(err){previewOut.replaceChildren(intelEl('div','atlas-intel-empty',err.message||'Unable to preview merge'))}
+ }
+ controls.append(source.field,target.field,intelButton('Preview merge',()=>void showPreview(),'atlas-intel-primary'));
+ intelContent.append(controls);intelSection('Review proposed merge');intelContent.append(previewOut);invalidate();
+ intelSection('Possible duplicate records');intelContent.append(recOut);
+ intelSection('Merge and reversal history');intelContent.append(historyOut);
+ if(nodes.length<2)intelEmpty('At least two graph entities are required for entity resolution.');
+ void (async()=>{
+  try{
+   const [candidates,history]=await Promise.all([
+    api(intelResolvePath('suggestions?limit=50')),api(intelResolvePath('history?limit=20'))]);
+   if(intelTab!=='resolve'||!recOut.isConnected)return;
+   recOut.replaceChildren();
+   for(const item of candidates.suggestions){
+    const {row}=intelRow(`${item.sourceLabel} ↔ ${item.targetLabel}`,
+      `${item.type} · ${item.basis} · analyst review required`);
+    row.append(intelButton('Review pair',()=>{source.select.value=item.sourceId;target.select.value=item.targetId;invalidate();void showPreview()}));
+    recOut.append(row);
+   }
+   if(!candidates.suggestions.length)recOut.append(intelEl('p','atlas-intel-note','No exact identifier or canonical-value matches. You can still select two entities manually.'));
+   if(candidates.truncated)recOut.append(intelEl('p','atlas-intel-note','Showing only the first 50 candidates.'));
+   historyOut.replaceChildren();
+   for(const entry of history){
+    const {row}=intelRow(`${entry.sourceId} → ${entry.targetId}`,
+      `${entry.undoneAt?'Reversed':'Merged'} · revision ${entry.appliedVersion} · ${entry.reason}`);
+    row.append(intelButton('Inspect original evidence',async()=>{
+     try{
+      const detail=await api(intelResolvePath('merges/'+encodeURIComponent(entry.id)));
+      const evidence=intelEl('details','atlas-intel-evidence');evidence.open=true;
+      evidence.append(intelEl('summary','','Original archived record'));
+      const n=detail.originalEntity;
+      evidence.append(intelEl('p','',`${n.label} · ${n.type} · ${n.id}`));
+      if(n.citation)evidence.append(intelEl('p','','Original citation: '+n.citation));
+      if(n.url)evidence.append(intelEl('p','','Original source URL: '+n.url));
+      for(const e of detail.originalRelationships){
+       evidence.append(intelEl('p','',`${e.id} · ${e.source} → ${e.target} · ${e.label} · ${e.confidence} · ${e.citation||e.url||'No citation'}`));
+      }
+      if(detail.relationshipsTruncated)evidence.append(intelEl('p','','Showing first 100 original relationships; the full journal is retained in the database.'));
+      const old=row.querySelector('details');if(old)old.remove();row.append(evidence);
+     }catch(err){toast('Original evidence unavailable: '+err.message)}
+    }));
+    if(!entry.undoneAt&&entry.appliedVersion===serverVersion){
+     row.append(intelButton('Undo merge',async()=>{
+      if(!confirm('Reverse this merge? Atlas will reject reversal if evidence changed.'))return;
+      try{await settleWrites();await api(intelResolvePath('merges/'+encodeURIComponent(entry.id)+'/undo'),{
+       method:'POST',body:JSON.stringify({projectVersion:serverVersion,confirmed:true})});
+       toast('Merge reversed; original graph records restored');await intelResolutionReload();
+      }catch(err){toast('Cannot reverse merge: '+err.message)}
+     }));
+    }
+    historyOut.append(row);
+   }
+   if(!history.length)historyOut.append(intelEl('p','atlas-intel-note','No entity merges recorded.'));
+  }catch(err){if(intelTab==='resolve'&&recOut.isConnected)recOut.replaceChildren(intelEl('p','atlas-intel-note','Resolution records unavailable: '+err.message))}
+ })();
+}
 function intelRender(){
  intelTabs.replaceChildren();intelContent.replaceChildren();
  for(const [id,title] of intelViews){const b=intelEl('button','atlas-intel-tab'+(intelTab===id?' active':''),title);
@@ -1743,7 +1862,8 @@ function intelRender(){
  if(intelTab==='shared')intelRenderShared();
  if(intelTab==='clusters')intelRenderClusters();
  if(intelTab==='candidates')intelRenderCandidates();
- $('atlasIntelStatus').textContent=`${project.title} · database revision ${intelOverview.version} · read-only analysis`;
+ if(intelTab==='resolve')intelRenderResolution();
+ $('atlasIntelStatus').textContent=intelTab==='resolve' ? `${project.title} · revision ${serverVersion} · merges require analyst approval` : `${project.title} · database revision ${intelOverview.version} · read-only analysis`;
 }
 async function intelOpen(tab='overview'){
  if(!activeProjectId){toast('Open a database project first');return}
