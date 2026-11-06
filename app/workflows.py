@@ -23,12 +23,28 @@ from .contact_intel import inspect_email, inspect_phone
 from .models import Project, Node, Edge, TransformRun, AuditEvent, WorkflowRun
 from .schemas import NodeData, EdgeData
 from .social_intel import inspect_username
-from . import job_queue
+from . import job_queue, job_authorization
 
 WORKER_LEASE = ContextVar("atlas_worker_lease", default=None)
 
 class LeaseLost(RuntimeError):
     pass
+
+
+class AuthorizationLost(RuntimeError):
+    pass
+
+
+def _authorized(db, run):
+    if job_authorization.editor_permitted(db, run.project_id, run.actor_user_id):
+        return
+    if run.status in ('queued', 'running'):
+        run.status = 'cancelled'
+        run.cancel_requested = True
+        run.updated_at = datetime.now(timezone.utc)
+        job_authorization.audit_stopped(db, run.project_id, 'workflow')
+        db.commit()
+    raise AuthorizationLost('Research initiator no longer has editor permission')
 
 TEMPLATES = {
     'domain-footprint': {'label': 'Domain footprint', 'type': 'Domain',
@@ -163,6 +179,7 @@ def _write_state(factory, run_id: str, **changes):
         run = db.get(WorkflowRun, run_id)
         if not run:
             return None
+        _authorized(db, run)
         lease = WORKER_LEASE.get()
         if lease is not None and not job_queue.owned(db, target_id=run_id, kind='workflow', token=lease):
             raise LeaseLost('Background job lease no longer held')
@@ -178,6 +195,7 @@ def _read_run(factory, run_id: str):
         run = db.get(WorkflowRun, run_id)
         if not run:
             return None
+        _authorized(db, run)
         return workflow_dict(run, details=True)
 
 
@@ -209,6 +227,12 @@ async def _execute_run(run_id: str, factory, stop: asyncio.Event):
                         _write_state(factory, run_id, steps=list(steps), findings=list(findings), errors=list(errors))
                         continue
                     for target in targets:
+                        # Revalidate before each outbound provider request, not just at enqueue.
+                        with factory() as check_db:
+                            check_run = check_db.get(WorkflowRun, run_id)
+                            if check_run is None:
+                                return
+                            _authorized(check_db, check_run)
                         if stop.is_set():
                             _write_state(factory, run_id, status='cancelled', steps=steps,
                                          findings=findings, errors=errors)
@@ -296,12 +320,12 @@ async def _execute_run(run_id: str, factory, stop: asyncio.Event):
             status = ('cancelled' if stop.is_set() else 'awaiting_review' if findings
                       else 'failed' if errors else 'completed')
             _write_state(factory, run_id, status=status, steps=steps, findings=findings, errors=errors)
-    except LeaseLost:
+    except (LeaseLost, AuthorizationLost):
         return  # A reclaimed worker must not modify a run it no longer owns.
     except asyncio.CancelledError:
         try:
             _write_state(factory, run_id, status='cancelled')
-        except LeaseLost:
+        except (LeaseLost, AuthorizationLost):
             pass
     finally:
         TASKS.pop(run_id, None)

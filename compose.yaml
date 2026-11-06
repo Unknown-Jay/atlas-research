@@ -17,7 +17,7 @@ services:
     logging:
       options: {max-size: "10m", max-file: "3"}
   web:
-    image: atlas-research:v0.30.4
+    image: atlas-research:v0.30.5
     build: .
     restart: unless-stopped
     init: true
@@ -64,7 +64,7 @@ services:
     logging:
       options: {max-size: "10m", max-file: "3"}
   worker:
-    image: atlas-research:v0.30.4
+    image: atlas-research:v0.30.5
     build: .
     command: ["python", "-m", "app.background_services", "worker"]
     restart: unless-stopped
@@ -75,6 +75,7 @@ services:
       DATABASE_URL: postgresql+psycopg://atlas@db:5432/atlas
       PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       ATLAS_BACKGROUND_MODE: external
+      ATLAS_ACCESS_MODE: ${ATLAS_ACCESS_MODE:-legacy}
       ATLAS_MONITORING_ENABLED: ${ATLAS_MONITORING_ENABLED:-0}
     read_only: true
     tmpfs:
@@ -84,7 +85,7 @@ services:
     logging:
       options: {max-size: "10m", max-file: "3"}
   scheduler:
-    image: atlas-research:v0.30.4
+    image: atlas-research:v0.30.5
     build: .
     command: ["python", "-m", "app.background_services", "scheduler"]
     restart: unless-stopped
@@ -95,6 +96,7 @@ services:
       DATABASE_URL: postgresql+psycopg://atlas@db:5432/atlas
       PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       ATLAS_BACKGROUND_MODE: external
+      ATLAS_ACCESS_MODE: ${ATLAS_ACCESS_MODE:-legacy}
       ATLAS_MONITORING_ENABLED: ${ATLAS_MONITORING_ENABLED:-0}
     read_only: true
     tmpfs:

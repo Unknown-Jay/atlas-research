@@ -1,3 +1,7 @@
+## Atlas v0.30.5 — Authorization & Background-Job Security
+
+In individual-user mode, workflow and monitoring jobs retain the initiating account and recheck its current editor grant before provider calls and before saving results. Revoking case access or disabling an account cancels affected research; monitoring pauses. Unclassified global APIs are denied by default, and project-access denials are available in the owner security audit. Docker web/worker/scheduler must share `ATLAS_ACCESS_MODE`. Database migration: `0012`. See [the v0.30.5 security guide](docs/AUTHORIZATION_BACKGROUND_JOBS_V030_5.md) for upgrade safety, legacy-job handling, and limits.
+
 ## Atlas v0.30.4 — Owner-managed User Accounts & Investigation Permissions
 
 This release introduces **opt-in** individual user sessions, `operator`/`analyst`/`viewer` account roles, and explicit `viewer`/`editor` investigation grants controlled from `/admin`. See [USER_ACCESS_CONTROL_V030_4.md](docs/USER_ACCESS_CONTROL_V030_4.md) for safe migration, role descriptions, tests, and limitations. Default remains `ATLAS_ACCESS_MODE=legacy` until the owner provisions accounts and opts in. In `users` mode, the old shared API token does **not** bypass case permissions. Alembic migration: `0011`.
