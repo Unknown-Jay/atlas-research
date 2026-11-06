@@ -14,6 +14,7 @@ import tempfile
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from playwright.async_api import async_playwright
+from browser_runtime import chromium_launch_kwargs, screenshot_target
 
 ROOT=Path(__file__).resolve().parents[1]
 TOKEN='atlas-optional-browser-disposable-token-123456789'
@@ -51,7 +52,7 @@ async def main():
                     await asyncio.sleep(.14)
             else:raise AssertionError('Atlas test server did not start')
             async with async_playwright() as pw:
-                browser=await pw.chromium.launch(headless=True, executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+                browser=await pw.chromium.launch(headless=True, **chromium_launch_kwargs(),args=['--no-sandbox'])
                 page=await browser.new_page(viewport={'width':1440,'height':900})
                 errors=[]
                 page.on('pageerror',lambda err:errors.append(str(err)))
@@ -103,7 +104,7 @@ async def main():
                 assert await page.locator('#atlasSourcePaidRow').is_visible()
                 assert not await page.locator('#atlasSourcePaid').is_checked()
                 await page.locator('#atlasSourcePaid').check()
-                await page.screenshot(path='/mnt/data/Atlas_v0_25_optional_sources_preview.png',full_page=True)
+                await page.screenshot(path=str(screenshot_target('Atlas_v0_25_optional_sources_preview.png')),full_page=True)
                 await page.locator('#atlasSourceForm button[type=submit]').click()
                 await page.locator('.transformitem').first.wait_for(timeout=10000)
                 await page.locator('#commitTransform').click()

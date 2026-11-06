@@ -12,6 +12,7 @@ import tempfile
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from playwright.async_api import async_playwright
+from browser_runtime import chromium_launch_kwargs, screenshot_target
 
 ROOT=Path(__file__).resolve().parents[1]
 TOKEN='atlas-social-browser-test-token-at-least-32-chars'
@@ -40,7 +41,7 @@ async def main():
                 except Exception: await asyncio.sleep(.15)
             else:raise AssertionError('Atlas server did not start')
             async with async_playwright() as playwright:
-                browser=await playwright.chromium.launch(headless=True, executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+                browser=await playwright.chromium.launch(headless=True, **chromium_launch_kwargs(),args=['--no-sandbox'])
                 page=await browser.new_page(viewport={'width':1460,'height':900})
                 errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
                 payload={'provider':'GitHub Social Intelligence','subject':'SampleCoder', 'status':'found',
@@ -101,7 +102,7 @@ async def main():
                 await page.locator('#opsOutput').get_by_text('Review public profile before import').wait_for(timeout=8000)
                 await page.locator('#cancelTransform').click()
                 await page.locator('.atlas-console-icon[data-mode="close"]').click()
-                await page.screenshot(path='/mnt/data/atlas_social_v014_preview.png',full_page=True)
+                await page.screenshot(path=str(screenshot_target('atlas_social_v014_preview.png')),full_page=True)
                 assert not errors, errors
                 await browser.close()
         finally:

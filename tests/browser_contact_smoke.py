@@ -10,6 +10,7 @@ import tempfile
 from urllib.request import urlopen, Request
 from urllib.error import HTTPError
 from playwright.async_api import async_playwright
+from browser_runtime import chromium_launch_kwargs, screenshot_target
 
 ROOT=Path(__file__).resolve().parents[1]
 TOKEN='atlas-contact-browser-token-very-secret-1234'
@@ -35,7 +36,7 @@ async def main():
                 except Exception:await asyncio.sleep(.1)
             else:raise AssertionError('Could not start API')
             async with async_playwright() as p:
-                browser=await p.chromium.launch(headless=True,executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+                browser=await p.chromium.launch(headless=True,**chromium_launch_kwargs(),args=['--no-sandbox'])
                 page=await browser.new_page(viewport={'width':1460,'height':940},device_scale_factor=1)
                 errors=[];page.on('pageerror',lambda err:errors.append(str(err)))
                 async def bridge_fetch(path,opts):
@@ -119,7 +120,7 @@ async def main():
                 await page.locator('#fit').click()
                 await page.wait_for_function("document.querySelector('#syncState').textContent.startsWith('Saved to database')",timeout=8000)
                 await page.wait_for_timeout(2200)
-                await page.screenshot(path=str(Path('/mnt/data/atlas_contact_v013_preview.png')),full_page=True)
+                await page.screenshot(path=str(Path(str(screenshot_target('atlas_contact_v013_preview.png')))),full_page=True)
                 assert not errors,errors
                 await browser.close()
         finally:

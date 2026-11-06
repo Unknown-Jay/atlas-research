@@ -6,6 +6,9 @@ All tests are skipped locally if the explicit test connection is absent.
 """
 import os
 from sqlalchemy.engine import make_url
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from pathlib import Path
 import pytest
 
 TEST_URL = os.getenv('ATLAS_TEST_DATABASE_URL', '')
@@ -25,7 +28,8 @@ def test_postgres_persistence_and_optimistic_revision():
     with engine.connect() as conn:
         assert conn.execute(text('SELECT current_database()')).scalar_one() == 'atlas_test'
         # CI must run Alembic before test collection.
-        assert conn.execute(text('SELECT version_num FROM alembic_version')).scalar_one() == '0008'
+        head = ScriptDirectory.from_config(Config(str(Path(__file__).resolve().parents[1] / 'alembic.ini'))).get_current_head()
+        assert conn.execute(text('SELECT version_num FROM alembic_version')).scalar_one() == head
     headers = {}
     if os.environ.get('ATLAS_API_TOKEN'):
         headers['Authorization'] = 'Bearer ' + os.environ['ATLAS_API_TOKEN']

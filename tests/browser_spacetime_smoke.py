@@ -9,6 +9,7 @@ from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from playwright.async_api import async_playwright
+from browser_runtime import chromium_launch_kwargs, screenshot_target
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -16,7 +17,7 @@ from app.database import Base, get_db
 from app.main import app
 
 ROOT=Path(__file__).resolve().parents[1]
-SCREEN=Path(os.environ.get('ATLAS_V019_SCREENSHOT', str(Path(tempfile.gettempdir()) / 'atlas_v019_spacetime_preview.png')))
+SCREEN=Path(os.environ.get('ATLAS_V019_SCREENSHOT', str(screenshot_target('atlas_v019_spacetime_preview.png'))))
 
 async def run():
     token='local-temporal-testing-token-long-enough'
@@ -45,7 +46,7 @@ async def run():
                     snap=client.post(f'/api/projects/{pid}/snapshots',headers=headers,json={'name':'Initial state','projectVersion':2})
                     assert snap.status_code==201,snap.text
                     async with async_playwright() as p:
-                        browser=await p.chromium.launch(headless=True,
+                        browser=await p.chromium.launch(**chromium_launch_kwargs(), headless=True,
                             args=['--no-sandbox','--disable-dev-shm-usage'])
                         page=await browser.new_page(viewport={'width':1520,'height':950})
                         errors=[];page.on('pageerror',lambda e:errors.append(str(e)))

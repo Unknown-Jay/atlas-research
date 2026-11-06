@@ -12,6 +12,7 @@ import tempfile
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from playwright.async_api import async_playwright
+from browser_runtime import chromium_launch_kwargs, screenshot_target
 
 ROOT=Path(__file__).resolve().parents[1]
 TOKEN='atlas-advanced-temporary-browser-token-1234567890'
@@ -52,7 +53,7 @@ async def main():
                 'edges':[{'id':'e1','source':'org1','target':'ip1','label':'Associated network','confidence':'Documented'}]}
             request(f'/api/projects/{pid}','PUT',graph)
             async with async_playwright() as pw:
-                browser=await pw.chromium.launch(headless=True,executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+                browser=await pw.chromium.launch(headless=True,**chromium_launch_kwargs(),args=['--no-sandbox'])
                 page=await browser.new_page(viewport={'width':1440,'height':900})
                 errors=[]
                 page.on('pageerror',lambda err:errors.append(str(err)))
@@ -94,7 +95,7 @@ async def main():
                 await page.locator('[data-advtab=quality]').click()
                 await page.wait_for_function("document.querySelector('#advStatus').textContent.includes('metadata flags')")
                 assert 'documented without source' in (await page.locator('#advBody').inner_text()).lower()
-                await page.screenshot(path='/mnt/data/Atlas_v0_26_advanced_investigation_preview.png',full_page=True)
+                await page.screenshot(path=str(screenshot_target('Atlas_v0_26_advanced_investigation_preview.png')),full_page=True)
                 await page.locator('#advClose').click()
                 await page.locator('#entityList .entitybutton').filter(has_text='8.8.8.8').click()
                 await page.locator('.atlas-menu-button').filter(has_text='Research').click()

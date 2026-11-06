@@ -12,6 +12,7 @@ import tempfile
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 from playwright.async_api import async_playwright
+from browser_runtime import chromium_launch_kwargs, screenshot_target
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = 'atlas-intelligence-browser-token-at-least-32-chars'
@@ -45,7 +46,7 @@ async def main():
             else:
                 raise AssertionError('Atlas server startup failed')
             async with async_playwright() as pw:
-                browser = await pw.chromium.launch(headless=True, executable_path='/usr/bin/chromium',args=['--no-sandbox'])
+                browser = await pw.chromium.launch(headless=True, **chromium_launch_kwargs(),args=['--no-sandbox'])
                 page = await browser.new_page(viewport={'width':1440,'height':900})
                 errors = []
                 page.on('pageerror', lambda e: errors.append(str(e)))
@@ -92,11 +93,11 @@ async def main():
                 await page.get_by_role('menuitem',name='Intelligence Sources').click()
                 await page.locator('#atlasSourceProvider').select_option('gleif')
                 await page.locator('#atlasSourceValue').fill('Example Holdings Oy')
-                await page.screenshot(path='/mnt/data/Atlas_v0_24_source_dialog_preview.png', full_page=True)
+                await page.screenshot(path=str(screenshot_target('Atlas_v0_24_source_dialog_preview.png')), full_page=True)
                 await page.locator('#atlasSourceForm button[type=submit]').click()
                 await page.locator('.transformitem').first.wait_for(timeout=9000)
                 assert await page.locator('.transformitem').count()==1
-                await page.screenshot(path='/mnt/data/Atlas_v0_24_review_preview.png', full_page=True)
+                await page.screenshot(path=str(screenshot_target('Atlas_v0_24_review_preview.png')), full_page=True)
                 await page.locator('#commitTransform').click()
                 await page.wait_for_function("document.querySelector('#edgeCount').textContent==='1'", timeout=9000)
                 await page.wait_for_function("document.querySelector('#syncState').textContent.includes('Saved to database')", timeout=9000)
@@ -112,7 +113,7 @@ async def main():
                 await page.locator('#opsForm button[type=submit]').click()
                 await page.locator('#opsOutput').get_by_text('Review public-source findings before import').wait_for(timeout=9000)
                 await page.locator('.transformitem').first.wait_for()
-                await page.screenshot(path='/mnt/data/Atlas_v0_24_intelligence_sources_preview.png',full_page=True)
+                await page.screenshot(path=str(screenshot_target('Atlas_v0_24_intelligence_sources_preview.png')),full_page=True)
                 assert not errors, errors
                 await browser.close()
         finally:

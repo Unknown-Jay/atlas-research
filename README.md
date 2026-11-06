@@ -1,3 +1,15 @@
+## Atlas v0.30.0 — Reliability, Security & Performance Hardening
+
+**Operational maintenance release:** bounded streamed API writes (default 16 MiB),
+additional cross-origin response isolation, a credential-safe local Compose
+preflight, versioned container image, browser-smoke CI, and portable Chromium
+and screenshot handling in fourteen historical browser tests. PostgreSQL
+integration tests now verify Alembic's **current head**, avoiding hardcoded
+migration-revision failures. These safeguards do not change the database
+schema, graph data, or optional AI/provider configuration. Before Docker
+startup run `python3 -m scripts.local_preflight --env-file .env`. See
+[`docs/RELIABILITY_SECURITY_PERFORMANCE_V030.md`](docs/RELIABILITY_SECURITY_PERFORMANCE_V030.md).
+
 ## Atlas v0.29.3 — Evidence Provenance & Audit Trail
 
 **Cases → Evidence provenance** (or `case provenance`) provides project-scoped audit events, SHA-256 fingerprints for saved entities, relationships, sources and observations, and user-created integrity checkpoints linked into a locally stored hash chain. Structured `.md`, `.txt`, and `.json` report exports now include per-record hashes of original saved evidence. Checkpoints are not external signatures or certified chain of custody. Requires new **Alembic migration `0008`** (run automatically by Docker startup); back up the database before upgrading. No OpenAI API key is required. See [`docs/EVIDENCE_PROVENANCE_AUDIT_V029_3.md`](docs/EVIDENCE_PROVENANCE_AUDIT_V029_3.md).

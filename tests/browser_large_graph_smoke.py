@@ -12,13 +12,14 @@ from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from playwright.async_api import async_playwright
+from browser_runtime import chromium_launch_kwargs, screenshot_target
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from app.database import Base,get_db
 from app.main import app
 ROOT=Path(__file__).resolve().parents[1]
-SCREEN=Path(os.environ.get('ATLAS_V023_SCREENSHOT','/mnt/data/atlas_v023_large_graph_preview.png'))
+SCREEN=Path(os.environ.get('ATLAS_V023_SCREENSHOT',str(screenshot_target('atlas_v023_large_graph_preview.png'))))
 
 
 def synthetic_graph(n=1000,m=3500):
@@ -62,7 +63,7 @@ async def run():
          answer=client.put(f'/api/projects/{pid}',headers=headers,json=graph)
          assert answer.status_code==200,answer.text
          async with async_playwright() as p:
-          browser=await p.chromium.launch(executable_path='/usr/bin/chromium',headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
+          browser=await p.chromium.launch(**chromium_launch_kwargs(),headless=True,args=['--no-sandbox','--disable-dev-shm-usage'])
           page=await browser.new_page(viewport={'width':1650,'height':1000},device_scale_factor=1)
           errors=[];page.on('pageerror',lambda err:errors.append(str(err)))
           async def bridge(path,opts):
