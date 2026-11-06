@@ -115,7 +115,7 @@ def test_owner_session_auth_csrf_logout_and_audit(owner):
     assert client.get('/api/admin/status').status_code == 401
     with factory() as db:
         events = db.scalars(select(AuditEvent).where(AuditEvent.project_id == 'system')).all()
-        assert [e.operation for e in events] == ['owner_login', 'owner_logout']
+        assert [e.operation for e in events] == ['owner_login_denied', 'owner_login', 'owner_logout']
         assert db.scalar(select(AdminSession.id)) is not None
         assert PASSWORD not in str(events)
 

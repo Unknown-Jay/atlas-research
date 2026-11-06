@@ -89,6 +89,38 @@ class AdminSession(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    mfa_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
+class OwnerMFA(Base):
+    """Owner TOTP seed, encrypted with an operator-owned server key."""
+    __tablename__ = 'owner_mfa'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    secret_enc: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    pending_secret_enc: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    last_counter: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class UserMFA(Base):
+    """Individually enrolled user TOTP seed; off until user confirms setup."""
+    __tablename__ = 'user_mfa'
+    user_id: Mapped[str] = mapped_column(ForeignKey('access_users.id', ondelete='CASCADE'), primary_key=True)
+    secret_enc: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    pending_secret_enc: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    last_counter: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class MFARecoveryCode(Base):
+    """Only hashed one-time codes; subject and digest are checked atomically."""
+    __tablename__ = 'mfa_recovery_codes'
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    subject_kind: Mapped[str] = mapped_column(String(8), nullable=False)
+    subject_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class EvidenceCheckpoint(Base):
@@ -274,6 +306,8 @@ class AccessSession(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    mfa_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
 class ProjectGrant(Base):

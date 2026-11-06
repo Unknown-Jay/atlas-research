@@ -508,3 +508,10 @@ merging, external provider calls, new API keys, or database migration are involv
 not per-user/per-project access controls. Comparisons only involve the selected
 pair; this is not multi-tenant isolation. See
 [`docs/CROSS_INVESTIGATION_COMPARISON_V029_5.md`](docs/CROSS_INVESTIGATION_COMPARISON_V029_5.md).
+
+
+### v0.30.6 — Optional authenticator MFA and Security Center
+
+Owner accounts can enroll TOTP MFA in `/admin`, and individual users can enroll in `/account`.
+See `docs/MFA_SESSION_SECURITY_V030_6.md` for deployment, recovery, and migration instructions.
+MFA is opt-in; the server-side encryption key is separate from the database backup.

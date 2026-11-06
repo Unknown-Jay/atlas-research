@@ -20,6 +20,8 @@ from .models import AccessUser, AccessSession, ProjectGrant, AuditEvent
 
 ACCESS_COOKIE = 'atlas_access_session'
 SESSION_AGE = timedelta(hours=8)
+IDLE_TIMEOUT = timedelta(minutes=30)
+LAST_SEEN_WRITE_INTERVAL = timedelta(minutes=1)
 USER_ROLES = frozenset({'operator', 'analyst', 'viewer'})
 GRANT_ROLES = frozenset({'viewer', 'editor'})
 USERNAME = re.compile(r'^[a-z][a-z0-9_.-]{2,47}$')
@@ -64,14 +66,15 @@ def grant_view(grant: ProjectGrant) -> dict:
     return {'userId': grant.user_id, 'projectId': grant.project_id, 'role': grant.role}
 
 
-def make_session(db: Session, user: AccessUser) -> tuple[str, str, AccessSession]:
+def make_session(db: Session, user: AccessUser, *, mfa_verified: bool = False) -> tuple[str, str, AccessSession]:
     token = secrets.token_hex(32)
     csrf = hmac.new(bytes.fromhex(token), b'atlas-access-csrf-v1', 'sha256').hexdigest()
     now = datetime.now(timezone.utc)
     row = AccessSession(id=hash_secret(token), user_id=user.id,
                         csrf_sha256=hash_secret(csrf),
                         credential_fingerprint=hashlib.sha256(user.password_hash.encode()).hexdigest(),
-                        created_at=now, expires_at=now + SESSION_AGE)
+                        created_at=now, expires_at=now + SESSION_AGE,
+                        last_seen_at=now, mfa_verified=mfa_verified)
     db.add(row)
     audit(db, 'user_login', user.username)
     db.commit()
@@ -94,14 +97,22 @@ def access_identity(request: Request, db: Session) -> tuple[AccessUser, AccessSe
     if len(raw) != 64 or not re.fullmatch(r'[0-9a-f]{64}', raw):
         raise HTTPException(401, 'Individual user login required')
     row = db.get(AccessSession, hash_secret(raw))
-    if row is None or row.revoked_at is not None or stamp(row.expires_at) <= datetime.now(timezone.utc):
+    now = datetime.now(timezone.utc)
+    if (row is None or row.revoked_at is not None or stamp(row.expires_at) <= now or
+            (row.last_seen_at is not None and stamp(row.last_seen_at) + IDLE_TIMEOUT <= now)):
         raise HTTPException(401, 'User session expired or revoked')
     user = db.get(AccessUser, row.user_id)
     if user is None or not user.enabled:
         raise HTTPException(401, 'User account is disabled')
     fingerprint = hashlib.sha256(user.password_hash.encode()).hexdigest()
+    from .mfa import is_enabled
     if not hmac.compare_digest(fingerprint, row.credential_fingerprint):
         raise HTTPException(401, 'User password has changed; sign in again')
+    if is_enabled(db, user.id) and not row.mfa_verified:
+        raise HTTPException(401, 'MFA enrollment requires a fresh sign-in')
+    if row.last_seen_at is None or stamp(row.last_seen_at) + LAST_SEEN_WRITE_INTERVAL < now:
+        row.last_seen_at = now
+        db.commit()
     csrf = hmac.new(bytes.fromhex(raw), b'atlas-access-csrf-v1', 'sha256').hexdigest()
     return user, row, csrf
 
