@@ -2938,16 +2938,33 @@ function monAlertRow(row){
    await api(monPath('monitor-notifications/'+encodeURIComponent(row.id)+'/read'),{method:'POST'});await monRefresh()
   }catch(e){monSay(e.message)}}));
  if(row.read){actions.append(monB('Reopen review',async()=>{try{
-   await api(monPath('monitor-notifications/'+encodeURIComponent(row.id)+'/review'),{method:'POST',body:JSON.stringify({reviewed:false,expectedReviewed:true,note:''})});await monRefresh()
+   await api(monPath('monitor-notifications/'+encodeURIComponent(row.id)+'/review'),{method:'POST',body:JSON.stringify({reviewed:false,expectedReviewed:true,expectedRevision:row.reviewRevision,note:''})});await monRefresh()
   }catch(e){monSay(e.message)}}));}
  else actions.append(monB('Review with note…',()=>{
    if(card.querySelector('.atlas-mon-review'))return;
    const form=monE('div','atlas-mon-review');const note=monE('textarea');note.maxLength=500;note.rows=3;note.placeholder='Record the investigation relevance and any verification limitations (required)';
    const save=monB('Save review',async()=>{if(!note.value.trim()){monSay('A review note is required');return}
-    try{await api(monPath('monitor-notifications/'+encodeURIComponent(row.id)+'/review'),{method:'POST',body:JSON.stringify({reviewed:true,expectedReviewed:false,note:note.value.trim()})});await monRefresh()}
+    try{await api(monPath('monitor-notifications/'+encodeURIComponent(row.id)+'/review'),{method:'POST',body:JSON.stringify({reviewed:true,expectedReviewed:false,expectedRevision:row.reviewRevision,note:note.value.trim()})});await monRefresh()}
     catch(e){monSay('Review failed: '+e.message)}},'primary');
    form.append(note,save);left.append(form);note.focus();
   }));
+ // Each transition has an independent immutable record; v0.31.3 notes are not retroactively reconstructed.
+ actions.append(monB('Review history',async()=>{
+   const old=left.querySelector('.atlas-mon-review-history');if(old){old.remove();return}
+   const box=monE('div','atlas-mon-review-history');box.append(monE('small','','Loading review history…'));left.append(box);
+   try{
+     const events=await api(monPath('monitor-notifications/'+encodeURIComponent(row.id)+'/reviews?limit=30'));
+     box.replaceChildren(monE('strong','','Review timeline'));
+     if(!events.length)box.append(monE('small','','No review events have been recorded since v0.31.4.'));
+     for(const event of events){
+       const entry=monE('div','atlas-mon-history-entry');
+       entry.append(monE('small','',`${event.createdAt} · ${event.action} · reviewer ${event.reviewerId} · revision ${event.revision}`));
+       if(event.note)entry.append(monE('small','','Note: '+event.note));
+       box.append(entry);
+     }
+     if(events.length===30)box.append(monE('small','','Showing the latest 30 review events.'));
+   }catch(err){box.replaceChildren(monE('small','atlas-mon-error','History unavailable: '+err.message))}
+ }));
  card.append(left,actions);return card;
 }
 function monDrawDashboard(){
