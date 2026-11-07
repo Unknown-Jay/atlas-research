@@ -1,3 +1,7 @@
+## Atlas v0.31.6 — Evidence Verification & Graph Promotion Approval Gate
+
+**Monitoring → Evidence verification** adds append-only analyst assessments, independent-reference notes, citation-digest checks, and a separately reviewed graph-promotion proposal queue. A proposal approval does **not** create graph facts or mutate nodes/edges. Migration **`0021`** requires a verified PostgreSQL backup and isolated restore drill. See [v0.31.6 guide](docs/MONITOR_VERIFICATION_PROMOTION_V031_6.md).
+
 ## Atlas v0.31.5 — Monitoring-to-Evidence Citations
 
 **Monitoring → Capture evidence citation** lets an authorized analyst preserve an explicitly reviewed monitoring change as a case-scoped, immutable citation containing the original source URL, observed change, review revision, review note, analyst limitations, and SHA-256 snapshot digest. Citations survive monitor deletion and remain accessible from the case API. This records what the provider reported; it does **not** independently verify the change, fetch arbitrary URLs, create graph facts, or import a file into Evidence Vault. Migration **`0020`** requires a verified PostgreSQL backup and isolated restore drill. See [v0.31.5 release guide](docs/MONITORING_EVIDENCE_CITATIONS_V031_5.md).
