@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from .database import get_db
 from .version import VERSION
-from .models import Project, Node, Edge, EntityMerge, TransformRun, ProjectGrant, AccessUser, AuditEvent, EvidenceCheckpoint, WorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
+from .models import Project, Node, Edge, EntityMerge, TransformRun, ProjectGrant, AccessUser, AuditEvent, EvidenceCheckpoint, WorkflowRun, VisualWorkflow, VisualWorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
 from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, GraphPathsExploreQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest, DataImportRequest, CommitDataImport, CreateEvidenceCheckpoint
 from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring, job_queue, intelligence_sources, commercial_intelligence, advanced_investigation, osint_transforms, infrastructure_intel, evidence_correlation, investigation_briefing, analysis_workspace, historical_intelligence, cross_investigation
 from .contact_intel import inspect_email, inspect_phone
@@ -27,7 +27,7 @@ from .social_intel import inspect_username
 from .analysis import analyze_project
 from .graph_intelligence import intelligence_overview, intelligence_path, intelligence_shared
 from .path_exploration import explore_paths
-from . import entity_resolution, transform_hub
+from . import entity_resolution, transform_hub, visual_workflows
 from .assistant import ai_status, build_context, call_ai
 from .case_reports import build_report
 from .structured_reports import StructuredReportRequest, generate_structured_report
@@ -566,6 +566,165 @@ async def run_installed_transform(project_id: str, payload: transform_hub.HubExe
     return result
 
 
+# ============== v0.31.0 Visual Investigation Workflow Builder ==============
+def visual_workflow_dict(record: VisualWorkflow) -> dict:
+    return {'id': record.id, 'name': record.name, 'seedType': record.seed_type,
+            'steps': record.steps, 'version': record.version,
+            'updatedAt': record.updated_at.isoformat() if record.updated_at else None}
+
+
+def _visual_definition(db: Session, project_id: str, workflow_id: str) -> VisualWorkflow:
+    flow = db.get(VisualWorkflow, workflow_id)
+    if flow is None or flow.project_id != project_id:
+        raise HTTPException(404, 'Workflow not found')
+    return flow
+
+
+@app.post('/api/projects/{project_id}/visual-workflows/plan')
+def visual_workflow_plan(project_id: str, payload: visual_workflows.PlanDefinition,
+                         db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    return visual_workflows.validated_plan(payload)
+
+
+@app.get('/api/projects/{project_id}/visual-workflows')
+def list_visual_workflows(project_id: str, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    rows = db.scalars(select(VisualWorkflow).where(VisualWorkflow.project_id == project_id)
+                      .order_by(VisualWorkflow.updated_at.desc()).limit(50)).all()
+    return [visual_workflow_dict(row) for row in rows]
+
+
+@app.post('/api/projects/{project_id}/visual-workflows', status_code=201)
+def create_visual_workflow(project_id: str, payload: visual_workflows.DefinitionInput,
+                            request: Request, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    plan = visual_workflows.validated_plan(payload)
+    count = db.scalar(select(func.count()).select_from(VisualWorkflow)
+                      .where(VisualWorkflow.project_id == project_id))
+    if count >= 30:
+        raise HTTPException(429, 'Maximum 30 visual workflows per investigation')
+    flow = VisualWorkflow(id=str(uuid.uuid4()), project_id=project_id, name=plan['name'],
+                          seed_type=payload.seedType, steps=[s.model_dump() for s in payload.steps],
+                          version=1, actor_user_id=getattr(request.state, 'access_user_id', None))
+    db.add(flow)
+    db.add(AuditEvent(operation='visual_flow_saved', project_id=project_id, details=f'flow={flow.id}'))
+    db.commit()
+    return visual_workflow_dict(flow)
+
+
+@app.put('/api/projects/{project_id}/visual-workflows/{workflow_id}')
+def update_visual_workflow(project_id: str, workflow_id: str,
+                            payload: visual_workflows.SaveDefinition,
+                            request: Request, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    if payload.expectedVersion is None:
+        raise HTTPException(422, 'Expected definition version is required')
+    plan = visual_workflows.validated_plan(payload)
+    # Atomic compare-and-swap to prevent two editors overwriting one another.
+    changed = db.execute(update(VisualWorkflow).where(VisualWorkflow.id == workflow_id,
+        VisualWorkflow.project_id == project_id,
+        VisualWorkflow.version == payload.expectedVersion).values(
+            name=plan['name'], seed_type=payload.seedType,
+            steps=[s.model_dump() for s in payload.steps],
+            version=VisualWorkflow.version + 1,
+            actor_user_id=getattr(request.state, 'access_user_id', None),
+            updated_at=datetime.now(timezone.utc)))
+    if changed.rowcount != 1:
+        _visual_definition(db, project_id, workflow_id)
+        raise HTTPException(409, 'Workflow definition changed; reload before saving')
+    db.add(AuditEvent(operation='visual_flow_updated', project_id=project_id,
+                      details=f'flow={workflow_id}'))
+    db.commit()
+    return visual_workflow_dict(_visual_definition(db, project_id, workflow_id))
+
+
+@app.delete('/api/projects/{project_id}/visual-workflows/{workflow_id}')
+def delete_visual_workflow(project_id: str, workflow_id: str, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    flow = _visual_definition(db, project_id, workflow_id)
+    existing = db.scalar(select(func.count()).select_from(VisualWorkflowRun)
+                         .where(VisualWorkflowRun.workflow_id == workflow_id))
+    if existing:
+        raise HTTPException(409, 'This workflow has execution history; retain it for provenance')
+    db.delete(flow)
+    db.add(AuditEvent(operation='visual_flow_deleted', project_id=project_id, details=f'flow={workflow_id}'))
+    db.commit()
+    return {'deleted': True}
+
+
+@app.get('/api/projects/{project_id}/visual-workflows/{workflow_id}/runs')
+def list_visual_workflow_runs(project_id: str, workflow_id: str,
+                               db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    _visual_definition(db, project_id, workflow_id)
+    rows = db.scalars(select(VisualWorkflowRun).where(VisualWorkflowRun.workflow_id == workflow_id,
+        VisualWorkflowRun.project_id == project_id)
+        .order_by(VisualWorkflowRun.created_at.desc()).limit(15)).all()
+    return [{'id': r.id, 'createdAt': r.created_at.isoformat(), 'workflowVersion': r.workflow_version,
+             'projectVersion': r.project_version, 'seedId': r.seed_id,
+             'findingCount': r.result['findingCount'], 'providerCalls': r.result['providerCalls']}
+            for r in rows]
+
+
+@app.get('/api/projects/{project_id}/visual-workflows/{workflow_id}/runs/{run_id}')
+def read_visual_workflow_run(project_id: str, workflow_id: str, run_id: str,
+                              db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    row = db.get(VisualWorkflowRun, run_id)
+    if row is None or row.project_id != project_id or row.workflow_id != workflow_id:
+        raise HTTPException(404, 'Run not found')
+    return {'id': row.id, 'workflowId': workflow_id, 'seedId': row.seed_id,
+            'projectVersion': row.project_version, 'workflowVersion': row.workflow_version,
+            **row.result}
+
+
+@app.post('/api/projects/{project_id}/visual-workflows/{workflow_id}/execute',
+          dependencies=[Depends(rate_limit)])
+async def execute_visual_workflow(project_id: str, workflow_id: str,
+                                   payload: visual_workflows.ExecuteDefinition,
+                                   request: Request, db: Session = Depends(get_db)):
+    project = require_project(db, project_id)
+    flow = _visual_definition(db, project_id, workflow_id)
+    if project.version != payload.projectVersion:
+        raise HTTPException(409, 'Investigation changed; refresh before running')
+    seed = db.get(Node, (project_id, payload.nodeId))
+    if seed is None:
+        raise HTTPException(404, 'Starting entity not found')
+    if seed.type != flow.seed_type:
+        raise HTTPException(422, 'Starting entity type does not match workflow')
+    captured = {'projectId': project_id, 'id': seed.id, 'label': seed.label, 'type': seed.type}
+    revision = flow.version
+    definition = {'name': flow.name, 'seedType': flow.seed_type, 'steps': flow.steps}
+    actor_id = getattr(request.state, 'access_user_id', None) if access_mode() == 'users' else None
+    def guard():
+        db.expire_all()
+        if access_mode() == 'users':
+            actor = db.get(AccessUser, actor_id) if actor_id else None
+            if not actor or not actor.enabled:
+                raise HTTPException(403, 'Research account no longer has access')
+            check_project(db, actor, project_id, write=True)
+        current = db.get(Project, project_id)
+        node = db.get(Node, (project_id, payload.nodeId))
+        current_flow = db.get(VisualWorkflow, workflow_id)
+        if (current is None or current.version != payload.projectVersion
+                or node is None or node.label != captured['label'] or node.type != captured['type']
+                or current_flow is None or current_flow.version != revision):
+            raise HTTPException(409, 'Graph or workflow changed during execution; discard results and retry')
+    guard()
+    result = await visual_workflows.execute(definition, seed=captured, guard=guard)
+    guard()
+    row = VisualWorkflowRun(id=str(uuid.uuid4()), project_id=project_id, workflow_id=workflow_id,
+                            actor_user_id=actor_id, workflow_version=revision,
+                            project_version=payload.projectVersion, seed_id=seed.id, result=result)
+    db.add(row)
+    db.add(AuditEvent(operation='visual_flow_run', project_id=project_id,
+                      details=f'flow={workflow_id} calls={result["providerCalls"]}'))
+    db.commit()
+    return {'id': row.id, 'workflowId': workflow_id, 'seedId': seed.id,
+            'projectVersion': payload.projectVersion, 'workflowVersion': revision, **result}
+
+
 @app.post("/api/transforms/username-discovery", dependencies=[Depends(rate_limit)])
 async def discover_public_username(payload: osint_transforms.UsernameDiscoveryQuery):
     return await osint_transforms.username_discovery(payload.username)
@@ -709,7 +868,7 @@ def delete_project(project_id: str, payload: DeleteProjectRequest, db: Session =
         raise HTTPException(409, 'Cancel active workflows before deleting this investigation')
     # Explicit child cleanup makes SQLite test behavior independent of FK PRAGMA;
     # PostgreSQL also has cascade constraints as a second safety net.
-    for table in (WorkflowRun, BackgroundJob, EntityMerge, CaseSnapshot, CaseCollection, CaseSource, EvidenceCheckpoint, MonitorNotification, MonitorCheck, ResearchMonitor):
+    for table in (WorkflowRun, VisualWorkflow, VisualWorkflowRun, BackgroundJob, EntityMerge, CaseSnapshot, CaseCollection, CaseSource, EvidenceCheckpoint, MonitorNotification, MonitorCheck, ResearchMonitor):
         db.execute(delete(table).where(table.project_id == project_id))
     db.delete(project)
     db.add(AuditEvent(operation='project_deleted', project_id=project_id,
