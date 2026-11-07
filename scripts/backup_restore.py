@@ -42,7 +42,22 @@ def _run(args: list[str], *, check: bool = True, timeout: int = 180) -> subproce
         raise BackupError(f'External tool unavailable or timed out: {args[0]}') from exc
     if check and result.returncode:
         # Avoid echoing arbitrary database content or secrets from process output.
-        raise BackupError(f'External command failed ({args[0]}, exit {result.returncode})')
+        operation = args[0]
+        if args[0] == 'docker' and len(args) > 1:
+            if args[1] == 'run':
+                operation = 'docker disposable-container launch'
+            elif args[1] == 'exec' and len(args) > 3:
+                if args[3] == 'pg_restore':
+                    operation = 'docker pg_restore'
+                elif args[3] == 'psql':
+                    statement = args[-1]
+                    if 'SELECT version_num FROM alembic_version' in statement:
+                        operation = 'docker restored-revision query'
+                    elif 'SELECT (SELECT count(*) FROM projects)' in statement:
+                        operation = 'docker restored-record-count query'
+                    else:
+                        operation = 'docker psql'
+        raise BackupError(f'External command failed ({operation}, exit {result.returncode})')
     return result
 
 
