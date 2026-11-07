@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from .database import get_db
 from .version import VERSION
-from .models import Project, Node, Edge, EntityMerge, TransformRun, ProjectGrant, AccessUser, AuditEvent, EvidenceCheckpoint, WorkflowRun, VisualWorkflow, VisualWorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
+from .models import EvidenceCapture, Project, Node, Edge, EntityMerge, TransformRun, ProjectGrant, AccessUser, AuditEvent, EvidenceCheckpoint, WorkflowRun, VisualWorkflow, VisualWorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
 from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, GraphPathsExploreQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest, DataImportRequest, CommitDataImport, CreateEvidenceCheckpoint
 from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring, job_queue, intelligence_sources, commercial_intelligence, advanced_investigation, osint_transforms, infrastructure_intel, evidence_correlation, investigation_briefing, analysis_workspace, historical_intelligence, cross_investigation
 from .contact_intel import inspect_email, inspect_phone
@@ -27,7 +27,7 @@ from .social_intel import inspect_username
 from .analysis import analyze_project
 from .graph_intelligence import intelligence_overview, intelligence_path, intelligence_shared
 from .path_exploration import explore_paths
-from . import entity_resolution, transform_hub, visual_workflows
+from . import entity_resolution, transform_hub, visual_workflows, evidence_capture
 from .assistant import ai_status, build_context, call_ai
 from .case_reports import build_report
 from .structured_reports import StructuredReportRequest, generate_structured_report
@@ -868,7 +868,7 @@ def delete_project(project_id: str, payload: DeleteProjectRequest, db: Session =
         raise HTTPException(409, 'Cancel active workflows before deleting this investigation')
     # Explicit child cleanup makes SQLite test behavior independent of FK PRAGMA;
     # PostgreSQL also has cascade constraints as a second safety net.
-    for table in (WorkflowRun, VisualWorkflow, VisualWorkflowRun, BackgroundJob, EntityMerge, CaseSnapshot, CaseCollection, CaseSource, EvidenceCheckpoint, MonitorNotification, MonitorCheck, ResearchMonitor):
+    for table in (EvidenceCapture, WorkflowRun, VisualWorkflow, VisualWorkflowRun, BackgroundJob, EntityMerge, CaseSnapshot, CaseCollection, CaseSource, EvidenceCheckpoint, MonitorNotification, MonitorCheck, ResearchMonitor):
         db.execute(delete(table).where(table.project_id == project_id))
     db.delete(project)
     db.add(AuditEvent(operation='project_deleted', project_id=project_id,
@@ -999,11 +999,61 @@ def create_case_source(project_id: str, payload: CreateSourceRequest, db: Sessio
     return {'id': record.id, 'title': record.title}
 
 
+# ============== v0.31.1 Evidence Vault (analyst-supplied files only) ==============
+@app.get('/api/projects/{project_id}/evidence-captures')
+def list_evidence_captures(project_id: str, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    rows = db.scalars(select(EvidenceCapture).where(EvidenceCapture.project_id == project_id)
+                      .order_by(EvidenceCapture.created_at.desc())).all()
+    return [evidence_capture.view(row) for row in rows]
+
+
+@app.post('/api/projects/{project_id}/evidence-captures', status_code=201)
+def create_evidence_capture(project_id: str, payload: evidence_capture.CaptureInput,
+                            request: Request, db: Session = Depends(get_db)):
+    project = require_project(db, project_id)
+    return evidence_capture.create(db, project, payload,
+        actor_id=getattr(request.state, 'access_user_id', None) or '')
+
+
+@app.get('/api/projects/{project_id}/evidence-captures/manifest')
+def evidence_capture_manifest(project_id: str, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    rows = db.scalars(select(EvidenceCapture).where(EvidenceCapture.project_id == project_id)
+                      .order_by(EvidenceCapture.created_at.asc(), EvidenceCapture.id.asc())).all()
+    return evidence_capture.manifest(rows)
+
+
+@app.get('/api/projects/{project_id}/evidence-captures/{capture_id}/verify')
+def verify_evidence_capture(project_id: str, capture_id: str, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    row = evidence_capture.get_capture(db, project_id, capture_id)
+    return {'id': row.id, **evidence_capture.verify(row)}
+
+
+@app.get('/api/projects/{project_id}/evidence-captures/{capture_id}/content')
+def download_evidence_capture(project_id: str, capture_id: str, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    row = evidence_capture.get_capture(db, project_id, capture_id)
+    if not evidence_capture.verify(row)['verified']:
+        raise HTTPException(409, 'Stored evidence failed SHA-256 integrity verification')
+    extension = evidence_capture.MEDIA[row.media_type]
+    # Never render user-provided HTML, SVG or an image inline in Atlas's origin.
+    return Response(content=row.content, media_type='application/octet-stream', headers={
+        'Content-Disposition': f'attachment; filename="atlas-evidence-{row.id}{extension}"',
+        'X-Atlas-Content-SHA256': row.content_sha256,
+        'Content-Security-Policy': 'sandbox',
+        'X-Content-Type-Options': 'nosniff',
+    })
+
+
 @app.get('/api/projects/{project_id}/report')
 def report_case(project_id: str, db: Session = Depends(get_db)):
     project = get_project(db, project_id)
     source_rows = db.scalars(select(CaseSource).where(CaseSource.project_id == project_id)).all()
-    return build_report(project, source_rows)
+    capture_rows = db.scalars(select(EvidenceCapture).where(EvidenceCapture.project_id == project_id)
+                             .order_by(EvidenceCapture.created_at.asc())).all()
+    return build_report(project, source_rows, capture_rows)
 
 
 @app.get('/api/projects/{project_id}/provenance')

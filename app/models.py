@@ -1,6 +1,6 @@
 """Normalized research entities, links and import audit."""
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Float, String, Text, JSON, UniqueConstraint, Index
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Float, String, Text, JSON, UniqueConstraint, Index, LargeBinary
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from .database import Base
 
@@ -240,6 +240,34 @@ class CaseSource(Base):
     observed_at: Mapped[str] = mapped_column(String(50), default='', nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
+
+
+class EvidenceCapture(Base):
+    """Immutable, analyst-supplied source bytes and collection metadata.
+
+    The stored digest is an integrity check, NOT a cryptographic attestation of
+    the remote website, collection clock or collector's assertions.
+    """
+    __tablename__ = 'evidence_captures'
+    __table_args__ = (Index('ix_evidence_captures_project_created', 'project_id', 'created_at'),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'), nullable=False)
+    source_id: Mapped[str] = mapped_column(String(36), nullable=False, default='')
+    entity_refs: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    source_url: Mapped[str] = mapped_column(String(1000), nullable=False, default='')
+    citation: Mapped[str] = mapped_column(String(600), nullable=False, default='')
+    notes: Mapped[str] = mapped_column(String(1200), nullable=False, default='')
+    observed_at: Mapped[str] = mapped_column(String(50), nullable=False, default='')
+    actor_user_id: Mapped[str] = mapped_column(String(36), nullable=False, default='')
+    collection_method: Mapped[str] = mapped_column(String(24), nullable=False)
+    original_filename: Mapped[str] = mapped_column(String(120), nullable=False, default='')
+    media_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    content_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    metadata_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
 class TemporalObservation(Base):
     """Analyst-entered dated/geolocated observation, independent of graph placement."""

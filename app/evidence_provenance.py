@@ -14,7 +14,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .models import (AuditEvent, CaseSource, EvidenceCheckpoint, Project,
+from .models import (AuditEvent, CaseSource, EvidenceCapture, EvidenceCheckpoint, Project,
                      TemporalObservation)
 
 MAX_CHECKPOINTS = 100
@@ -65,6 +65,10 @@ def record_payload(kind, record):
                     entityIds=sorted(record.entity_ids or []), confidence=record.confidence,
                     citation=record.citation, sourceUrl=record.source_url,
                     notes=record.notes, recordedAt=_instant(record.recorded_at))
+    if kind == 'capture':
+        from .evidence_capture import metadata
+        return {**metadata(record), 'metadataSha256': record.metadata_sha256,
+                'actualContentSha256': sha256(record.content).hexdigest()}
     if kind == 'run':
         return dict(id=record.id, ordinal=record.ordinal, provider=record.provider,
                     subject=record.subject, count=record.count, at=record.at)
@@ -75,12 +79,15 @@ def record_digest(kind, record):
     return _hash({'kind': kind, 'record': record_payload(kind, record)})
 
 
-def evidence_manifest(project: Project, sources, observations):
+def evidence_manifest(project: Project, sources, observations, captures=None):
     """Hash a deterministic, complete view of the current saved evidence."""
     groups = (
         ('node', project.nodes), ('edge', project.edges),
         ('source', sources), ('observation', observations), ('run', project.runs),
     )
+    # Preserve pre-v0.31.1 canonical hashes when no captures are present.
+    if captures:
+        groups += (('capture', captures),)
     entries = sorted(({'kind': kind, 'id': str(row.id), 'sha256': record_digest(kind, row)}
                       for kind, records in groups for row in records),
                      key=lambda row: (row['kind'], row['id']))
@@ -96,7 +103,9 @@ def load_manifest(db: Session, project: Project):
     sources = db.scalars(select(CaseSource).where(CaseSource.project_id == project.id)).all()
     observations = db.scalars(select(TemporalObservation).where(
         TemporalObservation.project_id == project.id)).all()
-    return evidence_manifest(project, sources, observations)
+    captures = db.scalars(select(EvidenceCapture).where(
+        EvidenceCapture.project_id == project.id)).all()
+    return evidence_manifest(project, sources, observations, captures)
 
 
 def _chain_payload(checkpoint):
