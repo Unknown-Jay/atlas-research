@@ -111,6 +111,8 @@ async def run():
                         assert client.get(f'/api/projects/{pid}',headers=headers).json()['version']==2
                         assert len(client.get(f'/api/projects/{pid}/monitor-notifications',headers=headers).json())==1
                         assert client.get(f'/api/projects/{pid}/monitoring/dashboard',headers=headers).json()['unreviewedCount']==1
+                        await page.get_by_role('tab',name='Graph promotions').click()
+                        await page.get_by_text('No evidence promotion proposals recorded.').wait_for(timeout=7000)
                         assert not errors,errors
                         await browser.close()
                         print('PASS Monitoring dashboard: high-priority change, review note, reopen, history, graph unchanged')
