@@ -1,0 +1,20 @@
+/* Atlas v0.31.1 — Evidence Vault */
+.atlas-vault-backdrop{position:fixed;inset:0;z-index:110;background:#030914d9;display:flex;justify-content:center;align-items:center;padding:16px}
+.atlas-vault-dialog{width:min(880px,100%);max-height:94vh;overflow:auto;border:1px solid #38637a;border-radius:14px;background:linear-gradient(160deg,#122536,#0b1727);box-shadow:0 20px 90px #000b;padding:22px;color:#e8f8f9}
+.atlas-vault-header{display:flex;align-items:start;justify-content:space-between;border-bottom:1px solid #375368;margin-bottom:16px;padding-bottom:10px}
+.atlas-vault-header small{font:700 10px var(--mono,monospace);letter-spacing:1.4px;color:#66d6ca}
+.atlas-vault-header h2{font-size:22px;margin:2px 0}
+.atlas-vault-header button{border:0;background:none;color:#e7f2f7;font-size:28px;line-height:1}
+.atlas-vault-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}
+.atlas-vault-grid label{display:grid;gap:5px;font-size:12px;color:#b9dae7;min-width:0}
+.atlas-vault-grid .atlas-vault-full{grid-column:1/-1}
+.atlas-vault-grid textarea{resize:vertical;min-height:80px}
+.atlas-vault-actions,.atlas-vault-item-actions{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+#atlasVaultMessage{font-size:12px;color:#7bddd0;min-height:18px;overflow-wrap:anywhere}
+.atlas-vault-dialog h3{font-size:15px;margin:20px 0 10px}
+.atlas-vault-list{display:grid;gap:10px}
+.atlas-vault-item{display:grid;gap:6px;border:1px solid #304a5c;background:#102335;border-radius:10px;padding:12px}
+.atlas-vault-item strong{font-size:14px}.atlas-vault-item small{font-size:11px;color:#95afc1}
+.atlas-vault-item code{font-size:11px;color:#a2eadf;white-space:normal;overflow-wrap:anywhere}
+.atlas-vault-item p{margin:0;overflow-wrap:anywhere}
+@media(max-width:630px){.atlas-vault-grid{grid-template-columns:1fr}.atlas-vault-dialog{padding:14px}.atlas-vault-actions .button{flex:1}}
