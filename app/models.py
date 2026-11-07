@@ -348,6 +348,10 @@ class MonitorNotification(Base):
     check_id: Mapped[str] = mapped_column(ForeignKey('monitor_checks.id', ondelete='CASCADE'), nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    priority: Mapped[str] = mapped_column(String(12), default='medium', nullable=False)
+    review_note: Mapped[str] = mapped_column(String(500), default='', nullable=False)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reviewed_by: Mapped[str] = mapped_column(String(36), default='', nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 

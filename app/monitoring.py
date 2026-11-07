@@ -46,6 +46,13 @@ class MonitorState(BaseModel):
     enabled: bool
 
 
+class MonitorReview(BaseModel):
+    reviewed: bool
+    expectedReviewed: bool
+    note: str = Field(default='', max_length=500)
+
+
+
 def now():
     return datetime.now(timezone.utc)
 
@@ -99,6 +106,65 @@ def normalize_social(result: object, platform: str) -> dict:
             'profileUrl': str(meta.get('profileUrl') or '')[:300]}
 
 
+def alert_priority(kind: str, change: dict) -> str:
+    """Triage importance of a *record change*, never a threat or identity score."""
+    if kind.startswith('dns-'):
+        return 'high' if change.get('removed') else 'medium'
+    modified = change.get('modified') or {}
+    if 'accountId' in modified:
+        return 'high'  # Stable public identifier changed; requires human verification.
+    return 'medium'
+
+
+def dashboard(db: Session, project_id: str, *, scheduled_enabled: bool) -> dict:
+    """Bounded read-only case overview; no provider requests or graph mutation."""
+    monitors = db.scalars(select(ResearchMonitor).where(ResearchMonitor.project_id == project_id)
+                          .order_by(ResearchMonitor.created_at.desc()).limit(MAX_MONITORS)).all()
+    notices = db.scalars(select(MonitorNotification).where(MonitorNotification.project_id == project_id)
+                         .order_by(MonitorNotification.created_at.desc()).limit(100)).all()
+    checks = db.scalars(select(MonitorCheck).where(MonitorCheck.project_id == project_id)
+                        .order_by(MonitorCheck.checked_at.desc()).limit(100)).all()
+    check_map = {check.id: check for check in checks}
+    monitor_map = {monitor.id: monitor for monitor in monitors}
+    health = {'healthy': 0, 'attention': 0, 'paused': 0, 'pending': 0}
+    moment = now()
+    for monitor in monitors:
+        due = aware(monitor.next_due_at)
+        if not monitor.enabled:
+            category = 'paused'
+        elif monitor.status == 'error' or (scheduled_enabled and due is not None and due + timedelta(minutes=15) < moment):
+            category = 'attention'
+        elif monitor.last_checked_at is None:
+            category = 'pending'
+        else:
+            category = 'healthy'
+        health[category] += 1
+    # Exact totals are not clipped by the bounded recent-notification list.
+    total_unreviewed = db.scalar(select(func.count()).select_from(MonitorNotification).where(
+        MonitorNotification.project_id == project_id, MonitorNotification.read.is_(False))) or 0
+    grouped = db.execute(select(MonitorNotification.priority, func.count()).where(
+        MonitorNotification.project_id == project_id, MonitorNotification.read.is_(False))
+        .group_by(MonitorNotification.priority)).all()
+    priorities = {'high': 0, 'medium': 0, 'low': 0}
+    for priority, count in grouped:
+        priorities[priority if priority in priorities else 'medium'] += count
+    recent = []
+    for notice in notices[:20]:
+        check = check_map.get(notice.check_id)
+        monitor = monitor_map.get(notice.monitor_id)
+        recent.append({**notice_dict(notice), 'kind': monitor.kind if monitor else None,
+                       'subjectLabel': monitor.subject_label if monitor else None,
+                       'change': check.change if check else None,
+                       'checkedAt': iso(check.checked_at) if check else None,
+                       'sourceUrl': check.source_url if check else None})
+    return {'monitorCount': len(monitors), 'monitorHealth': health,
+            'unreviewedCount': total_unreviewed, 'unreviewedPriority': priorities,
+            'recentAlerts': recent, 'recentChecks': [check_dict(c) for c in checks[:20]],
+            'scheduledEnabled': scheduled_enabled,
+            'recentAlertsTruncated': len(notices) > 20,
+            'notice': 'Priority reflects record-change review urgency, not threat, ownership, or identity attribution.'}
+
+
 def snapshot_digest(data: dict):
     raw = json.dumps(data, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
     return hashlib.sha256(raw.encode()).hexdigest()
@@ -145,7 +211,9 @@ def check_dict(row: MonitorCheck):
 
 def notice_dict(row: MonitorNotification):
     return {'id': row.id, 'monitorId': row.monitor_id, 'checkId': row.check_id,
-            'title': row.title, 'read': row.read, 'createdAt': iso(row.created_at)}
+            'title': row.title, 'read': row.read, 'createdAt': iso(row.created_at),
+            'priority': row.priority or 'medium', 'reviewNote': row.review_note or '',
+            'reviewedAt': iso(row.reviewed_at), 'reviewedBy': row.reviewed_by or ''}
 
 
 def get_monitor(db: Session, project_id: str, monitor_id: str) -> ResearchMonitor:
@@ -273,7 +341,8 @@ async def run_check(monitor_id: str, *, scheduled: bool = False) -> dict | None:
         if changed:
             db.add(MonitorNotification(id=__import__('uuid').uuid4().hex,
                     project_id=m.project_id, monitor_id=m.id, check_id=c.id,
-                    title=f'Public {KINDS[m.kind][1]} changed · {m.subject_label}'[:200], read=False, created_at=now()))
+                    title=f'Public {KINDS[m.kind][1]} changed · {m.subject_label}'[:200],
+                    priority=alert_priority(m.kind, change), read=False, created_at=now()))
         db.add(AuditEvent(operation='monitor_check', project_id=m.project_id, details=status))
         db.commit()
         return {'monitorId': m.id, 'status': status, 'check': check_dict(c), 'changed': bool(changed)}
