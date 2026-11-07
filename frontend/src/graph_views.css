@@ -1,0 +1,26 @@
+/* Atlas v0.31.2: responsive read-only filtered graph previews. */
+.atlas-views-backdrop[hidden]{display:none!important}
+.atlas-views-backdrop{position:fixed;inset:0;z-index:42000;background:#020b17df;display:flex;justify-content:center;align-items:center;padding:18px}
+.atlas-views-dialog{width:min(980px,100%);max-height:94vh;overflow-y:auto;border:1px solid #365b6f;border-radius:15px;background:linear-gradient(150deg,#152739,#0b1727);color:#e7f3f9;box-shadow:0 24px 90px #000a;padding:22px}
+.atlas-views-header{display:flex;align-items:start;justify-content:space-between;gap:16px;border-bottom:1px solid #345068;padding-bottom:10px}
+.atlas-views-header small{font-size:10px;letter-spacing:1.5px;color:#77d8c9;font-weight:700}
+.atlas-views-header h2{font-size:21px;margin:3px 0}
+.atlas-views-header button{border:0;background:transparent;color:inherit;font-size:27px;cursor:pointer}
+.atlas-views-controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}
+.atlas-views-controls label,.atlas-views-saved label{display:grid;gap:6px;align-content:start;font-size:12px;min-width:0}
+.atlas-views-controls label small{font-size:10px;opacity:.7}
+.atlas-views-controls input,.atlas-views-controls select{width:100%;min-width:0}
+.atlas-views-actions{display:flex;gap:9px;flex-wrap:wrap;margin:10px 0}
+.atlas-views-saved{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0 7px;padding-top:13px;border-top:1px solid #365266}
+#atlasViewsStatus{font-size:12px;min-height:20px;color:#82ded2;overflow-wrap:anywhere}
+.atlas-views-results{margin-top:12px;border-top:1px solid #365266;padding-top:12px}
+.atlas-views-results:empty{display:none}
+.atlas-views-summary{font-size:13px;font-weight:700}
+.atlas-views-svg{display:block;width:100%;max-height:370px;border-radius:10px;background:#081626;margin:12px 0}
+.atlas-views-node{cursor:pointer}
+.atlas-views-node:focus circle,.atlas-views-node:hover circle{stroke:#fff;stroke-width:2.5}
+.atlas-views-list{display:grid;gap:5px;max-height:230px;overflow:auto}
+.atlas-views-edge{display:grid;gap:5px;border:1px solid #304a5d;border-radius:8px;padding:9px;font-size:12px;overflow-wrap:anywhere}
+.atlas-views-edge small{color:#9ebdca}
+@media(max-width:740px){.atlas-views-controls{grid-template-columns:repeat(2,minmax(0,1fr))}.atlas-views-backdrop{padding:4px}.atlas-views-dialog{padding:13px}}
+@media(max-width:460px){.atlas-views-controls,.atlas-views-saved{grid-template-columns:1fr}}
