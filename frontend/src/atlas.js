@@ -2286,18 +2286,25 @@ function caseRenderCompareResults(output,data){
  }
 }
 
-// v0.32.0 — bounded evidence-backed briefing editions; no generated assertions.
+// v0.32.1 — immutable, structured executive briefings; no generated assertions.
 async function caseBriefings(){
  const pid=activeProjectId,version=serverVersion;
  caseBody.append(caseE('h3','','Intelligence briefing editions'));
  caseBody.append(caseHint('Draft an analyst-authored assessment. Every finding must cite saved investigation evidence. Preview is read-only; issuing freezes a SHA-256-checked edition. A digest detects changes to saved content but does not certify external truth. Issuing requires an individually signed-in editor.'));
- const [catalog,editions]=await Promise.all([api(casePath('/briefings/sources')),api(casePath('/briefings'))]);
+ const [catalog,editions,templates]=await Promise.all([
+  api(casePath('/briefings/sources')),api(casePath('/briefings')),api(casePath('/briefings/templates'))]);
  if(pid!==activeProjectId||caseActiveTab!=='briefings'||caseOverlay.hidden)return;
  const form=caseE('section','atlas-case-section');form.append(caseE('h3','','Prepare a new edition'));
+ const templatePicker=caseE('select');templatePicker.setAttribute('aria-label','Report template');
+ templatePicker.append(new Option('Classic briefing (no structured framework)',''));
+ for(const tmpl of templates)templatePicker.append(new Option((tmpl.kind==='case'?'Custom: ':'')+tmpl.name,tmpl.id));
+ const templateWrap=caseE('label','atlas-case-field');
+ templateWrap.append(caseE('span','','Report template'),templatePicker);
+ const templateEditors=caseE('div','atlas-case-briefing-sections');let sectionEntries=[];
  const title=caseField('Briefing title','Investigation assessment — November 2026');title.input.maxLength=140;
  const summary=caseField('Executive summary (analyst-authored)','What the available evidence supports and does not support',true);summary.input.maxLength=4000;
  const limits=caseField('Analytical limitations','Known gaps, possible alternative explanations, and confidence constraints',true);limits.input.maxLength=3000;
- form.append(title.wrap,summary.wrap,limits.wrap);
+ form.append(templateWrap,title.wrap,summary.wrap,limits.wrap,templateEditors);
  const findings=caseE('div','atlas-case-briefing-findings'),entries=[];
  const actions=caseE('div','atlas-case-actions'),previewResult=caseE('section','atlas-case-summary');
  previewResult.hidden=true;
@@ -2318,6 +2325,20 @@ async function caseBriefings(){
   }catch(err){caseMessage('Briefing not issued: '+err.message);issueButton.disabled=false}
  },'primary');issueButton.disabled=true;
  function invalidate(){lastPreview=null;lastDraftString='';previewResult.hidden=true;issueButton.disabled=true}
+ function renderTemplate(){
+  invalidate();sectionEntries=[];templateEditors.replaceChildren();
+  const selected=templates.find(t=>t.id===templatePicker.value);
+  if(!selected)return;
+  templateEditors.append(caseE('h3','','Structured analysis · '+selected.name),caseHint(selected.description));
+  for(const part of selected.sections){
+   const field=caseField(part.title+(part.required?' (required)':' (optional)'),part.prompt,true);
+   field.input.maxLength=4000;field.input.setAttribute('aria-label','Report section: '+part.title);
+   field.input.addEventListener('input',invalidate);templateEditors.append(field.wrap);
+   sectionEntries.push({key:part.key,input:field.input});
+  }
+  templateEditors.append(caseHint('All required sections need at least 20 characters. Analyst findings still require supporting saved evidence.'));
+ }
+ templatePicker.addEventListener('change',renderTemplate);
  function addFinding(){
   if(entries.length>=25){caseMessage('Maximum 25 findings per edition');return}
   invalidate();
@@ -2346,7 +2367,9 @@ async function caseBriefings(){
  }
  function readDraft(){return {expectedProjectVersion:version,title:title.input.value.trim(),
   executiveSummary:summary.input.value.trim(),analyticalLimitations:limits.input.value.trim(),
-  findings:entries.map(f=>({statement:f.statement.input.value.trim(),confidence:f.confidence.value,sourceRefs:[...f.refs]}))};}
+  findings:entries.map(f=>({statement:f.statement.input.value.trim(),confidence:f.confidence.value,sourceRefs:[...f.refs]})),
+  ...(templatePicker.value?{templateId:templatePicker.value,
+   sections:sectionEntries.map(e=>({key:e.key,body:e.input.value.trim()}))}:{})};}
  title.input.addEventListener('input',invalidate);summary.input.addEventListener('input',invalidate);limits.input.addEventListener('input',invalidate);
  addFinding();form.append(caseE('h3','','Evidence-linked findings'),findings);
  actions.append(caseButton('Add another finding',addFinding),caseButton('Preview current draft',async()=>{
@@ -2366,6 +2389,39 @@ async function caseBriefings(){
   }catch(err){invalidate();caseMessage('Preview failed: '+err.message)}
  },'primary'),issueButton);
  form.append(actions,previewResult);caseBody.append(form);
+ // Reusable case-specific templates. A saved definition cannot be edited in place.
+ const creator=caseE('details','atlas-case-section');creator.append(caseE('summary','','Create a reusable case template'));
+ creator.append(caseHint('This stores an immutable framework for this investigation, not a briefing or any evidence. Editors must be individually signed in. Append * to a section title to make it required.'));
+ const nameField=caseField('Custom template name','e.g. Regional risk assessment');nameField.input.maxLength=100;
+ const descriptionField=caseField('Template purpose','Intended audience, scope and output',true);descriptionField.input.maxLength=500;
+ const headingsField=caseField('Section headings (one per line, * = required)','Key judgments*\nRisks and implications*\nFollow-up actions',true);
+ headingsField.input.setAttribute('aria-label','Custom template section headings');
+ const templateActions=caseE('div','atlas-case-actions');let templateSaveKey='';
+ const regenerateKey=()=>{templateSaveKey=''};
+ for(const field of [nameField,descriptionField,headingsField])field.input.addEventListener('input',regenerateKey);
+ templateActions.append(caseButton('Save reusable template',async()=>{
+  try{
+   const lines=headingsField.input.value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean);
+   if(!lines.length||lines.length>10)throw new Error('Enter between 1 and 10 section headings');
+   const used=new Set(),sections=lines.map((line,index)=>{
+    const required=line.endsWith('*'),title=(required?line.slice(0,-1):line).trim();
+    let key=title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,34);
+    if(!/^[a-z][a-z0-9-]{2,}$/.test(key))key='section-'+(index+1);
+    const baseKey=key;let suffix=2;while(used.has(key))key=baseKey.slice(0,35-String(suffix).length)+'-'+suffix++;
+    used.add(key);return {key,title,prompt:'Analyst-authored assessment for '+title,required};
+   });
+   if(!window.confirm('Save this immutable report template for this investigation?'))return;
+   if(!templateSaveKey)templateSaveKey=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+   const saved=await api(casePath('/briefings/templates'),{method:'POST',body:JSON.stringify({
+    clientRequestId:templateSaveKey,confirmed:true,name:nameField.input.value.trim(),
+    description:descriptionField.input.value.trim(),sections})});
+   if(pid===activeProjectId&&caseActiveTab==='briefings'){
+    await caseRender();caseMessage('Report template '+saved.name+' saved. Select it from the template menu.');
+   }
+  }catch(err){caseMessage('Template not saved: '+err.message)}
+ },'primary'));
+ creator.append(nameField.wrap,descriptionField.wrap,headingsField.wrap,templateActions);
+ caseBody.append(creator);
  caseBody.append(caseE('h3','','Previously issued editions'));
  if(!editions.length)caseBody.append(caseHint('No immutable briefings issued in this investigation yet.'));
  for(const row of editions){
@@ -2379,7 +2435,7 @@ async function caseBriefings(){
     caseMessage('Downloaded edition '+row.id.slice(0,8)+'… · SHA-256 '+file.sha256.slice(0,12)+'…');
    }catch(err){caseMessage('Download failed: '+err.message)}
   }));
-  const item=caseRow(row.title,`Issued ${row.issuedAt} · ${row.issuedBy} · revision ${row.projectVersion} · ${row.findingCount} findings · ${row.sourceCount} sources`,buttons);
+  const item=caseRow(row.title,`Issued ${row.issuedAt} · ${row.issuedBy} · ${row.templateName||'Classic briefing'} · revision ${row.projectVersion} · ${row.findingCount} findings · ${row.sourceCount} sources`,buttons);
   item.append(caseE('code','atlas-case-digest',row.sha256));caseBody.append(item);
  }
 }

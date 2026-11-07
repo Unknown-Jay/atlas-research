@@ -99,6 +99,16 @@ async def run():
                         await page.get_by_role('button',name='Preview current draft').click()
                         await page.get_by_text('Read-only preview checked').wait_for(timeout=10000)
                         assert client.get(f'/api/projects/{pid}/briefings',headers=auth).json() == []
+                        # v0.32.1 — switch to an executive framework, complete required sections,
+                        # and verify preview still creates no issued report.
+                        await page.get_by_role('combobox',name='Report template').select_option('builtin:executive')
+                        await page.get_by_label('Report section: Key judgments').fill(
+                            'This fictional investigation supports a bounded, explicitly qualified assessment.')
+                        await page.get_by_label('Report section: Operational implications').fill(
+                            'A second independently preserved record would reduce the current uncertainty.')
+                        await page.get_by_role('button',name='Preview current draft').click()
+                        await page.get_by_text('Read-only preview checked').wait_for(timeout=10000)
+                        assert client.get(f'/api/projects/{pid}/briefings',headers=auth).json() == []
                         await page.locator('#atlasCaseClose').click()
                         await page.get_by_role('button',name='Delete selected').click()
                         await page.wait_for_function("document.querySelector('#nodeCount')?.textContent==='0'",timeout=8000)
