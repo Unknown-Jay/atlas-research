@@ -23,7 +23,7 @@ from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from .database import Base
 from .models import AuditEvent, CaseSource, Edge, EvidenceCapture, Node, Project
-from . import evidence_capture, monitor_verification
+from . import evidence_capture, monitor_verification, report_templates
 from .monitor_evidence import MonitorEvidenceCitation
 from .monitor_graph_execution import MonitorGraphExecution
 
@@ -60,7 +60,14 @@ class FindingInput(BaseModel):
     sourceRefs: list[str] = Field(min_length=1, max_length=8)
 
 
+class ReportSectionInput(BaseModel):
+    key: str = Field(min_length=3, max_length=40, pattern=r'^[a-z][a-z0-9_-]+$')
+    body: str = Field(max_length=4000)
+
+
 class BriefingDraft(BaseModel):
+    templateId: str | None = Field(default=None, max_length=64)
+    sections: list[ReportSectionInput] = Field(default_factory=list, max_length=10)
     expectedProjectVersion: int = Field(ge=1)
     title: str = Field(min_length=5, max_length=140)
     executiveSummary: str = Field(min_length=30, max_length=4000)
@@ -223,13 +230,37 @@ def _snapshot(db: Session, project: Project, draft: BriefingDraft) -> dict:
                 found[ref] = _source(db, project.id, ref)
         finding_rows.append({'number': index, 'statement': finding.statement.strip(),
                              'confidence': finding.confidence, 'sourceRefs': refs})
-    return {'schema': 'atlas-intelligence-briefing/v1',
-            'projectId': project.id, 'projectTitle': project.title,
-            'projectVersion': project.version, 'title': draft.title.strip(),
-            'executiveSummary': draft.executiveSummary.strip(),
-            'analyticalLimitations': draft.analyticalLimitations.strip(),
-            'findings': finding_rows,
-            'sources': [found[key] for key in sorted(found)], 'disclaimer': DISCLAIMER}
+    snapshot = {'schema': 'atlas-intelligence-briefing/v1',
+                'projectId': project.id, 'projectTitle': project.title,
+                'projectVersion': project.version, 'title': draft.title.strip(),
+                'executiveSummary': draft.executiveSummary.strip(),
+                'analyticalLimitations': draft.analyticalLimitations.strip(),
+                'findings': finding_rows,
+                'sources': [found[key] for key in sorted(found)], 'disclaimer': DISCLAIMER}
+    if draft.templateId is not None:
+        selected = report_templates.resolve(db, project.id, draft.templateId)
+        definitions = {section['key']: section for section in selected['sections']}
+        supplied = {}
+        for section in draft.sections:
+            if section.key not in definitions or section.key in supplied:
+                raise HTTPException(422, 'Duplicate or unrecognized report section key')
+            body = section.body.strip()
+            if body and len(body) < 20:
+                raise HTTPException(422, 'Report sections must contain substantive narrative')
+            supplied[section.key] = body
+        rendered = []
+        for definition in selected['sections']:
+            body = supplied.get(definition['key'], '')
+            if definition['required'] and not body:
+                raise HTTPException(422, 'Required report section missing: ' + definition['title'])
+            if body:
+                rendered.append({'key': definition['key'], 'title': definition['title'],
+                                 'body': body})
+        snapshot.update({'schema': 'atlas-intelligence-briefing/v2',
+                         'template': selected, 'reportSections': rendered})
+    elif draft.sections:
+        raise HTTPException(422, 'Select a report template before adding structured sections')
+    return snapshot
 
 
 def preview(db: Session, pid: str, draft: BriefingDraft) -> dict:
@@ -248,7 +279,9 @@ def _summary(row: IntelligenceBriefing) -> dict:
     return {'id': row.id, 'title': row.title, 'projectId': row.project_id,
             'projectVersion': row.project_version, 'sha256': row.snapshot_sha256,
             'findingCount': len(row.snapshot['findings']), 'sourceCount': len(row.snapshot['sources']),
-            'issuedBy': row.issued_by, 'issuedAt': _time(row.issued_at), 'immutable': True}
+            'issuedBy': row.issued_by, 'issuedAt': _time(row.issued_at), 'immutable': True,
+            'templateName': (row.snapshot.get('template') or {}).get('name', 'Classic briefing'),
+            'templateId': (row.snapshot.get('template') or {}).get('id')}
 
 
 def issue(db: Session, pid: str, payload: IssueBriefingRequest, actor: str) -> dict:
@@ -329,6 +362,11 @@ def _markdown(snapshot: dict, header: dict) -> str:
     for finding in snapshot['findings']:
         lines.extend([f"### Finding {finding['number']} — {finding['confidence'].upper()} confidence",
                       '', finding['statement'], '', 'References: ' + ', '.join(finding['sourceRefs']), ''])
+    if snapshot.get('template'):
+        lines.extend(['## Report framework', '',
+                      snapshot['template']['name'] + ' — ' + snapshot['template']['description'], ''])
+        for section in snapshot.get('reportSections', []):
+            lines.extend(['## ' + section['title'], '', section['body'], ''])
     lines.extend(['## Source and provenance register', ''])
     for item in snapshot['sources']:
         lines.extend([f"- {item['ref']} — {item['label']}",
@@ -353,18 +391,30 @@ def _markdown(snapshot: dict, header: dict) -> str:
 
 
 def _html(snapshot: dict, header: dict) -> str:
+    """Print-first, offline-safe executive report. All analyst content is escaped."""
     h = lambda value: escape(str(value or ''), quote=True)
-    findings = ''.join('<section><h3>Finding ' + str(f['number']) + ' — ' + h(f['confidence']).upper() +
-                       ' confidence</h3><p>' + h(f['statement']) + '</p><p>References: ' +
-                       ', '.join(h(ref) for ref in f['sourceRefs']) + '</p></section>'
+    template = snapshot.get('template') or {}
+    framework = ''
+    if template:
+        framework = ('<section class="framework"><div class="eyebrow">REPORT FRAMEWORK</div>'
+                     '<p><strong>' + h(template['name']) + '</strong> — ' +
+                     h(template['description']) + '</p></section>')
+    sections = ''.join('<section class="report-section"><h2>' + h(item['title']) +
+                       '</h2><p class="narrative">' + h(item['body']) + '</p></section>'
+                       for item in snapshot.get('reportSections', []))
+    findings = ''.join('<article class="finding"><div class="finding-head"><h3>Finding ' +
+                       str(f['number']) + '</h3><span class="confidence">' +
+                       h(f['confidence']).upper() + ' CONFIDENCE</span></div><p class="narrative">' +
+                       h(f['statement']) + '</p><p class="reference">Evidence: ' +
+                       ', '.join(h(ref) for ref in f['sourceRefs']) + '</p></article>'
                        for f in snapshot['findings'])
     sources = ''
     for item in snapshot['sources']:
         metadata = item['metadata']
         url = _safe_url(str(metadata.get('sourceUrl') or metadata.get('url') or ''))
         independent = _safe_url(str(metadata.get('independentSourceUrl') or ''))
-        sources += ('<li><strong>' + h(item['ref']) + '</strong> — ' + h(item['label']) +
-                    '<div>Assessment: ' + h(item['assessment']) + '</div><code>SHA-256: ' +
+        sources += ('<li><strong>' + h(item['ref']) + '</strong><div>' + h(item['label']) +
+                    '</div><div>Assessment: ' + h(item['assessment']) + '</div><code>SHA-256: ' +
                     h(item['integritySha256']) + '</code>')
         if url:
             sources += '<div>Source URL: ' + h(url) + '</div>'
@@ -375,23 +425,49 @@ def _html(snapshot: dict, header: dict) -> str:
         if independent:
             sources += '<div>Independent reference: ' + h(independent) + '</div>'
         sources += '</li>'
-    return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>' +
-            h(snapshot['title']) + ' — Atlas briefing</title><style>' +
-            'body{font:15px/1.6 system-ui,Arial;max-width:940px;margin:40px auto;padding:0 26px;color:#22303a}' +
-            'h1{border-bottom:3px solid #1c5864;padding-bottom:12px}' +
-            'section,li{margin-bottom:18px}p,li{overflow-wrap:anywhere}code{font-size:11px}' +
-            '.caution{border-left:4px solid #a36b21;padding:12px;background:#fcf6e9}' +
-            '@media print{body{margin:0;max-width:none}}</style></head><body>' +
-            '<div>ATLAS RESEARCH / INTELLIGENCE BRIEFING · IMMUTABLE EDITION</div><h1>' +
-            h(snapshot['title']) + '</h1><p>Investigation: ' + h(snapshot['projectTitle']) +
-            ' · Graph revision ' + h(snapshot['projectVersion']) + ' · Issued ' +
-            h(header['issuedAt']) + ' by ' + h(header['issuedBy']) + '</p>' +
-            '<p><code>Snapshot SHA-256: ' + h(header['sha256']) + '</code></p>' +
-            '<h2>Executive summary</h2><p>' + h(snapshot['executiveSummary']) + '</p>' +
-            '<h2>Analyst findings</h2>' + findings +
-            '<h2>Source and provenance register</h2><ul>' + sources + '</ul>' +
-            '<h2>Analytical limitations</h2><p>' + h(snapshot['analyticalLimitations']) +
-            '</p><p class="caution">' + h(snapshot['disclaimer']) + '</p></body></html>')
+    css = (
+        ':root{color-scheme:light}*{box-sizing:border-box}body{font:15px/1.65 system-ui,Arial,sans-serif;'
+        'max-width:960px;margin:0 auto;padding:44px 52px;color:#213345;background:white}'
+        '.eyebrow{letter-spacing:.15em;font-size:11px;font-weight:750;color:#395b69}'
+        '.cover{padding:32px 0 26px;border-bottom:3px solid #1a5669;margin-bottom:28px}'
+        'h1{font-size:34px;line-height:1.18;letter-spacing:-.02em;margin:16px 0}'
+        'h2{color:#164b5f;font-size:21px;margin:30px 0 10px;border-bottom:1px solid #dce5e9;padding-bottom:7px}'
+        'h3{font-size:16px;margin:0}.meta{color:#4e626b;font-size:13px}'
+        '.digest{font:11px/1.6 ui-monospace,SFMono-Regular,monospace;overflow-wrap:anywhere}'
+        '.narrative{white-space:pre-wrap;overflow-wrap:anywhere}'
+        '.finding{border-left:3px solid #43788b;background:#f4f8fa;padding:14px 18px;margin:16px 0;break-inside:avoid}'
+        '.finding-head{display:flex;gap:16px;justify-content:space-between;align-items:center;flex-wrap:wrap}'
+        '.confidence{font-size:11px;letter-spacing:.05em;font-weight:700;color:#365a6a}'
+        '.reference{font-size:12px;color:#4d5c65;overflow-wrap:anywhere}'
+        '.framework{padding:12px 18px;background:#eef5f6;border:1px solid #d8e7e9;margin:16px 0}'
+        '.source-list li{margin:12px 0;overflow-wrap:anywhere;break-inside:avoid}'
+        'code{font:11px ui-monospace,SFMono-Regular,monospace;overflow-wrap:anywhere}'
+        '.caution{border-left:4px solid #a36b21;padding:14px;background:#fcf6e9;white-space:pre-wrap}'
+        'footer{margin-top:42px;border-top:1px solid #d5e0e5;padding-top:14px;font-size:11px;color:#586c76}'
+        '@page{size:A4;margin:18mm}@media print{body{max-width:none;padding:0;margin:0}'
+        '.cover{break-after:avoid}.finding{print-color-adjust:exact;-webkit-print-color-adjust:exact}'
+        'section{break-inside:avoid}}'
+    )
+    return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<title>' + h(snapshot['title']) + ' — Atlas intelligence briefing</title>'
+            '<style>' + css + '</style></head><body>'
+            '<header class="cover"><div class="eyebrow">ATLAS RESEARCH / ANALYST INTELLIGENCE BRIEFING</div>'
+            '<h1>' + h(snapshot['title']) + '</h1><div class="meta">Investigation: ' +
+            h(snapshot['projectTitle']) + ' · Graph revision ' + h(snapshot['projectVersion']) +
+            '<div>Issued ' + h(header['issuedAt']) + ' by ' + h(header['issuedBy']) + '</div></div>'
+            '<p class="digest">Immutable edition SHA-256: ' + h(header['sha256']) + '</p></header>'
+            '<main><section><h2>Executive summary</h2><p class="narrative">' +
+            h(snapshot['executiveSummary']) + '</p></section>' + framework +
+            '<section><h2>Evidence-linked analyst findings</h2>' + findings + '</section>' + sections +
+            '<section><h2>Source and provenance register</h2><ol class="source-list">' +
+            sources + '</ol></section><section><h2>Analytical limitations</h2><p class="narrative">' +
+            h(snapshot['analyticalLimitations']) + '</p></section>'
+            '<section><h2>Methodology and caution</h2><p class="caution">' +
+            h(snapshot['disclaimer']) + '</p></section></main>'
+            '<footer>This offline report is reproducible from a frozen Atlas edition. '
+            'Corrections require a new edition; cited records are not independently certified.</footer>'
+            '</body></html>')
 
 
 def export(db: Session, pid: str, edition_id: str, fmt: str) -> dict:

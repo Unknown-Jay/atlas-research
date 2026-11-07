@@ -30,7 +30,7 @@ from .path_exploration import explore_paths
 from . import entity_resolution, transform_hub, visual_workflows, evidence_capture, graph_views
 from .assistant import ai_status, build_context, call_ai
 from .case_reports import build_report
-from . import intelligence_briefings
+from . import intelligence_briefings, report_templates
 from .structured_reports import StructuredReportRequest, generate_structured_report
 from . import evidence_provenance
 from .security import auth_config, api_body_limit, security_middleware
@@ -1100,6 +1100,18 @@ def report_case(project_id: str, db: Session = Depends(get_db)):
     capture_rows = db.scalars(select(EvidenceCapture).where(EvidenceCapture.project_id == project_id)
                              .order_by(EvidenceCapture.created_at.asc())).all()
     return build_report(project, source_rows, capture_rows)
+
+
+@app.get('/api/projects/{project_id}/briefings/templates')
+def briefing_templates(project_id: str, db: Session = Depends(get_db)):
+    return report_templates.list_templates(db, project_id)
+
+
+@app.post('/api/projects/{project_id}/briefings/templates', status_code=201)
+def briefing_create_template(project_id: str, payload: report_templates.CreateTemplateRequest,
+                             request: Request, db: Session = Depends(get_db)):
+    actor = getattr(request.state, 'access_user_id', 'legacy')
+    return report_templates.create(db, project_id, payload, actor)
 
 
 @app.get('/api/projects/{project_id}/briefings/sources')
