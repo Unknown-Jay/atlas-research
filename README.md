@@ -1,3 +1,7 @@
+## Atlas v0.31.4 — Analyst Collaboration & Review History
+
+**Monitoring → Review history** adds append-only, investigation-scoped review events (review, reopen, and legacy acknowledgement) with analyst attribution, original note, timestamp, and revision. A monotonic revision enables optimistic concurrency checks even across review/reopen races. Historic v0.31.3 notes are preserved as current alert state but are **not** fabricated as past events. Migration **`0019`** requires a verified database backup and isolated restore drill. See [v0.31.4 release guide](docs/MONITORING_REVIEW_HISTORY_V031_4.md).
+
 ## Atlas v0.31.3 — Monitoring Alerts & Intelligence Dashboard
 
 **Monitoring → Intelligence dashboard** adds per-investigation monitor health, source-change priorities, bounded alert summaries, and analyst review notes with reviewer/time metadata. Existing passive DNS and public-profile monitors retain their opt-in schedule, no-graph-write behavior, and first-check baseline. Historical alerts default to medium priority; high priority marks a removed DNS record or changed stable public profile ID for review—not threat attribution. Only case editors can review/reopen alerts; assigned viewers can inspect the dashboard. The legacy “Mark read” endpoint remains compatible. Migration **`0018`** requires a verified PostgreSQL backup and isolated restore drill before deployment. [Release guide](docs/MONITORING_ALERTS_DASHBOARD_V031_3.md).

@@ -1079,3 +1079,7 @@ button:focus-visible,[tabindex]:focus-visible,.input:focus-visible{outline:2px s
 .atlas-mon-row>div:first-child{min-width:0;flex:1}
 .atlas-mon-dashboard-summary span{font-weight:600}
 .atlas-mon-info{color:#c7b37c!important}
+/* v0.31.4 — append-only review timeline. All history content uses textContent. */
+.atlas-mon-review-history{margin:9px 0;padding:9px 12px;border-left:2px solid #5c8897;background:rgba(14,35,46,.6);display:flex;flex-direction:column;gap:7px;max-width:650px;overflow-wrap:anywhere}
+.atlas-mon-history-entry{display:flex;flex-direction:column;gap:3px;padding-top:6px;border-top:1px solid #2d4451}
+.atlas-mon-history-entry small{line-height:1.5}

@@ -352,6 +352,29 @@ class MonitorNotification(Base):
     review_note: Mapped[str] = mapped_column(String(500), default='', nullable=False)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     reviewed_by: Mapped[str] = mapped_column(String(36), default='', nullable=False)
+    review_revision: Mapped[int] = mapped_column(default=0, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+from sqlalchemy import Integer, Index, UniqueConstraint
+
+
+class MonitorReviewEvent(Base):
+    """Append-only analyst decision captured at a successful alert transition."""
+    __tablename__ = 'monitor_review_events'
+    __table_args__ = (
+        UniqueConstraint('notification_id', 'revision', name='uq_monitor_review_event_revision'),
+        Index('ix_monitor_review_events_case_alert_rev', 'project_id', 'notification_id', 'revision'),
+    )
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'), nullable=False)
+    notification_id: Mapped[str] = mapped_column(ForeignKey('monitor_notifications.id', ondelete='CASCADE'), nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    action: Mapped[str] = mapped_column(String(24), nullable=False)
+    note: Mapped[str] = mapped_column(String(500), default='', nullable=False)
+    reviewer_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    from_reviewed: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    to_reviewed: Mapped[bool] = mapped_column(Boolean, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 

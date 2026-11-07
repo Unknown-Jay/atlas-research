@@ -49,6 +49,7 @@ class MonitorState(BaseModel):
 class MonitorReview(BaseModel):
     reviewed: bool
     expectedReviewed: bool
+    expectedRevision: int | None = Field(default=None, ge=0)
     note: str = Field(default='', max_length=500)
 
 
@@ -213,7 +214,17 @@ def notice_dict(row: MonitorNotification):
     return {'id': row.id, 'monitorId': row.monitor_id, 'checkId': row.check_id,
             'title': row.title, 'read': row.read, 'createdAt': iso(row.created_at),
             'priority': row.priority or 'medium', 'reviewNote': row.review_note or '',
-            'reviewedAt': iso(row.reviewed_at), 'reviewedBy': row.reviewed_by or ''}
+            'reviewedAt': iso(row.reviewed_at), 'reviewedBy': row.reviewed_by or '',
+            'reviewRevision': row.review_revision or 0}
+
+
+def review_event_dict(row):
+    """Read-only, bounded history entry; never infer past reviews."""
+    return {'id': row.id, 'notificationId': row.notification_id,
+            'revision': row.revision, 'action': row.action,
+            'note': row.note or '', 'reviewerId': row.reviewer_id,
+            'fromReviewed': row.from_reviewed, 'toReviewed': row.to_reviewed,
+            'createdAt': iso(row.created_at)}
 
 
 def get_monitor(db: Session, project_id: str, monitor_id: str) -> ResearchMonitor:
