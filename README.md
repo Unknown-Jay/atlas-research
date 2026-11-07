@@ -1,3 +1,7 @@
+## Atlas v0.30.9 — Extensible Transform Hub & Provider SDK
+
+**Research → Transform Hub** discovers 14 vetted, server-installed public/keyed/optional-paid transforms using typed entity input and output contracts. Select a saved graph entity, inspect provider availability and billing conditions, run a bounded provider lookup, and review the normalized evidence candidates before choosing what to import. The hub never accepts executable plugins, arbitrary URLs or browser-supplied API keys, and never alters graph records from a lookup alone. Individual-user mode requires an **editor** grant to execute; viewers can inspect the catalog. No new database migration (head **0014**), credentials, or dependencies are required. See [Transform Hub & SDK guide](docs/TRANSFORM_HUB_PROVIDER_SDK_V030_9.md).
+
 ## v0.30.8 — Entity Resolution & Controlled Merging
 
 Graph Intelligence now has **Resolve entities**: bounded duplicate suggestions, analyst-reviewed preview and explicit approval, journaled and snapshot-backed merges, and safe unmerge when there have been no intervening graph/evidence changes. No automatic attribution or merges. See [v0.30.8 guide](docs/ENTITY_RESOLUTION_V030_8.md). Migration `0014` requires the usual verified backup and isolated restore drill before deployment.

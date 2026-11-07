@@ -27,7 +27,7 @@ from .social_intel import inspect_username
 from .analysis import analyze_project
 from .graph_intelligence import intelligence_overview, intelligence_path, intelligence_shared
 from .path_exploration import explore_paths
-from . import entity_resolution
+from . import entity_resolution, transform_hub
 from .assistant import ai_status, build_context, call_ai
 from .case_reports import build_report
 from .structured_reports import StructuredReportRequest, generate_structured_report
@@ -524,6 +524,46 @@ async def public_intelligence_inspection(payload: intelligence_sources.Intellige
 @app.get("/api/transforms/catalog")
 def osint_transform_catalog():
     return osint_transforms.catalog()
+
+
+@app.get("/api/transforms/hub")
+def transform_hub_catalog():
+    """Reviewed built-in transform manifests; no secrets or executable plugins."""
+    return transform_hub.catalog()
+
+
+@app.post("/api/projects/{project_id}/transforms/hub/execute", dependencies=[Depends(rate_limit)])
+async def run_installed_transform(project_id: str, payload: transform_hub.HubExecutionRequest,
+                                  request: Request, db: Session = Depends(get_db)):
+    """Explicit analyst lookup of a saved entity; never mutate the saved graph."""
+    project = require_project(db, project_id)
+    if payload.projectVersion != project.version:
+        raise HTTPException(409, 'Investigation changed; refresh before running the transform')
+    node = db.get(Node, (project_id, payload.nodeId))
+    if node is None:
+        raise HTTPException(404, 'Entity not found in this investigation')
+    original_label, original_type = node.label, node.type
+    result = await transform_hub.execute(payload.transformId, original_type, original_label,
+                                          project_id=project_id, node_id=node.id,
+                                          allow_paid=payload.allowPaid)
+    # Permissions and graph revision can change while a remote provider is queried.
+    # Discard the returned results rather than exposing data after revocation.
+    db.expire_all()
+    if access_mode() == 'users':
+        actor_id = getattr(request.state, 'access_user_id', None)
+        actor = db.get(AccessUser, actor_id) if actor_id else None
+        if actor is None or not actor.enabled:
+            raise HTTPException(403, 'Research account is no longer authorized')
+        check_project(db, actor, project_id, write=True)
+    current = db.get(Project, project_id)
+    current_node = db.get(Node, (project_id, payload.nodeId))
+    if (current is None or current.version != payload.projectVersion or current_node is None or
+            current_node.label != original_label or current_node.type != original_type):
+        raise HTTPException(409, 'Investigation changed during the provider lookup; rerun after refreshing')
+    db.add(AuditEvent(operation='transform_hub_lookup', project_id=project_id,
+                      details=f'transform={payload.transformId} findings={result["findingCount"]}'))
+    db.commit()
+    return result
 
 
 @app.post("/api/transforms/username-discovery", dependencies=[Depends(rate_limit)])

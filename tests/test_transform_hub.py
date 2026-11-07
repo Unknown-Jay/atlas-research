@@ -1,0 +1,227 @@
+"""v0.30.9: installed SDK contracts, capability safety, authorization and revocation."""
+from dataclasses import replace
+from urllib.parse import urlsplit
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+
+from app import security, transform_hub
+from app.admin_security import password_hash, _FAILED
+from app.database import Base, get_db
+from app.main import CALLS, app
+from app.models import AuditEvent, ProjectGrant
+
+TOKEN = 'transform-hub-legacy-test-token-abcdefghijklmnopqrstuvwxyz'
+OWNER = 'owner-credential-for-hub-test'
+PASS = 'analyst-credential-for-hub-test'
+
+
+@pytest.fixture
+def ctx(tmp_path, monkeypatch):
+    monkeypatch.setenv('ATLAS_ACCESS_MODE', 'legacy')
+    monkeypatch.setenv('ATLAS_API_TOKEN', TOKEN)
+    monkeypatch.setenv('ATLAS_REQUIRE_TOKEN', '1')
+    monkeypatch.setenv('ATLAS_MONITORING_ENABLED', '0')
+    monkeypatch.setenv('ATLAS_ADMIN_ENABLED', '1')
+    monkeypatch.setenv('ATLAS_ADMIN_PASSWORD_HASH', password_hash(OWNER, salt=b'h' * 24))
+    monkeypatch.delenv('ATLAS_DISABLED_CONNECTORS', raising=False)
+    monkeypatch.delenv('ATLAS_ALLOW_BILLABLE_LOOKUPS', raising=False)
+    for adapter in transform_hub.ADAPTERS.values():
+        for secret in adapter.manifest.secrets:
+            monkeypatch.delenv(secret, raising=False)
+    _FAILED.clear();CALLS.clear()
+    engine = create_engine(f'sqlite:///{tmp_path / "hub.db"}', connect_args={'check_same_thread': False})
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    monkeypatch.setattr(security, 'SessionLocal', factory)
+
+    def db_override():
+        with factory() as db:
+            yield db
+
+    app.dependency_overrides[get_db] = db_override
+    try:
+        with TestClient(app, base_url='http://127.0.0.1:8000') as client:
+            client.headers.update({'Authorization': 'Bearer '+TOKEN})
+            project = client.post('/api/projects', json={'title':'Transform Hub test'}).json()
+            graph = {'title':'Transform Hub test', 'version':1, 'nodes':[
+                {'id':'company', 'type':'Organization', 'label':'Example Holdings'},
+                {'id':'domain', 'type':'Domain', 'label':'example.org'},
+                {'id':'phone', 'type':'Phone', 'label':'+358401234567'},
+                {'id':'handle', 'type':'Username', 'label':'example.bsky.social'},
+            ], 'edges':[]}
+            assert client.put('/api/projects/'+project['id'], json=graph).status_code == 200
+            yield client, factory, monkeypatch, project['id']
+    finally:
+        app.dependency_overrides.clear()
+        _FAILED.clear();CALLS.clear();engine.dispose()
+
+
+def endpoint(pid):
+    return f'/api/projects/{pid}/transforms/hub/execute'
+
+
+def payload(node='company', transform='gleif', version=2, paid=False):
+    return {'nodeId':node, 'transformId':transform, 'projectVersion':version, 'allowPaid':paid}
+
+
+def install_stub(monkeypatch, transform='gleif', handler=None):
+    async def fake(value, context):
+        return {'provider':'Mock Registry', 'findings':[
+            {'type':'Organization','label':'Example Registry Corporation','relation':'candidate LEI match',
+             'sourceUrl':'https://example.org/evidence','citation':'Registry entry 42',
+             'notes':'Review jurisdiction and official identifier.', 'externalId':'lei:XYZ',
+             'confidence':'Unverified'},
+        ], 'notice':'Candidate record only'}
+    old=transform_hub.ADAPTERS[transform]
+    monkeypatch.setitem(transform_hub.ADAPTERS, transform, replace(old, handler=handler or fake))
+
+
+def test_catalog_is_typed_static_and_redacts_secrets(ctx):
+    client, _, monkeypatch, _ = ctx
+    monkeypatch.setenv('ATLAS_HUNTER_API_KEY', 'secret-must-never-leak')
+    catalog=client.get('/api/transforms/hub')
+    assert catalog.status_code==200
+    content=catalog.json()
+    assert content['execution']=='server-installed-only'
+    assert len(content['transforms'])>=12
+    assert 'secret-must-never-leak' not in catalog.text
+    ids=[item['id'] for item in content['transforms']]
+    assert len(set(ids))==len(ids)
+    manifests={m['id']:m for m in content['transforms']}
+    assert 'Organization' in manifests['gleif']['inputTypes']
+    assert 'Email' in manifests['hunter']['outputTypes']
+    assert manifests['hunter']['requiresCredentials'] is True
+    assert manifests['hunter']['configured'] is True
+    assert manifests['hunter']['available'] is False  # Owner disabled billable lookups.
+    assert manifests['virustotal']['configured'] is False
+    assert all(item['reviewRequired'] for item in content['transforms'])
+    monkeypatch.setenv('ATLAS_DISABLED_CONNECTORS', 'gleif,infrastructure_intel')
+    data=client.get('/api/transforms/hub').json()['transforms']
+    disabled={m['id']:m for m in data}
+    assert disabled['gleif']['enabled'] is False
+    assert disabled['rdap']['enabled'] is False
+    assert disabled['ripestat']['enabled'] is True
+
+
+def test_read_only_result_is_evidence_normalized_and_audited(ctx):
+    client, factory, monkeypatch, pid=ctx
+    install_stub(monkeypatch)
+    before=client.get('/api/projects/'+pid).json()
+    response=client.post(endpoint(pid),json=payload())
+    assert response.status_code==200,response.text
+    result=response.json()
+    assert result['transformId']=='gleif'
+    assert result['reviewRequired'] and result['graphModified'] is False
+    assert result['findingCount']==1
+    assert result['findings'][0]['citation']=='Registry entry 42'
+    assert urlsplit(result['findings'][0]['sourceUrl']).hostname=='example.org'
+    after=client.get('/api/projects/'+pid).json()
+    assert before==after
+    with factory() as db:
+        rows=db.scalars(select(AuditEvent).where(AuditEvent.operation=='transform_hub_lookup')).all()
+        assert len(rows)==1 and rows[0].project_id==pid
+        assert 'Example Holdings' not in rows[0].details
+
+
+def test_invalid_transform_entity_graph_revision_and_payload(ctx):
+    client, _, monkeypatch, pid=ctx
+    install_stub(monkeypatch)
+    assert client.post(endpoint(pid),json=payload(transform='uninstalled')).status_code==404
+    assert client.post(endpoint(pid),json=payload(node='domain')).status_code==422
+    assert client.post(endpoint(pid),json=payload(node='missing')).status_code==404
+    assert client.post(endpoint(pid),json=payload(version=1)).status_code==409
+    assert client.post(endpoint(pid),json=payload(transform='../../bad')).status_code==422
+    assert client.post(endpoint('not-a-project'),json=payload()).status_code==404
+    monkeypatch.setenv('ATLAS_DISABLED_CONNECTORS','gleif')
+    assert client.post(endpoint(pid),json=payload()).status_code==403
+
+
+def test_provider_secrets_paid_confirmation_and_budget_checks(ctx):
+    client, _, monkeypatch, pid=ctx
+    for name in ('ATLAS_HUNTER_API_KEY','ATLAS_TWILIO_API_KEY','ATLAS_TWILIO_API_SECRET'):
+        monkeypatch.setenv(name,'real-test-credential-long-enough')
+    seen=[]
+    async def fake(value, context):
+        seen.append(context.allow_paid)
+        return {'findings':[], 'notice':'No public records available'}
+    install_stub(monkeypatch,'hunter',handler=fake)
+    assert client.post(endpoint(pid),json=payload(node='domain', transform='hunter')).status_code==422
+    assert client.post(endpoint(pid),json=payload(node='domain', transform='hunter',paid=True)).status_code==403
+    monkeypatch.setenv('ATLAS_ALLOW_BILLABLE_LOOKUPS','1')
+    res=client.post(endpoint(pid),json=payload(node='domain',transform='hunter',paid=True))
+    assert res.status_code==200,res.text
+    assert seen==[True]
+    assert client.post(endpoint(pid),json=payload(node='domain',transform='gleif',paid=True)).status_code==422
+
+
+def test_unsafe_or_unexpected_provider_findings_are_filtered(ctx):
+    client, _, monkeypatch, pid=ctx
+    async def unsafe(value, context):
+        return {'provider':'Mock', 'findings':[
+            {'type':'Organization','label':'Allowed','relation':'candidate', 'sourceUrl':'javascript:alert(1)',
+             'citation':'External report','confidence':'Dubious'},
+            {'type':'Email','label':'unrelated@example.org','relation':'not declared'},
+            {'type':'Organization','label':'Blank relation','relation':''},
+            {'type':'Organization','label':'Valid URL','relation':'candidate','sourceUrl':'https://user:pass@example.org/'},
+        ]}
+    install_stub(monkeypatch,handler=unsafe)
+    result=client.post(endpoint(pid),json=payload()).json()
+    assert result['findingCount']==2
+    assert all(not row['sourceUrl'] for row in result['findings'])
+    assert result['findings'][0]['confidence']=='Unverified'
+
+
+def test_project_grants_viewer_csrf_and_revocation_after_lookup(ctx):
+    client, factory, monkeypatch, pid=ctx
+    owner=client.post('/api/admin/login',json={'password': OWNER})
+    assert owner.status_code==200,owner.text
+    csrf={'X-Atlas-CSRF':owner.json()['csrfToken']}
+    def user(name,role,grant):
+        r=client.post('/api/admin/users',json={'username':name,'role':role,'password':PASS},headers=csrf)
+        assert r.status_code==201,r.text
+        user_id=r.json()['id']
+        g=client.put(f'/api/admin/users/{user_id}/projects/{pid}',json={'role':grant},headers=csrf)
+        assert g.status_code==200,g.text
+        return user_id
+    editor=user('researcher01','analyst','editor')
+    user('viewer01','viewer','viewer')
+    monkeypatch.setenv('ATLAS_ACCESS_MODE','users')
+    with TestClient(app,base_url='http://127.0.0.1:8000') as guest:
+        assert guest.get('/api/transforms/hub').status_code==401
+        assert guest.post(endpoint(pid),json=payload()).status_code==401
+        guest.headers.update({'Authorization':'Bearer '+TOKEN})
+        assert guest.post(endpoint(pid),json=payload()).status_code==401
+        login=guest.post('/api/access/login',json={'username':'viewer01','password':PASS})
+        assert login.status_code==200
+        assert guest.get('/api/transforms/hub').status_code==200
+        headers={'X-Atlas-CSRF':login.json()['csrfToken']}
+        assert guest.post(endpoint(pid),json=payload(),headers=headers).status_code==403
+    with TestClient(app,base_url='http://127.0.0.1:8000') as analyst:
+        login=analyst.post('/api/access/login',json={'username':'researcher01','password':PASS})
+        assert login.status_code==200,login.text
+        headers={'X-Atlas-CSRF':login.json()['csrfToken']}
+        assert analyst.post(endpoint(pid),json=payload()).status_code==403
+        install_stub(monkeypatch)
+        assert analyst.post(endpoint(pid),json=payload(),headers=headers).status_code==200
+        async def revoke(value, context):
+            with factory() as db:
+                grant=db.get(ProjectGrant,(editor,pid))
+                db.delete(grant);db.commit()
+            return {'findings':[], 'notice':'Revoked during lookup'}
+        install_stub(monkeypatch,handler=revoke)
+        assert analyst.post(endpoint(pid),json=payload(),headers=headers).status_code==404
+        assert analyst.post(endpoint(pid),json=payload(),headers=headers).status_code==404
+
+
+def test_result_discarded_when_graph_updated_during_provider_call(ctx):
+    client, factory, monkeypatch, pid=ctx
+    from app.models import Project
+    async def modify(value, context):
+        with factory() as db:
+            project=db.get(Project,pid);project.version+=1;db.commit()
+        return {'findings':[]}
+    install_stub(monkeypatch,handler=modify)
+    assert client.post(endpoint(pid),json=payload()).status_code==409

@@ -1,0 +1,275 @@
+"""Atlas v0.30.9: a reviewed, server-installed transform SDK and discovery hub.
+
+Adapters are *statically installed Python code*, not arbitrary browser-supplied URLs,
+modules, scripts, or uploaded extensions. Every adapter receives only an immutable
+context and entity label; results are candidates for the existing analyst review UI.
+Never write graph nodes or relationships from an adapter.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Awaitable, Callable, Protocol
+from urllib.parse import urlsplit
+import os
+
+from fastapi import HTTPException
+from pydantic import BaseModel, Field
+
+from . import commercial_intelligence, infrastructure_intel, intelligence_sources, osint_transforms, social_intel
+
+
+class HubExecutionRequest(BaseModel):
+    transformId: str = Field(min_length=2, max_length=64, pattern=r'^[a-z][a-z0-9_-]+$')
+    nodeId: str = Field(min_length=1, max_length=100)
+    projectVersion: int = Field(ge=1)
+    allowPaid: bool = False
+
+
+@dataclass(frozen=True)
+class TransformContext:
+    project_id: str
+    node_id: str
+    entity_type: str
+    allow_paid: bool = False
+
+
+@dataclass(frozen=True)
+class TransformManifest:
+    id: str
+    name: str
+    provider: str
+    description: str
+    input_types: tuple[str, ...]
+    output_types: tuple[str, ...]
+    cost: str = 'public'  # public, keyed, billable, optional-paid
+    secrets: tuple[str, ...] = ()
+    disable_group: str = ''
+
+
+class TransformAdapter(Protocol):
+    """SDK contract: no database/session or arbitrary URL access is passed in."""
+    manifest: TransformManifest
+
+    async def lookup(self, value: str, *, context: TransformContext) -> dict: ...
+
+
+@dataclass(frozen=True)
+class InstalledAdapter:
+    manifest: TransformManifest
+    handler: Callable[[str, TransformContext], Awaitable[dict]]
+
+    async def lookup(self, value: str, *, context: TransformContext) -> dict:
+        return await self.handler(value, context)
+
+
+async def _public(provider: str, value: str, _context: TransformContext) -> dict:
+    return await intelligence_sources.inspect(provider, value)
+
+
+async def _infra(provider: str, value: str, _context: TransformContext) -> dict:
+    return await infrastructure_intel.inspect(provider, value)
+
+
+async def _commercial(provider: str, value: str, context: TransformContext) -> dict:
+    return await commercial_intelligence.inspect(provider, value, allow_paid=context.allow_paid)
+
+
+async def _discovery(value: str, _context: TransformContext) -> dict:
+    return await osint_transforms.username_discovery(value)
+
+
+async def _social(provider: str, value: str, _context: TransformContext) -> dict:
+    return await social_intel.inspect_username(value, provider)
+
+
+def _install(manifest: TransformManifest,
+             handler: Callable[[str, TransformContext], Awaitable[dict]]) -> InstalledAdapter:
+    if manifest.cost not in {'public', 'keyed', 'billable', 'optional-paid'}:
+        raise ValueError('Invalid installed transform cost model')
+    if not manifest.input_types or not manifest.output_types or not manifest.id:
+        raise ValueError('Installed transforms must declare inputs, outputs and an ID')
+    return InstalledAdapter(manifest, handler)
+
+
+def _wrapper(runner, provider: str):
+    async def lookup(value: str, context: TransformContext):
+        return await runner(provider, value, context)
+    return lookup
+
+
+# A fixed, reviewed registry: no runtime imports, client-supplied endpoints,
+# arbitrary Python code, or executable manifests. A future third-party SDK
+# can use this protocol after a trusted installation and code review.
+ADAPTERS: dict[str, InstalledAdapter] = {}
+
+
+def _built_in(manifest: TransformManifest, handler):
+    if manifest.id in ADAPTERS:
+        raise RuntimeError('Duplicate built-in transform ID')
+    ADAPTERS[manifest.id] = _install(manifest, handler)
+
+
+_built_in(TransformManifest('rdap', 'RDAP registration', 'rdap',
+    'Public domain registration records; not proof of domain control.', ('Domain',),
+    ('Organization', 'Domain'), disable_group='infrastructure_intel'), _wrapper(_infra, 'rdap'))
+_built_in(TransformManifest('ripestat', 'RIPEstat routing', 'ripestat',
+    'Observed public routing data; not ownership or attribution.', ('IP Address', 'Dataset'),
+    ('Organization', 'Dataset', 'IP Address')), _wrapper(_public, 'ripestat'))
+_built_in(TransformManifest('gleif', 'GLEIF legal entities', 'gleif',
+    'Legal entity name search; compare LEI and jurisdiction before any merge.', ('Organization',),
+    ('Organization',)), _wrapper(_public, 'gleif'))
+_built_in(TransformManifest('bluesky', 'Bluesky public account', 'bluesky',
+    'Exact public account handle, not real-world identity.', ('Username',),
+    ('Website',)), _wrapper(_public, 'bluesky'))
+_built_in(TransformManifest('mastodon', 'Mastodon public account', 'mastodon',
+    'Exact public account on supported instances only.', ('Username',),
+    ('Website',)), _wrapper(_public, 'mastodon'))
+_built_in(TransformManifest('username_discovery', 'Public username discovery', 'username_discovery',
+    'Bounded exact public checks and unverified profile candidates.', ('Username',),
+    ('Website',)), _discovery)
+_built_in(TransformManifest('github', 'GitHub exact profile', 'github',
+    'Public GitHub account matching one handle, not a person.', ('Username',),
+    ('Website',)), _wrapper(_social, 'github'))
+_built_in(TransformManifest('gitlab', 'GitLab exact profile', 'gitlab',
+    'Public GitLab account matching one handle, not a person.', ('Username',),
+    ('Website',)), _wrapper(_social, 'gitlab'))
+_built_in(TransformManifest('otx', 'OTX threat context', 'otx',
+    'Community intelligence mentions; not attribution.', ('Domain', 'IP Address'),
+    ('Domain', 'IP Address', 'Website', 'Dataset'), cost='keyed',
+    secrets=('ATLAS_OTX_API_KEY',), disable_group='infrastructure_intel'), _wrapper(_infra, 'otx'))
+_built_in(TransformManifest('abuseipdb', 'AbuseIPDB context', 'abuseipdb',
+    'Public IP abuse reports; not proof of individual misconduct.', ('IP Address',),
+    ('IP Address', 'Organization'), cost='keyed',
+    secrets=('ATLAS_ABUSEIPDB_API_KEY',), disable_group='infrastructure_intel'), _wrapper(_infra, 'abuseipdb'))
+_built_in(TransformManifest('hunter', 'Hunter domain contacts', 'hunter',
+    'Professional email candidates; may use billable credits.', ('Domain',),
+    ('Email',), cost='billable', secrets=('ATLAS_HUNTER_API_KEY',)), _wrapper(_commercial, 'hunter'))
+_built_in(TransformManifest('twilio', 'Twilio phone metadata', 'twilio',
+    'Basic phone validation; optional credit-using line-type metadata.', ('Phone',),
+    ('Phone', 'Organization', 'Place'), cost='optional-paid',
+    secrets=('ATLAS_TWILIO_API_KEY', 'ATLAS_TWILIO_API_SECRET')), _wrapper(_commercial, 'twilio'))
+_built_in(TransformManifest('virustotal', 'VirusTotal existing report', 'virustotal',
+    'Already indexed domain metadata; no new scanning or submission.', ('Domain',),
+    ('Domain', 'IP Address', 'Website'), cost='keyed',
+    secrets=('ATLAS_VIRUSTOTAL_API_KEY',)), _wrapper(_commercial, 'virustotal'))
+_built_in(TransformManifest('urlscan', 'urlscan.io public archive', 'urlscan',
+    'Search already published domain scans; no new scan is submitted.', ('Domain',),
+    ('Website', 'Domain', 'IP Address'), cost='keyed',
+    secrets=('ATLAS_URLSCAN_API_KEY',)), _wrapper(_commercial, 'urlscan'))
+
+
+def _disabled() -> set[str]:
+    return {part.strip().lower() for part in os.getenv('ATLAS_DISABLED_CONNECTORS', '').split(',') if part.strip()}
+
+
+def _configured(secret: str) -> bool:
+    value = os.getenv(secret, '').strip()
+    return bool(value) and not value.lower().startswith(('your_', 'replace_', 'example_'))
+
+
+def availability(adapter: InstalledAdapter) -> tuple[bool, bool, str]:
+    manifest = adapter.manifest
+    disabled = _disabled()
+    enabled = manifest.id not in disabled and manifest.provider not in disabled and manifest.disable_group not in disabled
+    configured = all(_configured(secret) for secret in manifest.secrets)
+    reason = 'Disabled by administrator' if not enabled else 'Provider credentials not configured' if not configured else ''
+    if enabled and configured and manifest.cost == 'billable' and os.getenv('ATLAS_ALLOW_BILLABLE_LOOKUPS', '0') != '1':
+        reason = 'Billable lookups are disabled in Atlas settings'
+    return enabled, configured, reason
+
+
+def catalog() -> dict:
+    items = []
+    for adapter in ADAPTERS.values():
+        m = adapter.manifest
+        enabled, configured, reason = availability(adapter)
+        items.append({'id': m.id, 'name': m.name, 'provider': m.provider,
+                      'description': m.description, 'inputTypes': list(m.input_types),
+                      'outputTypes': list(m.output_types), 'cost': m.cost,
+                      'requiresCredentials': bool(m.secrets), 'enabled': enabled,
+                      'configured': configured, 'available': enabled and configured and not reason,
+                      'unavailableReason': reason, 'reviewRequired': True})
+    return {'version': 1, 'execution': 'server-installed-only', 'transforms': items,
+            'notice': 'Findings are candidates; no graph changes occur until an analyst reviews and imports them.'}
+
+
+_ALLOWED_TYPES = frozenset({'Domain', 'Website', 'IP Address', 'Phone', 'Organization', 'Person',
+                           'Place', 'Event', 'Email', 'Username', 'Document', 'Dataset'})
+_ALLOWED_CONFIDENCE = frozenset({'Documented', 'Probable', 'Unverified'})
+
+
+def _safe_url(value: object) -> str:
+    if not isinstance(value, str) or len(value) > 1000:
+        return ''
+    try:
+        parsed = urlsplit(value)
+        if parsed.scheme.lower() not in {'http', 'https'} or not parsed.hostname or parsed.username or parsed.password:
+            return ''
+        if any(ord(c) < 32 for c in value):
+            return ''
+        return value
+    except ValueError:
+        return ''
+
+
+def normalize_result(manifest: TransformManifest, raw: dict, subject: str) -> dict:
+    if not isinstance(raw, dict) or not isinstance(raw.get('findings', []), list):
+        raise HTTPException(502, 'Provider returned an invalid transform result')
+    findings = []
+    for item in raw.get('findings', [])[:25]:
+        if not isinstance(item, dict):
+            continue
+        node_type = item.get('type')
+        if node_type not in _ALLOWED_TYPES or node_type not in manifest.output_types:
+            continue
+        label = item.get('label')
+        relation = item.get('relation')
+        if not isinstance(label, str) or not label.strip() or not isinstance(relation, str) or not relation.strip():
+            continue
+        source_url = _safe_url(item.get('sourceUrl'))
+        citation = item.get('citation') if isinstance(item.get('citation'), str) else ''
+        notes = item.get('notes') if isinstance(item.get('notes'), str) else ''
+        external_id = item.get('externalId') if isinstance(item.get('externalId'), str) else ''
+        confidence = item.get('confidence', 'Unverified')
+        if confidence not in _ALLOWED_CONFIDENCE:
+            confidence = 'Unverified'
+        findings.append({'type': node_type, 'label': label.strip()[:130],
+                         'relation': relation.strip()[:130], 'sourceUrl': source_url,
+                         'citation': citation[:600], 'notes': notes[:1000],
+                         'externalId': external_id[:80], 'confidence': confidence})
+    notice = raw.get('notice')
+    if not isinstance(notice, str):
+        notice = ''
+    return {'transformId': manifest.id, 'provider': str(raw.get('provider') or manifest.name)[:100],
+            'subject': subject, 'status': 'found' if findings else 'no_importable_findings',
+            'findings': findings, 'findingCount': len(findings), 'reviewRequired': True,
+            'graphModified': False, 'notice': notice[:800],
+            'checkedAt': datetime.now(timezone.utc).isoformat(timespec='seconds')}
+
+
+async def execute(transform_id: str, entity_type: str, label: str,
+                  *, project_id: str, node_id: str, allow_paid: bool = False) -> dict:
+    adapter = ADAPTERS.get(transform_id)
+    if adapter is None:
+        raise HTTPException(404, 'Unknown installed transform')
+    manifest = adapter.manifest
+    if entity_type not in manifest.input_types:
+        raise HTTPException(422, 'This transform does not accept this entity type')
+    if not isinstance(label, str) or not 1 <= len(label.strip()) <= 130 or any(ord(c) < 32 for c in label):
+        raise HTTPException(422, 'Invalid entity label for provider lookup')
+    enabled, configured, reason = availability(adapter)
+    if not enabled:
+        raise HTTPException(403, reason)
+    if not configured:
+        raise HTTPException(503, reason)
+    if manifest.cost == 'billable' and not allow_paid:
+        raise HTTPException(422, 'Explicit confirmation is required for a billable transform')
+    if allow_paid and manifest.cost not in {'billable', 'optional-paid'}:
+        raise HTTPException(422, 'This transform does not support paid options')
+    if allow_paid and os.getenv('ATLAS_ALLOW_BILLABLE_LOOKUPS', '0') != '1':
+        raise HTTPException(403, 'Billable provider lookups are disabled by the administrator')
+    context = TransformContext(project_id=project_id, node_id=node_id,
+                               entity_type=entity_type, allow_paid=allow_paid)
+    raw = await adapter.lookup(label.strip(), context=context)
+    return normalize_result(manifest, raw, label.strip())

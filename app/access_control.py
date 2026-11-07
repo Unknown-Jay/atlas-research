@@ -173,7 +173,7 @@ def check_user_api(request: Request, db: Session) -> AccessUser:
         if writing and user.role != 'operator':
             raise HTTPException(403, 'Only operators can create investigations')
     elif path.startswith('/api/transforms/'):
-        if path != '/api/transforms/catalog' and user.role == 'viewer':
+        if path not in {'/api/transforms/catalog', '/api/transforms/hub'} and user.role == 'viewer':
             # Some transforms are GET requests but still contact external providers.
             raise HTTPException(403, 'Viewers cannot launch provider lookups')
     elif path in USER_GLOBAL_READ_PATHS:
