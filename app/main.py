@@ -1536,6 +1536,35 @@ def decide_monitor_graph_promotion(project_id: str, proposal_id: str,
     return monitor_verification.decide(db, project_id, proposal_id, data, actor)
 
 
+# v0.31.7 — explicit approved-evidence graph reference execution.
+# Import before Alembic/metadata testing discovers the new execution table.
+from app import monitor_graph_execution
+
+@app.get('/api/projects/{project_id}/monitoring/promotion-proposals/{proposal_id}/preview')
+def preview_monitor_graph_execution(project_id: str, proposal_id: str,
+                                    db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    return monitor_graph_execution.preview(db, project_id, proposal_id)
+
+
+@app.post('/api/projects/{project_id}/monitoring/promotion-proposals/{proposal_id}/execute')
+def execute_monitor_graph_promotion(project_id: str, proposal_id: str,
+                                   data: monitor_graph_execution.ExecuteRequest,
+                                   request: Request, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    actor = getattr(request.state, 'access_user_id', None) or 'legacy'
+    return monitor_graph_execution.execute(db, project_id, proposal_id, data, actor)
+
+
+@app.post('/api/projects/{project_id}/monitoring/promotion-proposals/{proposal_id}/undo')
+def reverse_monitor_graph_promotion(project_id: str, proposal_id: str,
+                                   data: monitor_graph_execution.UndoRequest,
+                                   request: Request, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    actor = getattr(request.state, 'access_user_id', None) or 'legacy'
+    return monitor_graph_execution.undo(db, project_id, proposal_id, data, actor)
+
+
 @app.delete('/api/projects/{project_id}/monitors/{monitor_id}')
 def delete_monitor(project_id: str, monitor_id: str, db: Session = Depends(get_db)):
     require_project(db, project_id)

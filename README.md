@@ -1,3 +1,7 @@
+## Atlas v0.31.7 — Authorized Monitoring Evidence Graph References
+
+**Monitoring → Graph promotions** adds an explicit preview, execution and guarded reversal for independently approved evidence-promotion proposals. Execution creates a **Document** node containing the cited observation and an **Unverified evidence-reference** edge to the approved existing entity; it does not infer ownership, identity, or any other substantive relationship. Execution requires an individual authenticated investigation editor, a current corroboration, a valid project revision, and a verified snapshot digest. A unique execution journal records provenance, prevents duplicate graph writes and supports reversal only while the graph/artifacts remain untouched. Migration **`0022`** requires a verified backup and isolated restore drill. See [v0.31.7 guide](docs/MONITOR_GRAPH_EXECUTION_V031_7.md).
+
 ## Atlas v0.31.6 — Evidence Verification & Graph Promotion Approval Gate
 
 **Monitoring → Evidence verification** adds append-only analyst assessments, independent-reference notes, citation-digest checks, and a separately reviewed graph-promotion proposal queue. A proposal approval does **not** create graph facts or mutate nodes/edges. Migration **`0021`** requires a verified PostgreSQL backup and isolated restore drill. See [v0.31.6 guide](docs/MONITOR_VERIFICATION_PROMOTION_V031_6.md).

@@ -2904,9 +2904,9 @@ async function monRefresh(){const epoch=++monEpoch;monSay('Loading monitoring da
  monSay(catalog.scheduledEnabled?'Scheduling enabled · checked on server':'Automatic scheduling disabled · manual checks available');
  }catch(err){if(epoch!==monEpoch)return;monBody.replaceChildren(monE('p','atlas-mon-error',err.message));monSay('Monitoring unavailable')}
 }
-async function monDraw(){monTabs.replaceChildren();for(const [id,name] of [['dashboard','Intelligence dashboard'],['monitors','Monitors'],['notifications','Changes & notifications'],['history','Check history']]){
+async function monDraw(){monTabs.replaceChildren();for(const [id,name] of [['dashboard','Intelligence dashboard'],['monitors','Monitors'],['notifications','Changes & notifications'],['history','Check history'],['promotions','Graph promotions']]){
  const b=monE('button',monTab===id?'active':'',name);b.type='button';b.setAttribute('role','tab');b.setAttribute('aria-selected',String(monTab===id));b.onclick=()=>{monTab=id;void monDraw()};monTabs.append(b)
- }monBody.replaceChildren();if(monTab==='dashboard')monDrawDashboard();else if(monTab==='monitors')monDrawMonitors();else if(monTab==='notifications')monDrawNotifications();else await monDrawHistory();
+ }monBody.replaceChildren();if(monTab==='dashboard')monDrawDashboard();else if(monTab==='monitors')monDrawMonitors();else if(monTab==='notifications')monDrawNotifications();else if(monTab==='promotions')await monDrawPromotions();else await monDrawHistory();
 }
 function monDrawMonitors(){const data=monData,summary=monE('div','atlas-mon-summary');
  for(const value of [data.monitors.length+' monitor(s) configured',data.notifications.filter(x=>!x.read).length+' unread changes',data.catalog.scheduledEnabled?'Automatic checks ON':'Automatic checks OFF'])summary.append(monE('span','',value));monBody.append(summary);
@@ -3031,15 +3031,143 @@ function monDrawNotifications(){const rows=monData.notifications;monBody.append(
  if(!rows.length)monBody.append(monE('p','atlas-mon-empty','No changes recorded yet. The first successful check creates a baseline, not an alert.'));
  for(const row of rows)monBody.append(monAlertRow(row))
 }
+// v0.31.7: approved proposals require separate explicit graph execution.
+// Only a sourced Document and an Unverified reference edge are created.
+async function monDrawPromotions(){
+ monBody.append(monE('h3','','Approved evidence → graph references'));
+ monBody.append(monE('p','atlas-mon-info','Captured citations need corroboration and independent approval first. Execution creates a cited Document and an Unverified reference edge, not a proven factual relationship. Reversal is only possible before later graph edits.'));
+ const citations=monE('div','atlas-mon-promotion-citations');monBody.append(monE('h4','','Captured evidence citations'),citations);
+ try{
+   const records=await api(monPath('monitoring/evidence?limit=30'));
+   if(monTab!=='promotions')return;
+   if(!records.length)citations.append(monE('p','atlas-mon-empty','Capture a reviewed monitoring change as evidence first.'));
+   for(const item of records){
+     const line=monE('div','atlas-mon-row'),info=monE('div'),buttons=monE('div','atlas-mon-actions');
+     info.append(monE('strong','',item.snapshot.alertTitle||item.snapshot.subjectLabel||item.id));
+     info.append(monE('small','','Source: '+item.snapshot.sourceUrl+' · snapshot '+item.snapshotSha256));
+     const form=monE('div','atlas-mon-promotion-details');info.append(form);
+     buttons.append(monB('Verification history / assess…',async()=>{
+       try{
+         const events=await api(monPath('monitoring/evidence/'+encodeURIComponent(item.id)+'/verifications'));
+         form.replaceChildren(monE('strong','','Evidence assessments'));
+         for(const event of events)form.append(monE('small','',`Revision ${event.revision} · ${event.assessment} · ${event.assessedBy}: ${event.note}`));
+         if(atlasAccessMode!=='users'||atlasAccessRole==='viewer')return;
+         const [field,decision]=monSelect('Assessment', [['corroborated','Corroborated'],['disputed','Disputed'],['inconclusive','Inconclusive']]);
+         const reference=monE('input');reference.type='url';reference.maxLength=1000;reference.placeholder='Independent HTTPS source URL';
+         const note=monE('textarea');note.rows=3;note.maxLength=1000;note.placeholder='Explain your assessment (at least 20 characters)';
+         const save=monB('Record assessment',async()=>{
+           if(note.value.trim().length<20){monSay('Assessment note must be at least 20 characters');return}
+           try{
+             await api(monPath('monitoring/evidence/'+encodeURIComponent(item.id)+'/verifications'),
+               {method:'POST',body:JSON.stringify({expectedRevision:events[0]?.revision||0,assessment:decision.value,independentSourceUrl:reference.value.trim(),note:note.value.trim()})});
+             await monDraw();monSay('Evidence assessment recorded.')
+           }catch(err){monSay('Assessment rejected: '+err.message)}
+         },'primary');
+         form.append(field,reference,note,save);
+       }catch(err){form.replaceChildren(monE('small','atlas-mon-error','Assessments unavailable: '+err.message))}
+     }));
+     if(atlasAccessMode==='users'&&atlasAccessRole!=='viewer')buttons.append(monB('Propose graph reference…',async()=>{
+       try{
+         const events=await api(monPath('monitoring/evidence/'+encodeURIComponent(item.id)+'/verifications'));
+         if(!events.length||events[0].assessment!=='corroborated'){monSay('Current corroborated assessment required');return}
+         form.replaceChildren(monE('strong','','Propose a cited graph reference'));
+         const targets=project.nodes.filter(n=>String(n.id).length<=36).map(n=>[n.id,n.label+' · '+n.type]);
+         if(!targets.length){form.append(monE('small','atlas-mon-error','No compatible saved target entity ID'));return}
+         const [field,target]=monSelect('Existing target entity',targets);
+         const assertion=monE('textarea');assertion.rows=3;assertion.maxLength=1000;
+         assertion.placeholder='Proposed analyst assertion (at least 20 characters)';
+         const save=monB('Submit for independent approval',async()=>{
+           if(assertion.value.trim().length<20){monSay('Proposed assertion must have 20 characters');return}
+           try{
+             await api(monPath('monitoring/evidence/'+encodeURIComponent(item.id)+'/promotion-proposals'),
+               {method:'POST',body:JSON.stringify({verificationId:events[0].id,targetEntityId:target.value,proposedAssertion:assertion.value.trim()})});
+             await monDraw();monSay('Proposal recorded; a separate analyst must approve before graph execution.')
+           }catch(err){monSay('Proposal rejected: '+err.message)}
+         },'primary');
+         form.append(field,assertion,save);
+       }catch(err){monSay('Verification lookup failed: '+err.message)}
+     }));
+     line.append(info,buttons);citations.append(line);
+   }
+ }catch(err){citations.append(monE('small','atlas-mon-error','Evidence citations unavailable: '+err.message))}
+ const holder=monE('div','atlas-mon-promotion-list');monBody.append(monE('h4','','Promotion proposals'),holder);
+ try{
+   const entries=await api(monPath('monitoring/promotion-proposals?limit=30'));
+   if(monTab!=='promotions')return;
+   if(!entries.length){holder.append(monE('p','atlas-mon-empty','No evidence promotion proposals recorded.'));return}
+   for(const entry of entries){
+     const row=monE('div','atlas-mon-row'),left=monE('div'),actions=monE('div','atlas-mon-actions');
+     left.append(monE('strong','',entry.status.toUpperCase()+' · target '+entry.targetEntityId));
+     left.append(monE('small','',entry.proposedAssertion));
+     left.append(monE('small','',`Proposal ${entry.id} · verification ${entry.verificationId}`));
+     if(entry.status==='proposed'&&atlasAccessMode==='users'&&atlasAccessRole!=='viewer'){
+       for(const decision of ['approved','rejected'])actions.append(monB(decision==='approved'?'Approve proposal…':'Reject proposal…',async()=>{
+         const note=prompt('Provide an independent review note (minimum 20 characters):');
+         if(!note||note.trim().length<20){monSay('Review note must be at least 20 characters');return}
+         if(!confirm('Record '+decision+' decision for this proposal?'))return;
+         try{
+           await api(monPath('monitoring/promotion-proposals/'+encodeURIComponent(entry.id)+'/decision'),
+             {method:'POST',body:JSON.stringify({decision,note:note.trim()})});
+           await monDraw();monSay('Independent decision recorded.')
+         }catch(err){monSay('Decision refused: '+err.message)}
+       },decision==='rejected'?'danger':''));
+     }
+     if(entry.status==='approved'){
+       const details=monE('div','atlas-mon-promotion-details');
+       actions.append(monB('Preview graph reference',async()=>{
+         try{
+           await settleWrites();
+           const view=await api(monPath('monitoring/promotion-proposals/'+encodeURIComponent(entry.id)+'/preview'));
+           details.replaceChildren();
+           if(view.execution){
+             const event=view.execution;
+             details.append(monE('small','','Recorded execution: '+event.status+' · revision '+event.graphVersionAfter));
+             if(event.status==='executed'&&atlasAccessMode==='users'&&atlasAccessRole!=='viewer'){
+               details.append(monB('Reverse graph reference…',async()=>{
+                 const reason=prompt('Describe why the graph reference should be reversed (minimum 20 characters):');
+                 if(!reason||reason.trim().length<20){monSay('A detailed reversal reason is required');return}
+                 if(!confirm('Reverse this reference? This is only allowed if the graph is unchanged.'))return;
+                 try{await settleWrites();await api(monPath('monitoring/promotion-proposals/'+encodeURIComponent(entry.id)+'/undo'),
+                   {method:'POST',body:JSON.stringify({expectedProjectVersion:serverVersion,confirmed:true,reason:reason.trim()})});
+                   await activateServerProject(activeProjectId);monTab='promotions';await monDraw();monSay('Evidence reference reversed.')}
+                 catch(err){monSay('Reversal refused: '+err.message)}
+               },'danger'));
+             }
+             return;
+           }
+           details.append(monE('strong','','Graph preview — no write yet'));
+           details.append(monE('small','',view.evidenceNode.label+' · '+view.referenceEdge.label+' ('+view.referenceEdge.confidence+')'));
+           details.append(monE('small','','Source: '+view.evidenceNode.url));
+           details.append(monE('small','','Graph revision '+view.projectVersion+' · snapshot SHA-256 '+view.snapshotSha256));
+           if(atlasAccessMode!=='users'||atlasAccessRole==='viewer'){
+             details.append(monE('small','atlas-mon-info','Execution requires an individual authenticated investigation editor.'));
+             return;
+           }
+           const execute=monB('Execute graph reference…',async()=>{
+             if(!confirm('Create this cited Document and Unverified reference edge in the saved investigation graph?'))return;
+             try{await settleWrites();await api(monPath('monitoring/promotion-proposals/'+encodeURIComponent(entry.id)+'/execute'),
+               {method:'POST',body:JSON.stringify({expectedProjectVersion:view.projectVersion,confirmed:true})});
+               await activateServerProject(activeProjectId);monTab='promotions';await monDraw();monSay('Approved evidence reference added to the graph.')}
+             catch(err){monSay('Execution refused: '+err.message)}
+           },'primary');
+           details.append(execute);
+         }catch(err){details.replaceChildren(monE('small','atlas-mon-error','Preview unavailable: '+err.message))}
+       }));
+       left.append(details);
+     }
+     row.append(left,actions);holder.append(row);
+   }
+ }catch(err){holder.append(monE('p','atlas-mon-error','Promotion list unavailable: '+err.message))}
+}
 async function monDrawHistory(){const toolbar=monE('div','atlas-mon-toolbar');const [w,select]=monSelect('Monitor',monData.monitors.map(m=>[m.id,(project.nodes.find(n=>n.id===m.entityId)?.label||m.entityId)+' · '+m.kind]));if(monHistoryId)select.value=monHistoryId;else monHistoryId=select.value;select.onchange=()=>{monHistoryId=select.value;void monDraw()};toolbar.append(w);monBody.append(toolbar);
  if(!monHistoryId){monBody.append(monE('p','atlas-mon-empty','Create a monitor to see historical checks.'));return}try{const id=monHistoryId;const rows=await api(monPath('monitors/'+encodeURIComponent(id)+'/history'));if(monTab!=='history'||monHistoryId!==id)return;if(!rows.length)monBody.append(monE('p','atlas-mon-empty','No checks yet. Run the first check to record a baseline.'));
  for(const entry of rows){const box=monE('div','atlas-mon-row'),left=monE('div');left.append(monE('strong','',`${entry.status.toUpperCase()} · ${entry.checkedAt}`));if(entry.error)left.append(monE('small','atlas-mon-error',entry.error));else if(entry.status==='changed')left.append(monE('pre','atlas-mon-diff',JSON.stringify(entry.change,null,2)));else left.append(monE('small','',entry.baseline?'First successful observation — baseline stored':'No provider record changes observed'));
  if(entry.sourceUrl){try{const url=new URL(entry.sourceUrl);if(url.protocol==='https:'){const link=monE('a','','Provider source ↗');link.href=url.href;link.rel='noopener noreferrer';link.target='_blank';left.append(link)}}catch{}}box.append(left);monBody.append(box)}
  }catch(err){monBody.append(monE('p','atlas-mon-error',err.message))}
 }
-opsMenu('Monitoring', [['Intelligence dashboard',()=>void monOpen('dashboard'),''],['Research monitors',()=>void monOpen('monitors'),''],['Change notifications',()=>void monOpen('notifications'),''],['Check history',()=>void monOpen('history'),'']]);
+opsMenu('Monitoring', [['Intelligence dashboard',()=>void monOpen('dashboard'),''],['Research monitors',()=>void monOpen('monitors'),''],['Change notifications',()=>void monOpen('notifications'),''],['Check history',()=>void monOpen('history'),''],['Graph promotions',()=>void monOpen('promotions'),'']]);
 const monExecuteOriginal=opsExecute;
-opsExecute=async function(raw){const parts=opsTokens(String(raw||'').trim());if((parts[0]||'').toLowerCase()!=='monitor')return monExecuteOriginal(raw);opsPrint('atlas > '+raw,'prompt');const cmd=(parts[1]||'open').toLowerCase();if(['open','list','dashboard','notifications','history'].includes(cmd)){await monOpen(cmd==='notifications'?'notifications':cmd==='history'?'history':cmd==='list'?'monitors':'dashboard');opsPrint('Monitoring workspace opened.');return}opsPrint('Usage: monitor dashboard | list | notifications | history','error')};
+opsExecute=async function(raw){const parts=opsTokens(String(raw||'').trim());if((parts[0]||'').toLowerCase()!=='monitor')return monExecuteOriginal(raw);opsPrint('atlas > '+raw,'prompt');const cmd=(parts[1]||'open').toLowerCase();if(['open','list','dashboard','notifications','history','promotions'].includes(cmd)){await monOpen(cmd==='notifications'?'notifications':cmd==='history'?'history':cmd==='promotions'?'promotions':cmd==='list'?'monitors':'dashboard');opsPrint('Monitoring workspace opened.');return}opsPrint('Usage: monitor dashboard | list | notifications | history | promotions','error')};
 opsCompletions.push('monitor dashboard','monitor open','monitor list','monitor notifications','monitor history');
 
 void initializeBackend();
