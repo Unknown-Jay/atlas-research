@@ -67,6 +67,7 @@ jobs:
           timeout 120s python tests/browser_cross_investigation_smoke.py
           timeout 120s python tests/browser_graph_intelligence_smoke.py
           timeout 120s python tests/browser_entity_resolution_smoke.py
+          timeout 120s python tests/browser_transform_hub_smoke.py
           timeout 120s python tests/browser_spacetime_smoke.py
 
   postgres-integration:

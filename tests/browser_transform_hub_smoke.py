@@ -1,0 +1,134 @@
+"""v0.30.9 Chromium smoke: real local Atlas UI/catalog, simulated provider result.
+
+A fetch bridge mocks only the outbound provider-result endpoint to keep CI
+completely offline; backend authorization and adapter dispatch are covered by
+unit/API regression tests. Uses a disposable migrated database.
+"""
+import asyncio
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+
+from playwright.async_api import async_playwright
+from browser_runtime import chromium_launch_kwargs
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT))
+TOKEN='atlas-transform-hub-browser-test-token-abcdefghijklmnop'
+
+
+def free_port():
+    with socket.socket() as sock:
+        sock.bind(('127.0.0.1',0))
+        return sock.getsockname()[1]
+
+
+def request(base,path,method='GET',payload=None):
+    headers={'Authorization':'Bearer '+TOKEN,'Accept':'application/json'}
+    if payload is not None:headers['Content-Type']='application/json'
+    with urlopen(Request(base+path,method=method,headers=headers,
+                   data=json.dumps(payload).encode() if payload is not None else None),timeout=10) as response:
+        return json.loads(response.read())
+
+
+async def run():
+    with tempfile.TemporaryDirectory() as folder:
+        base=f'http://127.0.0.1:{free_port()}'
+        env={**os.environ,'DATABASE_URL':f'sqlite:///{folder}/hub.sqlite3',
+             'ATLAS_API_TOKEN':TOKEN,'ATLAS_REQUIRE_TOKEN':'1',
+             'ATLAS_ACCESS_MODE':'legacy','ATLAS_MONITORING_ENABLED':'0','ATLAS_AI_PROVIDER':'off'}
+        migration=subprocess.run([sys.executable,'-m','alembic','upgrade','head'],cwd=ROOT,env=env,
+                                 capture_output=True,text=True,timeout=40)
+        assert migration.returncode==0,migration.stderr
+        server=subprocess.Popen([sys.executable,'-m','uvicorn','app.main:app','--host','127.0.0.1',
+                  '--port',base.rsplit(':',1)[1]],cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(80):
+                try:
+                    with urlopen(base+'/api/health',timeout=.4):break
+                except Exception:await asyncio.sleep(.12)
+            else:raise AssertionError('Atlas API did not start')
+            pid=request(base,'/api/projects',method='POST',payload={'title':'Hub demonstration'})['id']
+            graph={'title':'Hub demonstration','version':1,'nodes':[
+                {'id':'company','type':'Organization','label':'Example Research Company'},
+                {'id':'domain','type':'Domain','label':'example.org'}], 'edges':[]}
+            assert request(base,f'/api/projects/{pid}',method='PUT',payload=graph)['version']==2
+            assert len(request(base,'/api/transforms/hub')['transforms'])>=12
+            async with async_playwright() as pw:
+                browser=await pw.chromium.launch(headless=True,**chromium_launch_kwargs(),
+                                  args=['--no-sandbox','--disable-dev-shm-usage'])
+                page=await browser.new_page(viewport={'width':1480,'height':920})
+                errors=[];lookups=[]
+                page.on('pageerror',lambda exc:errors.append(str(exc)))
+
+                async def bridge(path,options):
+                    if path.endswith('/transforms/hub/execute'):
+                        payload=json.loads(options.get('body') or '{}')
+                        lookups.append(payload)
+                        assert payload['transformId']=='gleif' and payload['nodeId']=='company'
+                        assert payload['projectVersion']==2 and not payload['allowPaid']
+                        return {'status':200,'payload':{
+                            'transformId':'gleif','provider':'GLEIF test result',
+                            'subject':'Example Research Company','status':'found',
+                            'findings':[{'type':'Organization','label':'Example Legal Entity',
+                                'relation':'candidate LEI record','sourceUrl':'https://example.org/citation',
+                                'citation':'Mock legal registry record','notes':'Candidate; check LEI',
+                                'confidence':'Unverified'}], 'findingCount':1,
+                            'checkedAt':'2026-11-07T12:00:00+00:00','graphModified':False,
+                            'notice':'Mock source for browser UI test','reviewRequired':True}}
+                    def call():
+                        data=options.get('body')
+                        req=Request(base+path,method=options.get('method','GET'),
+                                    data=data.encode() if data else None,
+                                    headers=options.get('headers') or {})
+                        try:
+                            with urlopen(req,timeout=10) as result:
+                                return {'status':result.status,'payload':json.loads(result.read())}
+                        except HTTPError as exc:
+                            return {'status':exc.code,'payload':json.loads(exc.read())}
+                    return await asyncio.to_thread(call)
+                await page.expose_function('bridgeFetch',bridge)
+                script="""<script>window.fetch=async(path,opts={})=>{
+                  const response=await window.bridgeFetch(path,opts);
+                  return {status:response.status,ok:response.status<400,json:async()=>response.payload};
+                };</script>"""
+                html=(ROOT/'app/static/index.html').read_text()
+                await page.set_content(html.replace('<head>','<head>'+script),wait_until='load')
+                await page.locator('#atlasTokenField').fill(TOKEN)
+                await page.locator('#atlasConnect').click()
+                await page.wait_for_function("document.querySelector('#nodeCount')?.textContent==='2'",timeout=10000)
+                await page.locator('.atlas-menu-button').filter(has_text='Research').click()
+                await page.get_by_role('menuitem',name='Transform Hub · installed adapters').click()
+                await page.locator('#atlasTransformHub').wait_for(state='visible',timeout=9000)
+                await page.locator('#atlasHubNode').select_option('company')
+                await page.locator('#atlasHubAvailable').get_by_role('button',name='GLEIF legal entities',exact=False).click()
+                assert not await page.locator('#atlasHubRun').is_disabled()
+                await page.locator('#atlasHubRun').click()
+                await page.locator('#transformTitle').get_by_text('Transform Hub',exact=False).wait_for(timeout=9000)
+                assert 'Mock legal registry record' in await page.locator('#transformBody').inner_text()
+                saved=request(base,f'/api/projects/{pid}')
+                assert saved['version']==2 and len(saved['nodes'])==2 and not saved['edges']
+                await page.locator('#commitTransform').click()
+                await page.wait_for_function("document.querySelector('#nodeCount')?.textContent==='3'",timeout=9000)
+                await page.wait_for_function("document.querySelector('#syncState')?.textContent?.startsWith('Saved to database')",timeout=9000)
+                result=request(base,f'/api/projects/{pid}')
+                assert len(result['nodes'])==3 and len(result['edges'])==1
+                assert result['edges'][0]['citation']=='Mock legal registry record'
+                assert result['edges'][0]['confidence']=='Unverified'
+                assert lookups and not errors,errors
+                await browser.close()
+            print('PASS Transform Hub: catalog, typed selection, reviewed import, original citation, no automatic graph writes')
+        finally:
+            server.terminate()
+            try:server.wait(timeout=5)
+            except subprocess.TimeoutExpired:server.kill();server.wait()
+
+
+if __name__=='__main__':
+    asyncio.run(run())
