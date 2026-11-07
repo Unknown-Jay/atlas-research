@@ -1069,3 +1069,13 @@ button:focus-visible,[tabindex]:focus-visible,.input:focus-visible{outline:2px s
 .atlas-intel-field textarea:focus-visible{outline:2px solid #50d4df;outline-offset:2px}
 #intelResolutionPreview .atlas-intel-toggle{margin:9px 0}
 #intelResolutionHistory .atlas-intel-row{overflow-wrap:anywhere}
+
+/* v0.31.3 — monitoring triage + dashboard, text-only and CSP-safe. */
+.atlas-mon-alert-head{display:flex;flex-wrap:wrap;align-items:center;gap:9px}
+.atlas-mon-priority{font:600 10px ui-monospace,monospace;letter-spacing:.035em;border:1px solid #526775;padding:3px 6px;color:#b4d8e8}
+.atlas-mon-high{color:#f6b2ab;border-color:#8a5550}.atlas-mon-medium{color:#efd49e;border-color:#87734d}.atlas-mon-low{color:#a6dcbf;border-color:#46745a}
+.atlas-mon-review{display:flex;flex-direction:column;align-items:flex-start;gap:7px;margin-top:10px}
+.atlas-mon-review textarea{width:min(100%,550px);min-width:260px;background:#101d26;color:#e2eef2;border:1px solid #395363;border-radius:3px;padding:8px;font:12px system-ui;resize:vertical}
+.atlas-mon-row>div:first-child{min-width:0;flex:1}
+.atlas-mon-dashboard-summary span{font-weight:600}
+.atlas-mon-info{color:#c7b37c!important}

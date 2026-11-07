@@ -1361,6 +1361,12 @@ def monitor_history(project_id: str, monitor_id: str, db: Session = Depends(get_
     return [monitoring.check_dict(row) for row in rows]
 
 
+@app.get('/api/projects/{project_id}/monitoring/dashboard')
+def monitoring_dashboard(project_id: str, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    return monitoring.dashboard(db, project_id, scheduled_enabled=os.getenv('ATLAS_MONITORING_ENABLED', '0') == '1')
+
+
 @app.get('/api/projects/{project_id}/monitor-notifications')
 def monitor_notifications(project_id: str, db: Session = Depends(get_db)):
     require_project(db, project_id)
@@ -1370,14 +1376,48 @@ def monitor_notifications(project_id: str, db: Session = Depends(get_db)):
 
 
 @app.post('/api/projects/{project_id}/monitor-notifications/{notification_id}/read')
-def mark_monitor_notification(project_id: str, notification_id: str, db: Session = Depends(get_db)):
+def mark_monitor_notification(project_id: str, notification_id: str, request: Request, db: Session = Depends(get_db)):
     require_project(db, project_id)
     row = db.get(MonitorNotification, notification_id)
     if not row or row.project_id != project_id:
         raise HTTPException(404, 'Monitoring notification not found')
     row.read = True
+    row.reviewed_at = monitoring.now()
+    row.reviewed_by = getattr(request.state, 'access_user_id', None) or 'legacy'
+    db.add(AuditEvent(operation='monitor_alert_acknowledged', project_id=project_id, details=row.id))
     db.commit()
     return {'id': row.id, 'read': True}
+
+
+@app.post('/api/projects/{project_id}/monitor-notifications/{notification_id}/review')
+def review_monitor_notification(project_id: str, notification_id: str, data: monitoring.MonitorReview,
+                                request: Request, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    row = db.get(MonitorNotification, notification_id)
+    if not row or row.project_id != project_id:
+        raise HTTPException(404, 'Monitoring notification not found')
+    note = data.note.strip()
+    if data.reviewed == data.expectedReviewed:
+        raise HTTPException(422, 'Review action must change the alert status')
+    if data.reviewed and not note:
+        raise HTTPException(422, 'Enter a review note before acknowledging an alert')
+    # Atomic compare-and-set. A concurrent analyst's review must not be overwritten.
+    result = db.execute(update(MonitorNotification).where(
+        MonitorNotification.id == notification_id,
+        MonitorNotification.project_id == project_id,
+        MonitorNotification.read == data.expectedReviewed).values(
+            read=data.reviewed,
+            review_note=note if data.reviewed else '',
+            reviewed_at=monitoring.now() if data.reviewed else None,
+            reviewed_by=(getattr(request.state, 'access_user_id', None) or 'legacy') if data.reviewed else ''))
+    if result.rowcount != 1:
+        db.rollback()
+        raise HTTPException(409, 'Alert status changed. Reload before updating the review')
+    db.add(AuditEvent(operation='monitor_alert_reviewed' if data.reviewed else 'monitor_alert_reopened',
+                      project_id=project_id, details=notification_id))
+    db.commit()
+    db.refresh(row)
+    return monitoring.notice_dict(row)
 
 
 @app.delete('/api/projects/{project_id}/monitors/{monitor_id}')
