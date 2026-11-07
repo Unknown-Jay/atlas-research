@@ -1,3 +1,7 @@
+## Atlas v0.31.0 — Visual Investigation Workflow Builder
+
+**Research → Visual Workflow Builder** now creates reusable, project-scoped multi-stage transform plans from vetted Transform Hub adapters. The connected-stage editor supports typed branches and saved versions, read-only provider execution with a strict budget, per-stage evidence provenance, review of direct findings, and a persistent execution journal. It never automatically changes the graph or turns downstream findings into direct links to the original entity. **Migration `0015`** creates two new tables and requires the usual verified backup and isolated restore drill. No OpenAI key or new dependencies are needed. See [the v0.31.0 workflow guide](docs/VISUAL_WORKFLOW_BUILDER_V031_0.md).
+
 ## Atlas v0.30.9 — Extensible Transform Hub & Provider SDK
 
 **Research → Transform Hub** discovers 14 vetted, server-installed public/keyed/optional-paid transforms using typed entity input and output contracts. Select a saved graph entity, inspect provider availability and billing conditions, run a bounded provider lookup, and review the normalized evidence candidates before choosing what to import. The hub never accepts executable plugins, arbitrary URLs or browser-supplied API keys, and never alters graph records from a lookup alone. Individual-user mode requires an **editor** grant to execute; viewers can inspect the catalog. No new database migration (head **0014**), credentials, or dependencies are required. See [Transform Hub & SDK guide](docs/TRANSFORM_HUB_PROVIDER_SDK_V030_9.md).

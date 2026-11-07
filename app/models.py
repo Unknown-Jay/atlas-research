@@ -157,6 +157,36 @@ class WorkflowRun(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+
+
+class VisualWorkflow(Base):
+    """Project-specific, versioned and type-checked visual Transform Hub DAG."""
+    __tablename__ = 'visual_workflows'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    seed_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    steps: Mapped[list] = mapped_column(JSON, nullable=False)
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    actor_user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class VisualWorkflowRun(Base):
+    """Read-only recorded execution; original parent context is never collapsed."""
+    __tablename__ = 'visual_workflow_runs'
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'), nullable=False, index=True)
+    workflow_id: Mapped[str] = mapped_column(ForeignKey('visual_workflows.id', ondelete='CASCADE'), nullable=False, index=True)
+    actor_user_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    workflow_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    project_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    seed_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    result: Mapped[dict] = mapped_column(JSON, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 class EntityMerge(Base):
     """Reversible, authenticated entity-resolution decision with original evidence pointers."""
     __tablename__ = 'entity_merges'

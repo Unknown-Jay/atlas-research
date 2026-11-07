@@ -1,0 +1,31 @@
+/* Atlas v0.31.0: connected, bounded visual research workflows. */
+.atlas-flow-backdrop[hidden]{display:none!important}
+.atlas-flow-backdrop{position:fixed;inset:0;z-index:40000;background:rgba(8,15,26,.78);display:flex;justify-content:center;align-items:center;padding:20px}
+.atlas-flow-dialog{width:min(810px,98vw);max-height:93vh;overflow:auto;background:var(--panel,#131d2d);color:var(--text,#e7ebf3);border:1px solid rgba(143,165,194,.33);border-radius:15px;padding:21px;box-shadow:0 24px 90px #0008}
+.atlas-flow-header{display:flex;align-items:start;justify-content:space-between;gap:12px}
+.atlas-flow-header h2{font-size:21px;margin:4px 0 7px}
+.atlas-flow-header button{background:transparent;border:0;color:inherit;font-size:26px;cursor:pointer}
+.atlas-flow-eyebrow{font-size:10px;letter-spacing:.16em;opacity:.7;font-weight:700}
+.atlas-flow-toolbar{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:end;margin:14px 0}
+.atlas-flow-toolbar label,.atlas-flow-stage-fields label{font-size:12px;display:grid;gap:5px;min-width:0}
+.atlas-flow-toolbar select,.atlas-flow-stage-fields select{min-width:0;width:100%}
+.atlas-flow-section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 8px}
+.atlas-flow-canvas{border:1px dashed rgba(135,165,193,.35);border-radius:13px;padding:15px;background:rgba(127,158,192,.045);max-height:420px;overflow-y:auto}
+.atlas-flow-seed{background:rgba(44,142,122,.14);border:1px solid rgba(80,184,148,.43);border-radius:10px;padding:13px 15px;text-align:center;font-weight:650}
+.atlas-flow-arrow{text-align:center;color:#77a5cf;font-size:23px;line-height:28px}
+.atlas-flow-card{border:1px solid rgba(129,164,203,.39);background:rgba(116,151,195,.08);padding:13px;border-radius:11px}
+.atlas-flow-stage-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
+.atlas-flow-stage-heading small{margin-right:auto;opacity:.6;font-size:11px}
+.atlas-flow-remove{background:transparent;border:0;color:inherit;opacity:.65;font-size:11px;text-decoration:underline;cursor:pointer}
+.atlas-flow-stage-fields{display:grid;grid-template-columns:1fr 1.3fr;gap:12px}
+.atlas-flow-card p{margin:9px 0 0}
+.atlas-flow-buttons{display:flex;gap:9px;justify-content:flex-end;flex-wrap:wrap;margin:12px 0}
+.atlas-flow-message{min-height:21px;font-size:12px;color:inherit;opacity:.9}
+.atlas-flow-history{display:block;width:100%;text-align:left;background:rgba(127,158,192,.07);color:inherit;border:1px solid rgba(139,164,192,.22);border-radius:7px;padding:8px 11px;cursor:pointer;margin:4px 0}
+.atlas-flow-results{border-top:1px solid rgba(139,164,192,.25);margin-top:12px;padding-top:5px}
+.atlas-flow-results:empty{display:none}
+.atlas-flow-result-stage{padding:10px;margin:9px 0;border:1px solid rgba(139,164,192,.23);border-radius:10px}
+.atlas-flow-result-item{display:grid;gap:5px;padding:9px 0;border-top:1px solid rgba(139,164,192,.15)}
+.atlas-flow-result-item small{opacity:.85;overflow-wrap:anywhere}
+.atlas-flow-result-item a{font-size:12px}
+@media(max-width:650px){.atlas-flow-toolbar{grid-template-columns:1fr 1fr}.atlas-flow-toolbar button{grid-column:1/-1}.atlas-flow-stage-fields{grid-template-columns:1fr}.atlas-flow-backdrop{padding:4px}.atlas-flow-dialog{padding:13px}}
