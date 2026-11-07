@@ -30,6 +30,7 @@ from .path_exploration import explore_paths
 from . import entity_resolution, transform_hub, visual_workflows, evidence_capture, graph_views
 from .assistant import ai_status, build_context, call_ai
 from .case_reports import build_report
+from . import intelligence_briefings
 from .structured_reports import StructuredReportRequest, generate_structured_report
 from . import evidence_provenance
 from .security import auth_config, api_body_limit, security_middleware
@@ -1099,6 +1100,41 @@ def report_case(project_id: str, db: Session = Depends(get_db)):
     capture_rows = db.scalars(select(EvidenceCapture).where(EvidenceCapture.project_id == project_id)
                              .order_by(EvidenceCapture.created_at.asc())).all()
     return build_report(project, source_rows, capture_rows)
+
+
+@app.get('/api/projects/{project_id}/briefings/sources')
+def briefing_source_catalog(project_id: str, db: Session = Depends(get_db)):
+    return intelligence_briefings.source_catalog(db, project_id)
+
+
+@app.post('/api/projects/{project_id}/briefings/preview')
+def briefing_preview(project_id: str, payload: intelligence_briefings.BriefingDraft,
+                     db: Session = Depends(get_db)):
+    return intelligence_briefings.preview(db, project_id, payload)
+
+
+@app.post('/api/projects/{project_id}/briefings/issue', status_code=201)
+def briefing_issue(project_id: str, payload: intelligence_briefings.IssueBriefingRequest,
+                   request: Request, db: Session = Depends(get_db)):
+    actor = getattr(request.state, 'access_user_id', 'legacy')
+    return intelligence_briefings.issue(db, project_id, payload, actor)
+
+
+@app.get('/api/projects/{project_id}/briefings')
+def briefing_list(project_id: str, limit: int = 50, db: Session = Depends(get_db)):
+    return intelligence_briefings.list_editions(db, project_id, limit=limit)
+
+
+@app.get('/api/projects/{project_id}/briefings/{edition_id}')
+def briefing_detail(project_id: str, edition_id: str, db: Session = Depends(get_db)):
+    return intelligence_briefings.get_edition(db, project_id, edition_id)
+
+
+@app.get('/api/projects/{project_id}/briefings/{edition_id}/export')
+def briefing_download(project_id: str, edition_id: str, format: str = 'markdown',
+                      db: Session = Depends(get_db)):
+    # Client downloads a Blob. Never serve analyst-authored HTML inline on the app origin.
+    return intelligence_briefings.export(db, project_id, edition_id, format)
 
 
 @app.get('/api/projects/{project_id}/provenance')
