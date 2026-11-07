@@ -97,6 +97,12 @@ async def run():
                         await page.get_by_role('button',name='Review history').click()
                         await page.get_by_text('Review timeline').wait_for(timeout=7000)
                         await page.locator('.atlas-mon-review-history').get_by_text('Note: Checked removal',exact=False).wait_for(timeout=7000)
+                        await page.get_by_role('button',name='Capture evidence citation…').click()
+                        await page.locator('.atlas-mon-evidence-form textarea').fill('Source-reported change; requires independent DNS confirmation.')
+                        await page.get_by_role('button',name='Save evidence citation').click()
+                        await page.get_by_role('button',name='Evidence citations').click()
+                        await page.locator('.atlas-mon-evidence-history').get_by_text('Source: https://dns.google',exact=False).wait_for(timeout=7000)
+                        assert len(client.get(f'/api/projects/{pid}/monitoring/evidence',headers=headers).json())==1
                         await page.get_by_role('button',name='Reopen review').click()
                         await page.wait_for_function("document.querySelector('#monBody')?.textContent?.includes('1 awaiting review')",timeout=10000)
                         await page.screenshot(path=str(screenshot_target('atlas_v0313_monitoring_dashboard.png')),full_page=True)

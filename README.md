@@ -1,3 +1,7 @@
+## Atlas v0.31.5 — Monitoring-to-Evidence Citations
+
+**Monitoring → Capture evidence citation** lets an authorized analyst preserve an explicitly reviewed monitoring change as a case-scoped, immutable citation containing the original source URL, observed change, review revision, review note, analyst limitations, and SHA-256 snapshot digest. Citations survive monitor deletion and remain accessible from the case API. This records what the provider reported; it does **not** independently verify the change, fetch arbitrary URLs, create graph facts, or import a file into Evidence Vault. Migration **`0020`** requires a verified PostgreSQL backup and isolated restore drill. See [v0.31.5 release guide](docs/MONITORING_EVIDENCE_CITATIONS_V031_5.md).
+
 ## Atlas v0.31.4 — Analyst Collaboration & Review History
 
 **Monitoring → Review history** adds append-only, investigation-scoped review events (review, reopen, and legacy acknowledgement) with analyst attribution, original note, timestamp, and revision. A monotonic revision enables optimistic concurrency checks even across review/reopen races. Historic v0.31.3 notes are preserved as current alert state but are **not** fabricated as past events. Migration **`0019`** requires a verified database backup and isolated restore drill. See [v0.31.4 release guide](docs/MONITORING_REVIEW_HISTORY_V031_4.md).

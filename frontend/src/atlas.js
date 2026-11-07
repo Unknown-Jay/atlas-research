@@ -2965,6 +2965,43 @@ function monAlertRow(row){
      if(events.length===30)box.append(monE('small','','Showing the latest 30 review events.'));
    }catch(err){box.replaceChildren(monE('small','atlas-mon-error','History unavailable: '+err.message))}
  }));
+ // Evidence citations preserve the observed source change; they do not verify it or write graph facts.
+ actions.append(monB('Evidence citations',async()=>{
+   const old=left.querySelector('.atlas-mon-evidence-history');if(old){old.remove();return}
+   const box=monE('div','atlas-mon-evidence-history');box.append(monE('small','','Loading evidence citations…'));left.append(box);
+   try{
+     const records=await api(monPath('monitoring/evidence?limit=30&notificationId='+encodeURIComponent(row.id)));
+     box.replaceChildren(monE('strong','','Captured evidence citations'));
+     if(!records.length)box.append(monE('small','','No citations captured for this alert.'));
+     for(const item of records){
+       const entry=monE('div','atlas-mon-evidence-entry');
+       entry.append(monE('small','',item.createdAt+' · analyst '+item.capturedBy+' · review revision '+item.reviewRevision));
+       entry.append(monE('small','','Observed change: '+item.snapshot.subjectLabel+' · '+item.snapshot.monitorKind));
+       entry.append(monE('small','','Source: '+item.snapshot.sourceUrl));
+       entry.append(monE('small','','Analyst limitations: '+item.analystNote));
+       entry.append(monE('small','','SHA-256 snapshot: '+item.snapshotSha256));
+       box.append(entry);
+     }
+   }catch(err){box.replaceChildren(monE('small','atlas-mon-error','Evidence unavailable: '+err.message))}
+ }));
+ if(row.read && row.reviewNote && Number(row.reviewRevision)>0){
+   actions.append(monB('Capture evidence citation…',()=>{
+     if(left.querySelector('.atlas-mon-evidence-form'))return;
+     const form=monE('div','atlas-mon-evidence-form');
+     form.append(monE('small','','Record what the observed change establishes and its verification limitations. No graph write occurs.'));
+     const note=monE('textarea');note.rows=3;note.maxLength=500;
+     note.placeholder='Analyst limitations / independent verification still required (minimum 10 characters)';
+     const save=monB('Save evidence citation',async()=>{
+       const statement=note.value.trim();if(statement.length<10){monSay('Evidence note must be at least 10 characters');return}
+       try{
+         await api(monPath('monitor-notifications/'+encodeURIComponent(row.id)+'/evidence'),
+           {method:'POST',body:JSON.stringify({expectedRevision:row.reviewRevision,analystNote:statement})});
+         await monRefresh();monSay('Evidence citation saved; no graph changes made.');
+       }catch(err){monSay('Evidence capture failed: '+err.message)}
+     },'primary');
+     form.append(note,save);left.append(form);note.focus();
+   }));
+ }
  card.append(left,actions);return card;
 }
 function monDrawDashboard(){
