@@ -1474,6 +1474,8 @@ def monitor_review_history(project_id: str, notification_id: str,
     return [monitoring.review_event_dict(event) for event in events]
 
 
+from app import monitor_verification
+
 @app.get('/api/projects/{project_id}/monitoring/evidence')
 def list_monitor_evidence(project_id: str, limit: int = 30,
                           notificationId: str | None = None, db: Session = Depends(get_db)):
@@ -1491,6 +1493,47 @@ def capture_monitor_evidence(project_id: str, notification_id: str,
     require_project(db, project_id)
     actor = getattr(request.state, 'access_user_id', None) or 'legacy'
     return monitor_evidence.capture(db, project_id, notification_id, data, actor)
+
+
+@app.get('/api/projects/{project_id}/monitoring/evidence/{citation_id}/verifications')
+def list_monitor_verifications(project_id: str, citation_id: str, limit: int = 30,
+                               db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    return monitor_verification.list_verifications(db, project_id, citation_id, limit=limit)
+
+
+@app.post('/api/projects/{project_id}/monitoring/evidence/{citation_id}/verifications', status_code=201)
+def assess_monitor_evidence(project_id: str, citation_id: str,
+                            data: monitor_verification.AssessmentRequest, request: Request,
+                            db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    actor = getattr(request.state, 'access_user_id', None) or 'legacy'
+    return monitor_verification.assess(db, project_id, citation_id, data, actor)
+
+
+@app.get('/api/projects/{project_id}/monitoring/promotion-proposals')
+def list_monitor_graph_proposals(project_id: str, limit: int = 30,
+                                 db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    return monitor_verification.list_proposals(db, project_id, limit=limit)
+
+
+@app.post('/api/projects/{project_id}/monitoring/evidence/{citation_id}/promotion-proposals', status_code=201)
+def propose_monitor_graph_promotion(project_id: str, citation_id: str,
+                                    data: monitor_verification.PromotionRequest, request: Request,
+                                    db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    actor = getattr(request.state, 'access_user_id', None) or 'legacy'
+    return monitor_verification.propose(db, project_id, citation_id, data, actor)
+
+
+@app.post('/api/projects/{project_id}/monitoring/promotion-proposals/{proposal_id}/decision')
+def decide_monitor_graph_promotion(project_id: str, proposal_id: str,
+                                   data: monitor_verification.DecisionRequest, request: Request,
+                                   db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    actor = getattr(request.state, 'access_user_id', None) or 'legacy'
+    return monitor_verification.decide(db, project_id, proposal_id, data, actor)
 
 
 @app.delete('/api/projects/{project_id}/monitors/{monitor_id}')
