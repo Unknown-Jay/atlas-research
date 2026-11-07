@@ -86,6 +86,19 @@ async def run():
                         await page.get_by_role('tab',name='Report').click()
                         await page.get_by_text('4 entities',exact=False).first.wait_for(timeout=10000)
                         await page.screenshot(path=str(SCREENSHOT),full_page=True)
+                        # v0.32.0 — evidence-backed briefing UI preview is read-only.
+                        await page.get_by_role('tab',name='Briefings').click()
+                        await page.get_by_placeholder('Investigation assessment — November 2026').fill('Northstar investigation briefing')
+                        await page.get_by_placeholder('What the available evidence supports and does not support').fill(
+                            'The saved investigation records a fictional domain and related entities without verifying ownership.')
+                        await page.get_by_placeholder('Known gaps, possible alternative explanations, and confidence constraints').fill(
+                            'The example citations are test fixtures and cannot establish real attribution.')
+                        await page.get_by_placeholder('A specific observation and qualified interpretation, minimum 20 characters').fill(
+                            'The case contains a fictional domain record with an analyst-provided reference.')
+                        await page.get_by_role('button',name='Attach selected source').click()
+                        await page.get_by_role('button',name='Preview current draft').click()
+                        await page.get_by_text('Read-only preview checked').wait_for(timeout=10000)
+                        assert client.get(f'/api/projects/{pid}/briefings',headers=auth).json() == []
                         await page.locator('#atlasCaseClose').click()
                         await page.get_by_role('button',name='Delete selected').click()
                         await page.wait_for_function("document.querySelector('#nodeCount')?.textContent==='0'",timeout=8000)

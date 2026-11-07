@@ -2070,7 +2070,7 @@ const caseOverlay=document.createElement('div');caseOverlay.className='atlas-cas
 caseOverlay.innerHTML=`<section class="atlas-case-dialog" role="dialog" aria-modal="true" aria-labelledby="atlasCaseTitle"><div class="atlas-case-head"><div><strong id="atlasCaseTitle">CASE MANAGEMENT</strong><small id="atlasCaseSubtitle">Snapshots · Sources · Provenance · Compare · Reports</small></div><button class="atlas-case-btn" type="button" id="atlasCaseClose" aria-label="Close case manager">✕ Close</button></div><div class="atlas-case-tabs" role="tablist" id="atlasCaseTabs"></div><div class="atlas-case-body" id="atlasCaseBody"></div><div class="atlas-case-footer"><span>ATLAS / CASE MANAGEMENT</span><span id="atlasCaseStatus" role="status">Ready</span></div></section>`;
 document.body.append(caseOverlay);
 const caseBody=document.getElementById('atlasCaseBody'),caseStatus=document.getElementById('atlasCaseStatus');
-const caseTabs=[['overview','Investigation'],['snapshots','Snapshots'],['collections','Collections'],['sources','Sources'],['provenance','Provenance'],['compare','Compare'],['report','Report']];
+const caseTabs=[['overview','Investigation'],['snapshots','Snapshots'],['collections','Collections'],['sources','Sources'],['provenance','Provenance'],['compare','Compare'],['report','Report'],['briefings','Briefings']];
 let caseActiveTab='overview';
 function caseE(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=String(text);return el}
 function caseButton(label,cb,kind=''){const b=caseE('button','atlas-case-btn '+kind,label);b.type='button';b.onclick=cb;return b}
@@ -2095,6 +2095,7 @@ async function caseRender(){
   if(caseActiveTab==='provenance')return await caseProvenance();
   if(caseActiveTab==='compare')return await caseCompare();
   if(caseActiveTab==='report')return await caseReport();
+  if(caseActiveTab==='briefings')return await caseBriefings();
  }catch(err){caseBody.append(caseHint('Unable to load case information: '+err.message));caseMessage('Error')}
 }
 function caseOverview(){
@@ -2282,6 +2283,104 @@ function caseRenderCompareResults(output,data){
    details.append(section);
   }
   output.append(details);
+ }
+}
+
+// v0.32.0 — bounded evidence-backed briefing editions; no generated assertions.
+async function caseBriefings(){
+ const pid=activeProjectId,version=serverVersion;
+ caseBody.append(caseE('h3','','Intelligence briefing editions'));
+ caseBody.append(caseHint('Draft an analyst-authored assessment. Every finding must cite saved investigation evidence. Preview is read-only; issuing freezes a SHA-256-checked edition. A digest detects changes to saved content but does not certify external truth. Issuing requires an individually signed-in editor.'));
+ const [catalog,editions]=await Promise.all([api(casePath('/briefings/sources')),api(casePath('/briefings'))]);
+ if(pid!==activeProjectId||caseActiveTab!=='briefings'||caseOverlay.hidden)return;
+ const form=caseE('section','atlas-case-section');form.append(caseE('h3','','Prepare a new edition'));
+ const title=caseField('Briefing title','Investigation assessment — November 2026');title.input.maxLength=140;
+ const summary=caseField('Executive summary (analyst-authored)','What the available evidence supports and does not support',true);summary.input.maxLength=4000;
+ const limits=caseField('Analytical limitations','Known gaps, possible alternative explanations, and confidence constraints',true);limits.input.maxLength=3000;
+ form.append(title.wrap,summary.wrap,limits.wrap);
+ const findings=caseE('div','atlas-case-briefing-findings'),entries=[];
+ const actions=caseE('div','atlas-case-actions'),previewResult=caseE('section','atlas-case-summary');
+ previewResult.hidden=true;
+ let lastPreview=null,lastDraftString='',issueKey='';
+ const issueButton=caseButton('Issue immutable briefing',async()=>{
+  if(!lastPreview)return caseMessage('Preview the current draft before issuing');
+  const draft=readDraft();
+  if(JSON.stringify(draft)!==lastDraftString)return caseMessage('Draft changed; preview again');
+  if(!window.confirm('Issue this briefing as an immutable, source-frozen edition? Corrections require another edition.'))return;
+  issueButton.disabled=true;
+  try{
+   await settleWrites();
+   if(activeProjectId!==pid||serverVersion!==version)throw new Error('Investigation revision changed; preview again');
+   const saved=await api(casePath('/briefings/issue'),{method:'POST',body:JSON.stringify({...draft,confirmed:true,previewSha256:lastPreview.sha256,clientRequestId:issueKey})});
+   if(pid===activeProjectId&&caseActiveTab==='briefings'){
+    await caseRender();caseMessage('Immutable briefing '+saved.id+' issued; digest '+saved.sha256.slice(0,12)+'…');
+   }
+  }catch(err){caseMessage('Briefing not issued: '+err.message);issueButton.disabled=false}
+ },'primary');issueButton.disabled=true;
+ function invalidate(){lastPreview=null;lastDraftString='';previewResult.hidden=true;issueButton.disabled=true}
+ function addFinding(){
+  if(entries.length>=25){caseMessage('Maximum 25 findings per edition');return}
+  invalidate();
+  const row=caseE('section','atlas-case-section');
+  const statement=caseField('Finding statement (analyst-authored)','A specific observation and qualified interpretation, minimum 20 characters',true);
+  statement.input.maxLength=1800;
+  const confidence=caseE('select');for(const value of ['low','moderate','high'])confidence.append(new Option(value[0].toUpperCase()+value.slice(1)+' analytical confidence',value));
+  const label=caseE('label','atlas-case-field');label.append(caseE('span','','Analytical confidence'),confidence);
+  const picker=caseE('select');picker.setAttribute('aria-label','Saved evidence to cite');
+  for(const item of catalog)picker.append(new Option(item.kind+': '+item.label.slice(0,90)+' ['+item.ref+']',item.ref));
+  const sources=caseE('div','atlas-case-actions'),refs=new Set();
+  const sourceList=caseE('div','atlas-case-evidence-list');
+  const repaint=()=>{sourceList.replaceChildren();for(const ref of refs){
+   const entry=caseE('div','atlas-case-row');entry.append(caseE('small','',ref),caseButton('Remove',()=>{refs.delete(ref);repaint();invalidate()}));sourceList.append(entry);
+  }};
+  const attach=caseButton('Attach selected source',()=>{
+   if(!catalog.length)return caseMessage('Save evidence or a source before creating findings');
+   if(refs.size>=8)return caseMessage('Maximum 8 citations per finding');
+   refs.add(picker.value);repaint();invalidate();
+  });
+  sources.append(picker,attach);
+  const remove=caseButton('Remove finding',()=>{row.remove();const at=entries.findIndex(x=>x.row===row);if(at>=0)entries.splice(at,1);invalidate()});
+  row.append(statement.wrap,label,caseHint('Select a registered source, verified citation, graph record, evidence capture, or promotion journal.'),sources,sourceList,remove);
+  findings.append(row);entries.push({row,statement,confidence,refs});
+  statement.input.addEventListener('input',invalidate);confidence.addEventListener('change',invalidate);
+ }
+ function readDraft(){return {expectedProjectVersion:version,title:title.input.value.trim(),
+  executiveSummary:summary.input.value.trim(),analyticalLimitations:limits.input.value.trim(),
+  findings:entries.map(f=>({statement:f.statement.input.value.trim(),confidence:f.confidence.value,sourceRefs:[...f.refs]}))};}
+ title.input.addEventListener('input',invalidate);summary.input.addEventListener('input',invalidate);limits.input.addEventListener('input',invalidate);
+ addFinding();form.append(caseE('h3','','Evidence-linked findings'),findings);
+ actions.append(caseButton('Add another finding',addFinding),caseButton('Preview current draft',async()=>{
+  try{
+   await settleWrites();
+   if(activeProjectId!==pid||serverVersion!==version)throw new Error('Investigation revision changed; reopen Briefings');
+   const draft=readDraft();
+   if(!draft.findings.length||draft.findings.some(f=>!f.sourceRefs.length))throw new Error('Attach at least one saved evidence reference to each finding');
+   const result=await api(casePath('/briefings/preview'),{method:'POST',body:JSON.stringify(draft)});
+   if(pid!==activeProjectId||caseActiveTab!=='briefings'||caseOverlay.hidden)return;
+   lastPreview=result;lastDraftString=JSON.stringify(draft);issueKey=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+   previewResult.replaceChildren(caseE('strong','','Read-only preview checked'),
+    caseE('small','',`${result.snapshot.findings.length} findings · ${result.sourceCount} distinct sources · graph revision ${version}`),
+    caseE('code','atlas-case-digest',result.sha256),
+    caseHint('Review all analyst statements and source caveats carefully before issuing. No graph or briefing record was changed.'));
+   previewResult.hidden=false;issueButton.disabled=false;caseMessage('Preview ready; evidence fingerprint verified');
+  }catch(err){invalidate();caseMessage('Preview failed: '+err.message)}
+ },'primary'),issueButton);
+ form.append(actions,previewResult);caseBody.append(form);
+ caseBody.append(caseE('h3','','Previously issued editions'));
+ if(!editions.length)caseBody.append(caseHint('No immutable briefings issued in this investigation yet.'));
+ for(const row of editions){
+  const buttons=[];
+  for(const fmt of ['markdown','html'])buttons.push(caseButton('Download '+(fmt==='markdown'?'Markdown':'HTML'),async()=>{
+   try{
+    const file=await api(casePath('/briefings/'+encodeURIComponent(row.id)+'/export?format='+fmt));
+    if(activeProjectId!==pid)return;
+    const blob=new Blob([file.content],{type:file.mimeType}),url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download=file.filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+    caseMessage('Downloaded edition '+row.id.slice(0,8)+'… · SHA-256 '+file.sha256.slice(0,12)+'…');
+   }catch(err){caseMessage('Download failed: '+err.message)}
+  }));
+  const item=caseRow(row.title,`Issued ${row.issuedAt} · ${row.issuedBy} · revision ${row.projectVersion} · ${row.findingCount} findings · ${row.sourceCount} sources`,buttons);
+  item.append(caseE('code','atlas-case-digest',row.sha256));caseBody.append(item);
  }
 }
 
