@@ -20,6 +20,7 @@ class Project(Base):
     nodes: Mapped[list["Node"]] = relationship(back_populates="project", cascade="all, delete-orphan", order_by="Node.ordinal")
     edges: Mapped[list["Edge"]] = relationship(back_populates="project", cascade="all, delete-orphan", order_by="Edge.ordinal")
     runs: Mapped[list["TransformRun"]] = relationship(back_populates="project", cascade="all, delete-orphan", order_by="TransformRun.ordinal")
+    saved_views: Mapped[list["SavedGraphView"]] = relationship(back_populates="project", cascade="all, delete-orphan")
 
 
 class Node(Base):
@@ -55,6 +56,21 @@ class Edge(Base):
     provider: Mapped[str] = mapped_column(String(60), default="")
     observed_at: Mapped[str] = mapped_column(String(40), default="")
     project: Mapped[Project] = relationship(back_populates="edges")
+
+
+class SavedGraphView(Base):
+    """Versioned, reusable filter definition; never stores a graph data copy."""
+    __tablename__ = "saved_graph_views"
+    __table_args__ = (Index("ix_saved_graph_views_project_name", "project_id", "name"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    filters: Mapped[dict] = mapped_column(JSON, nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    actor_user_id: Mapped[str] = mapped_column(String(36), nullable=False, default="")
+    project: Mapped[Project] = relationship(back_populates="saved_views")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class TransformRun(Base):

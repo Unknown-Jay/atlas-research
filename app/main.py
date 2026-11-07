@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from .database import get_db
 from .version import VERSION
-from .models import EvidenceCapture, Project, Node, Edge, EntityMerge, TransformRun, ProjectGrant, AccessUser, AuditEvent, EvidenceCheckpoint, WorkflowRun, VisualWorkflow, VisualWorkflowRun, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
+from .models import EvidenceCapture, Project, Node, Edge, EntityMerge, TransformRun, ProjectGrant, AccessUser, AuditEvent, EvidenceCheckpoint, WorkflowRun, VisualWorkflow, VisualWorkflowRun, SavedGraphView, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
 from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, GraphPathsExploreQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest, DataImportRequest, CommitDataImport, CreateEvidenceCheckpoint
 from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring, job_queue, intelligence_sources, commercial_intelligence, advanced_investigation, osint_transforms, infrastructure_intel, evidence_correlation, investigation_briefing, analysis_workspace, historical_intelligence, cross_investigation
 from .contact_intel import inspect_email, inspect_phone
@@ -27,7 +27,7 @@ from .social_intel import inspect_username
 from .analysis import analyze_project
 from .graph_intelligence import intelligence_overview, intelligence_path, intelligence_shared
 from .path_exploration import explore_paths
-from . import entity_resolution, transform_hub, visual_workflows, evidence_capture
+from . import entity_resolution, transform_hub, visual_workflows, evidence_capture, graph_views
 from .assistant import ai_status, build_context, call_ai
 from .case_reports import build_report
 from .structured_reports import StructuredReportRequest, generate_structured_report
@@ -281,6 +281,51 @@ def graph_records(project_id: str, kind: str, projectVersion: int,
     return {"projectId": project_id, "projectVersion": projectVersion, "kind": kind,
             "records": records, "hasMore": more,
             "nextCursor": f"{rows[-1].ordinal}:{rows[-1].id}" if more else None}
+
+
+# v0.31.2 — SQL-bounded graph search and versioned reusable filter views.
+@app.post('/api/projects/{project_id}/graph-search/query')
+def query_graph_view(project_id: str, payload: graph_views.QueryInput,
+                     db: Session = Depends(get_db)):
+    return graph_views.search(db, project_id, payload, project_version=payload.projectVersion)
+
+
+@app.get('/api/projects/{project_id}/graph-views')
+def get_graph_views(project_id: str, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    return graph_views.list_views(db, project_id)
+
+
+@app.post('/api/projects/{project_id}/graph-views', status_code=201)
+def post_graph_view(project_id: str, payload: graph_views.ViewInput,
+                    request: Request, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    return graph_views.create_view(db, project_id, payload,
+                                  getattr(request.state, 'access_user_id', '') or '')
+
+
+@app.put('/api/projects/{project_id}/graph-views/{view_id}')
+def put_graph_view(project_id: str, view_id: str, payload: graph_views.ViewInput,
+                   db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    return graph_views.update_view(db, project_id, view_id, payload)
+
+
+@app.delete('/api/projects/{project_id}/graph-views/{view_id}')
+def remove_graph_view(project_id: str, view_id: str, expectedVersion: int,
+                      db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    if expectedVersion < 1:
+        raise HTTPException(422, 'expectedVersion must be positive')
+    return graph_views.delete_view(db, project_id, view_id, expectedVersion)
+
+
+@app.get('/api/projects/{project_id}/graph-views/{view_id}/results')
+def search_saved_graph_view(project_id: str, view_id: str, projectVersion: int,
+                            db: Session = Depends(get_db)):
+    record = graph_views.require_view(db, project_id, view_id)
+    return graph_views.search(db, project_id, graph_views.Filters.model_validate(record.filters),
+                              project_version=projectVersion)
 
 
 @app.get("/api/projects/{project_id}/analysis")
@@ -868,7 +913,7 @@ def delete_project(project_id: str, payload: DeleteProjectRequest, db: Session =
         raise HTTPException(409, 'Cancel active workflows before deleting this investigation')
     # Explicit child cleanup makes SQLite test behavior independent of FK PRAGMA;
     # PostgreSQL also has cascade constraints as a second safety net.
-    for table in (EvidenceCapture, WorkflowRun, VisualWorkflow, VisualWorkflowRun, BackgroundJob, EntityMerge, CaseSnapshot, CaseCollection, CaseSource, EvidenceCheckpoint, MonitorNotification, MonitorCheck, ResearchMonitor):
+    for table in (EvidenceCapture, WorkflowRun, VisualWorkflow, VisualWorkflowRun, SavedGraphView, BackgroundJob, EntityMerge, CaseSnapshot, CaseCollection, CaseSource, EvidenceCheckpoint, MonitorNotification, MonitorCheck, ResearchMonitor):
         db.execute(delete(table).where(table.project_id == project_id))
     db.delete(project)
     db.add(AuditEvent(operation='project_deleted', project_id=project_id,

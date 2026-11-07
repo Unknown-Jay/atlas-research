@@ -54,13 +54,15 @@ def render() -> str:
     visual_css = (SOURCE / "visual_workflows.css").read_text(encoding="utf-8")
     vault_js = (SOURCE / "evidence_capture.js").read_text(encoding="utf-8")
     vault_css = (SOURCE / "evidence_capture.css").read_text(encoding="utf-8")
+    views_js = (SOURCE / "graph_views.js").read_text(encoding="utf-8")
+    views_css = (SOURCE / "graph_views.css").read_text(encoding="utf-8")
     # Insert the renderer before application initialization while preserving the
     # closure and all existing graph event handlers.
     anchor = "void initializeBackend();"
     if js.count(anchor) != 1:
         raise ValueError("Graph performance integration point is missing")
-    js = js.replace(anchor, performance + "\n" + sources_js + "\n" + advanced_js + "\n" + discovery_js + "\n" + contextual_js + "\n" + hub_js + "\n" + visual_js + "\n" + vault_js + "\n" + anchor)
-    css += "\n" + sources_css + "\n" + advanced_css + "\n" + contextual_css + "\n" + hub_css + "\n" + visual_css + "\n" + vault_css
+    js = js.replace(anchor, performance + "\n" + sources_js + "\n" + advanced_js + "\n" + discovery_js + "\n" + contextual_js + "\n" + hub_js + "\n" + visual_js + "\n" + vault_js + "\n" + views_js + "\n" + anchor)
+    css += "\n" + sources_css + "\n" + advanced_css + "\n" + contextual_css + "\n" + hub_css + "\n" + visual_css + "\n" + vault_css + "\n" + views_css
     for marker in ("__ATLAS_STYLES__", "__ATLAS_SCRIPT__"):
         if shell.count(marker) != 1:
             raise ValueError(f"Frontend source must contain exactly one {marker}")
