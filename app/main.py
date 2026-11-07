@@ -1453,6 +1453,10 @@ def review_monitor_notification(project_id: str, notification_id: str, data: mon
     return monitoring.notice_dict(row)
 
 
+# Import at module load so evidence citations are registered with Base.metadata.
+from app import monitor_evidence
+
+
 @app.get('/api/projects/{project_id}/monitor-notifications/{notification_id}/reviews')
 def monitor_review_history(project_id: str, notification_id: str,
                            limit: int = 30, db: Session = Depends(get_db)):
@@ -1468,6 +1472,25 @@ def monitor_review_history(project_id: str, notification_id: str,
         MonitorReviewEvent.notification_id == notification_id)
         .order_by(MonitorReviewEvent.revision.desc()).limit(size)).all()
     return [monitoring.review_event_dict(event) for event in events]
+
+
+@app.get('/api/projects/{project_id}/monitoring/evidence')
+def list_monitor_evidence(project_id: str, limit: int = 30,
+                          notificationId: str | None = None, db: Session = Depends(get_db)):
+    """Bounded, investigation-scoped read; remains available after monitor deletion."""
+    require_project(db, project_id)
+    return monitor_evidence.list_citations(db, project_id, limit=limit,
+                                           notification_id=notificationId)
+
+
+@app.post('/api/projects/{project_id}/monitor-notifications/{notification_id}/evidence', status_code=201)
+def capture_monitor_evidence(project_id: str, notification_id: str,
+                             data: monitor_evidence.CaptureRequest, request: Request,
+                             db: Session = Depends(get_db)):
+    """An explicit case-editor action; never writes to the investigation graph."""
+    require_project(db, project_id)
+    actor = getattr(request.state, 'access_user_id', None) or 'legacy'
+    return monitor_evidence.capture(db, project_id, notification_id, data, actor)
 
 
 @app.delete('/api/projects/{project_id}/monitors/{monitor_id}')

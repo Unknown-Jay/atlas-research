@@ -1083,3 +1083,8 @@ button:focus-visible,[tabindex]:focus-visible,.input:focus-visible{outline:2px s
 .atlas-mon-review-history{margin:9px 0;padding:9px 12px;border-left:2px solid #5c8897;background:rgba(14,35,46,.6);display:flex;flex-direction:column;gap:7px;max-width:650px;overflow-wrap:anywhere}
 .atlas-mon-history-entry{display:flex;flex-direction:column;gap:3px;padding-top:6px;border-top:1px solid #2d4451}
 .atlas-mon-history-entry small{line-height:1.5}
+/* v0.31.5 — manual, provenance-preserving monitoring evidence citations. */
+.atlas-mon-evidence-form{display:flex;flex-direction:column;align-items:flex-start;gap:7px;margin-top:10px;max-width:650px}
+.atlas-mon-evidence-form textarea{width:min(100%,550px);min-width:260px;background:#101d26;color:#e2eef2;border:1px solid #395363;border-radius:3px;padding:8px;font:12px system-ui;resize:vertical}
+.atlas-mon-evidence-history{margin:9px 0;padding:9px 12px;border-left:2px solid #72936b;background:rgba(14,35,29,.6);display:flex;flex-direction:column;gap:7px;max-width:650px;overflow-wrap:anywhere}
+.atlas-mon-evidence-entry{display:flex;flex-direction:column;gap:3px;padding-top:6px;border-top:1px solid #344f42}
