@@ -16,7 +16,7 @@ import os
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
-from . import commercial_intelligence, infrastructure_expansion, infrastructure_intel, intelligence_sources, osint_transforms, shodan_intelligence, social_intel, spiderfoot_intelligence
+from . import censys_platform, commercial_intelligence, infrastructure_expansion, infrastructure_intel, intelligence_sources, osint_transforms, shodan_intelligence, social_intel, spiderfoot_intelligence
 
 
 class HubExecutionRequest(BaseModel):
@@ -95,6 +95,14 @@ async def _spiderfoot_completed(value: str, context: TransformContext) -> dict:
     return await spiderfoot_intelligence.completed_scan(value, context.entity_type)
 
 
+async def _censys_host(value: str, _context: TransformContext) -> dict:
+    return await censys_platform.host(value)
+
+
+async def _censys_certificate(value: str, _context: TransformContext) -> dict:
+    return await censys_platform.certificate(value)
+
+
 async def _ct_issuance(value: str, _context: TransformContext) -> dict:
     return await infrastructure_expansion.certificate_issuance(value)
 
@@ -130,6 +138,14 @@ def _built_in(manifest: TransformManifest, handler):
     ADAPTERS[manifest.id] = _install(manifest, handler)
 
 
+_built_in(TransformManifest('censys_host', 'Censys Platform Host Intelligence', 'censys',
+    'Credit-consuming read-only Censys Platform v3 host asset lookup: observed services, DNS and TLS fingerprints.',
+    ('IP Address',), ('Dataset', 'Domain'), cost='billable',
+    secrets=('ATLAS_CENSYS_API_TOKEN',)), _censys_host)
+_built_in(TransformManifest('censys_certificate', 'Censys Platform Certificate Lookup', 'censys',
+    'Credit-consuming read-only certificate lookup by exact SHA-256 fingerprint stored as a Dataset entity.',
+    ('Dataset',), ('Dataset', 'Domain'), cost='billable',
+    secrets=('ATLAS_CENSYS_API_TOKEN',)), _censys_certificate)
 _built_in(TransformManifest('ct_issuance_context', 'CT certificate issuance context', 'crtsh',
     'Historical CT-listed certificate issuer/validity observations and explicitly named hostnames; no DNS scans.',
     ('Domain',), ('Dataset', 'Domain'), cost='public'), _ct_issuance)
