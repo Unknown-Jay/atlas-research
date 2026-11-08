@@ -30,7 +30,7 @@ from .path_exploration import explore_paths
 from . import entity_resolution, transform_hub, visual_workflows, evidence_capture, graph_views
 from .assistant import ai_status, build_context, call_ai
 from .case_reports import build_report
-from . import intelligence_briefings, report_templates, briefing_pdf
+from . import intelligence_briefings, report_templates, briefing_pdf, briefing_collaboration
 from .structured_reports import StructuredReportRequest, generate_structured_report
 from . import evidence_provenance
 from .security import auth_config, api_body_limit, security_middleware
@@ -1179,6 +1179,65 @@ def briefing_issue(project_id: str, payload: intelligence_briefings.IssueBriefin
 @app.get('/api/projects/{project_id}/briefings')
 def briefing_list(project_id: str, limit: int = 50, db: Session = Depends(get_db)):
     return intelligence_briefings.list_editions(db, project_id, limit=limit)
+
+
+# v0.32.3 — collaboration endpoints are investigation-scoped. The existing
+# session/CSRF/project editor gate is enforced by security_middleware.
+@app.get('/api/projects/{project_id}/briefings/reviews')
+def briefing_review_list(project_id: str, limit: int = 50, db: Session = Depends(get_db)):
+    return briefing_collaboration.list_drafts(db, project_id, limit)
+
+
+@app.post('/api/projects/{project_id}/briefings/reviews', status_code=201)
+def briefing_review_create(project_id: str, payload: briefing_collaboration.CreateReviewDraft,
+                           request: Request, db: Session = Depends(get_db)):
+    return briefing_collaboration.create(db, project_id, payload,
+        getattr(request.state, 'access_user_id', 'legacy'))
+
+
+@app.get('/api/projects/{project_id}/briefings/reviews/{draft_id}')
+def briefing_review_detail(project_id: str, draft_id: str, db: Session = Depends(get_db)):
+    return briefing_collaboration.get_draft(db, project_id, draft_id)
+
+
+@app.patch('/api/projects/{project_id}/briefings/reviews/{draft_id}')
+def briefing_review_update(project_id: str, draft_id: str,
+                           payload: briefing_collaboration.UpdateReviewDraft,
+                           request: Request, db: Session = Depends(get_db)):
+    return briefing_collaboration.update(db, project_id, draft_id, payload,
+        getattr(request.state, 'access_user_id', 'legacy'))
+
+
+@app.post('/api/projects/{project_id}/briefings/reviews/{draft_id}/submit')
+def briefing_review_submit(project_id: str, draft_id: str,
+                           payload: briefing_collaboration.RevisionAction,
+                           request: Request, db: Session = Depends(get_db)):
+    return briefing_collaboration.submit(db, project_id, draft_id, payload.expectedRevision,
+        getattr(request.state, 'access_user_id', 'legacy'))
+
+
+@app.post('/api/projects/{project_id}/briefings/reviews/{draft_id}/comments')
+def briefing_review_comment(project_id: str, draft_id: str,
+                            payload: briefing_collaboration.ReviewComment,
+                            request: Request, db: Session = Depends(get_db)):
+    return briefing_collaboration.comment(db, project_id, draft_id, payload,
+        getattr(request.state, 'access_user_id', 'legacy'))
+
+
+@app.post('/api/projects/{project_id}/briefings/reviews/{draft_id}/decision')
+def briefing_review_decide(project_id: str, draft_id: str,
+                           payload: briefing_collaboration.ReviewDecision,
+                           request: Request, db: Session = Depends(get_db)):
+    return briefing_collaboration.decide(db, project_id, draft_id, payload,
+        getattr(request.state, 'access_user_id', 'legacy'))
+
+
+@app.post('/api/projects/{project_id}/briefings/reviews/{draft_id}/publish', status_code=201)
+def briefing_review_publish(project_id: str, draft_id: str,
+                            payload: briefing_collaboration.RevisionAction,
+                            request: Request, db: Session = Depends(get_db)):
+    return briefing_collaboration.publish(db, project_id, draft_id, payload.expectedRevision,
+        getattr(request.state, 'access_user_id', 'legacy'))
 
 
 @app.get('/api/projects/{project_id}/briefings/{edition_id}')

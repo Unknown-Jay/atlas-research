@@ -1,3 +1,12 @@
+## Atlas v0.32.3 — Collaborative Intelligence Reporting
+
+Individual investigation editors can save preview-verified briefing drafts, append analyst
+comments, submit for an independent second-editor decision, and publish approved work as
+an immutable, provenance-linked edition. Every workflow transition is revision-checked and
+audited; edits after changes requested require a fresh evidence preview. Existing one-step
+issuance remains available as an **unreviewed** legacy flow, so approval is opt-in rather than
+a project-wide publication mandate. See `docs/BRIEFING_COLLABORATION_V032_3.md`.
+
 ## Atlas v0.32.2 — Evidence-Linked PDF Intelligence Reports
 
 **Cases → Briefings → Previously issued editions → Download PDF** now exports a professional A4 intelligence report directly from each existing immutable edition. The offline PDF includes a cover page, auto-generated table of contents, confidence-qualified findings with numbered citations, frozen template sections, a provenance/source register appendix and an integrity/methodology appendix. It carries the edition SHA-256 fingerprint but **is not itself digitally signed**; the digest detects changes to Atlas-stored content, not external truth. Existing HTML/Markdown exports, login controls, and case permissions remain unchanged. No schema migration; Alembic head remains **`0024`**. New dependency: `reportlab>=4.2,<5`. See [`docs/BRIEFING_PDF_EXPORT_V032_2.md`](docs/BRIEFING_PDF_EXPORT_V032_2.md).
