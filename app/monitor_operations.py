@@ -150,6 +150,29 @@ def overview(db: Session, project_id: str, *, scheduled_enabled: bool,
         BackgroundJob.status, func.count()).where(
         BackgroundJob.project_id == project_id, BackgroundJob.kind == 'monitor')
         .group_by(BackgroundJob.status))}
+    # Recovery diagnostics are strictly read-only and scoped to this case.
+    # An expired lease is a warning, not proof that a job failed or was retried.
+    # Never automatically reclaim or replay a job from the dashboard.
+    due = BackgroundJob.available_at <= current
+    overdue = BackgroundJob.available_at < current - timedelta(minutes=5)
+    stale_lease = BackgroundJob.lease_until < current
+    scope = (BackgroundJob.project_id == project_id, BackgroundJob.kind == 'monitor')
+    def _count(*filters) -> int:
+        return int(db.scalar(select(func.count()).select_from(BackgroundJob).where(
+            *scope, *filters)) or 0)
+    queue_recovery = {
+        'readyQueued': _count(BackgroundJob.status == 'queued', due),
+        'overdueQueued': _count(BackgroundJob.status == 'queued', overdue),
+        'delayedRetries': _count(BackgroundJob.status == 'queued',
+                                 BackgroundJob.attempts > 0,
+                                 BackgroundJob.available_at > current),
+        'expiredLeases': _count(BackgroundJob.status.in_(('running', 'leased')),
+                                 BackgroundJob.lease_owner.is_not(None),
+                                 BackgroundJob.lease_until.is_not(None), stale_lease),
+        'activeLeases': _count(BackgroundJob.status.in_(('running', 'leased')),
+                                BackgroundJob.lease_owner.is_not(None),
+                                BackgroundJob.lease_until >= current),
+    }
     heartbeats = {}
     if not external_mode:
         heartbeats = {role: {'status': 'embedded', 'lastSeenAt': None}
@@ -169,6 +192,7 @@ def overview(db: Session, project_id: str, *, scheduled_enabled: bool,
         'monitorHealth': statuses, 'monitorCount': len(monitors),
         'monitorListTruncated': monitor_truncated, 'monitors': per_monitor,
         'dailyChecks': list(daily.values()), 'backgroundJobs': jobs,
+        'queueRecovery': queue_recovery,
         'serviceHeartbeats': heartbeats,
         'alertGroups': ordered_groups[:30], 'alertGroupsTruncated': alerts_truncated or len(groups) > 30,
         'sampledAlerts': min(len(notice_rows), MAX_ALERT_SAMPLE),
