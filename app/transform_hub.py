@@ -16,7 +16,7 @@ import os
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
-from . import commercial_intelligence, infrastructure_intel, intelligence_sources, osint_transforms, shodan_intelligence, social_intel, spiderfoot_intelligence
+from . import commercial_intelligence, infrastructure_expansion, infrastructure_intel, intelligence_sources, osint_transforms, shodan_intelligence, social_intel, spiderfoot_intelligence
 
 
 class HubExecutionRequest(BaseModel):
@@ -95,6 +95,14 @@ async def _spiderfoot_completed(value: str, context: TransformContext) -> dict:
     return await spiderfoot_intelligence.completed_scan(value, context.entity_type)
 
 
+async def _ct_issuance(value: str, _context: TransformContext) -> dict:
+    return await infrastructure_expansion.certificate_issuance(value)
+
+
+async def _rpki_origin(value: str, _context: TransformContext) -> dict:
+    return await infrastructure_expansion.rpki_origin(value)
+
+
 def _install(manifest: TransformManifest,
              handler: Callable[[str, TransformContext], Awaitable[dict]]) -> InstalledAdapter:
     if manifest.cost not in {'public', 'keyed', 'billable', 'optional-paid'}:
@@ -122,6 +130,12 @@ def _built_in(manifest: TransformManifest, handler):
     ADAPTERS[manifest.id] = _install(manifest, handler)
 
 
+_built_in(TransformManifest('ct_issuance_context', 'CT certificate issuance context', 'crtsh',
+    'Historical CT-listed certificate issuer/validity observations and explicitly named hostnames; no DNS scans.',
+    ('Domain',), ('Dataset', 'Domain'), cost='public'), _ct_issuance)
+_built_in(TransformManifest('rpki_origin_validation', 'RIPEstat RPKI origin validation', 'ripestat',
+    'Check observed IP prefix and origin ASN against current RPKI ROAs; separate from existing RIPEstat routing.',
+    ('IP Address',), ('Dataset',), cost='public'), _rpki_origin)
 _built_in(TransformManifest('spiderfoot_completed', 'SpiderFoot completed scan review', 'spiderfoot',
     'Read-only candidates from the newest completed SpiderFoot OSS scan matching this saved entity; no scan execution.',
     ('Domain', 'IP Address', 'Email', 'Username'),
