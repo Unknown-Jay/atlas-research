@@ -2452,6 +2452,26 @@ async function caseBriefings(){
     caseMessage('Downloaded edition '+row.id.slice(0,8)+'… · SHA-256 '+file.sha256.slice(0,12)+'…');
    }catch(err){caseMessage('Download failed: '+err.message)}
   }));
+  buttons.push(caseButton('Download PDF',async()=>{
+   try{
+    const path=casePath('/briefings/'+encodeURIComponent(row.id)+'/export/pdf');
+    const resp=await fetch(path,{credentials:'same-origin',headers:{Accept:'application/pdf',
+     ...(atlasAccessMode!=='users'&&atlasToken?{Authorization:'Bearer '+atlasToken}:{})}});
+    if(!resp.ok){
+     if(resp.status===401&&atlasAccessMode==='users'&&/^https?:$/.test(window.location.protocol))window.location.replace('/login');
+     throw Error('PDF request failed (HTTP '+resp.status+')');
+    }
+    if(!(resp.headers.get('content-type')||'').includes('application/pdf'))throw Error('PDF response had an unexpected content type');
+    const bytes=new Uint8Array(await resp.arrayBuffer());
+    if(bytes.length<8||String.fromCharCode(...bytes.slice(0,5))!=='%PDF-')throw Error('Invalid PDF response');
+    if(activeProjectId!==pid)return;
+    const digest=resp.headers.get('X-Atlas-Edition-SHA256')||'';
+    if(digest!==row.sha256)throw Error('PDF edition fingerprint mismatch');
+    const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'})),a=document.createElement('a');
+    a.href=url;a.download='atlas-briefing-'+row.id+'.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+    caseMessage('Downloaded PDF edition '+row.id.slice(0,8)+'… · SHA-256 '+digest.slice(0,12)+'…');
+   }catch(err){caseMessage('PDF download failed: '+err.message)}
+  }));
   const item=caseRow(row.title,`Issued ${row.issuedAt} · ${row.issuedBy} · ${row.templateName||'Classic briefing'} · revision ${row.projectVersion} · ${row.findingCount} findings · ${row.sourceCount} sources`,buttons);
   item.append(caseE('code','atlas-case-digest',row.sha256));caseBody.append(item);
  }

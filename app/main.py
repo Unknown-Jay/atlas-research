@@ -30,7 +30,7 @@ from .path_exploration import explore_paths
 from . import entity_resolution, transform_hub, visual_workflows, evidence_capture, graph_views
 from .assistant import ai_status, build_context, call_ai
 from .case_reports import build_report
-from . import intelligence_briefings, report_templates
+from . import intelligence_briefings, report_templates, briefing_pdf
 from .structured_reports import StructuredReportRequest, generate_structured_report
 from . import evidence_provenance
 from .security import auth_config, api_body_limit, security_middleware
@@ -1191,6 +1191,18 @@ def briefing_download(project_id: str, edition_id: str, format: str = 'markdown'
                       db: Session = Depends(get_db)):
     # Client downloads a Blob. Never serve analyst-authored HTML inline on the app origin.
     return intelligence_briefings.export(db, project_id, edition_id, format)
+
+
+@app.get('/api/projects/{project_id}/briefings/{edition_id}/export/pdf')
+def briefing_download_pdf(project_id: str, edition_id: str, db: Session = Depends(get_db)):
+    # Project access is checked by security_middleware before this handler.
+    # Revalidate the immutable edition digest before exporting binary bytes.
+    edition, pdf = briefing_pdf.export_edition(db, project_id, edition_id)
+    return Response(content=pdf, media_type='application/pdf', headers={
+        'Content-Disposition': f'attachment; filename="atlas-briefing-{edition["id"]}.pdf"',
+        'Cache-Control': 'private, no-store',
+        'X-Atlas-Edition-SHA256': edition['sha256'],
+    })
 
 
 @app.get('/api/projects/{project_id}/provenance')

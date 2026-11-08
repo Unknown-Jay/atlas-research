@@ -9,3 +9,4 @@ prometheus-client>=0.20,<1
 phonenumbers==9.0.40
 
 cryptography>=42,<47
+reportlab>=4.2,<5
