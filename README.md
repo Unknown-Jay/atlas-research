@@ -588,3 +588,7 @@ MFA is opt-in; the server-side encryption key is separate from the database back
 ## v0.33.0 — Monitoring Operations & Alert Intelligence
 
 The read-only **Monitoring → Operations & trends** tab shows investigation-scoped check reliability, overdue/stalled monitors, bounded recurring-alert groupings, seven-day trends, and worker/scheduler application heartbeats. Optional `ATLAS_MONITOR_RETRY_BACKOFF=1` reduces repeated failed checks without changing the default schedule. See [v0.33.0 operations documentation](docs/MONITOR_OPERATIONS_V033_0.md). No database migration beyond `0025` is required.
+
+## v0.33.1 — Background Service Reliability & Recovery
+
+Docker worker/scheduler containers use their **role-specific database heartbeats**, not a web HTTP probe. The Monitoring → Operations & trends view shows read-only queued-job, retry and expired-lease diagnostics scoped to the current investigation. Recovery actions remain operator-controlled; no jobs, alerts or graph records are automatically replayed or changed. See `docs/BACKGROUND_RELIABILITY_V033_1.md`. No database migration beyond `0025` is required.

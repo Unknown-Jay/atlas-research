@@ -3354,6 +3354,9 @@ function monDrawOperations(){
  }
  const jobs=d.backgroundJobs||{};
  services.append(monE('small','',`Investigation monitor jobs: ${Object.entries(jobs).map(([status,count])=>status+' '+count).join(' · ')||'none recorded'}`));
+ const recovery=d.queueRecovery||{};
+ services.append(monE('small','',`Queue: ${recovery.readyQueued||0} ready · ${recovery.overdueQueued||0} overdue (>5 min) · ${recovery.delayedRetries||0} scheduled retries · ${recovery.activeLeases||0} active leases · ${recovery.expiredLeases||0} expired leases`));
+ if(recovery.overdueQueued||recovery.expiredLeases)services.append(monE('small','atlas-mon-error','Review background jobs and heartbeats before manual recovery. No jobs were modified by this view.'));
  if(!d.scheduledEnabled)services.append(monE('small','atlas-mon-info','Automatic provider scheduling is disabled.'));
  monBody.append(services);
  monBody.append(monE('h3','','Past seven days · recorded check outcomes'));

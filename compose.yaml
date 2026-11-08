@@ -68,7 +68,11 @@ services:
     image: atlas-research:v0.30.6
     build: .
     healthcheck:
-      test: ["NONE"]
+      test: ["CMD", "python", "-m", "app.background_healthcheck", "--role", "worker"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
     command: ["python", "-m", "app.background_services", "worker"]
     restart: unless-stopped
     init: true
@@ -91,7 +95,11 @@ services:
     image: atlas-research:v0.30.6
     build: .
     healthcheck:
-      test: ["NONE"]
+      test: ["CMD", "python", "-m", "app.background_healthcheck", "--role", "scheduler"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
     command: ["python", "-m", "app.background_services", "scheduler"]
     restart: unless-stopped
     init: true
