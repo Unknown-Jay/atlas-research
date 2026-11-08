@@ -1,3 +1,7 @@
+## Atlas v0.34.0 — Shodan/InternetDB reviewed IP enrichment
+
+**Research → Transform Hub** now adds optional Shodan InternetDB and keyed Shodan Host Intelligence lookups for saved, public IPv4 entities. Results are bounded, source-linked **Unverified** candidate observations, never automatic graph facts; no on-demand scans, domain-wide searches or other provider changes. Existing RDAP, OTX, Hunter, VirusTotal and urlscan integrations remain unchanged. For keyed Shodan host lookups, set `ATLAS_SHODAN_API_KEY` privately on the web container and ensure your Shodan account has the required entitlement. No migration (head **`0026`**). See [the v0.34.0 guide](docs/SHODAN_INTERNETDB_V034_0.md).
+
 ## Atlas v0.32.3 — Collaborative Intelligence Reporting
 
 Individual investigation editors can save preview-verified briefing drafts, append analyst
