@@ -1,0 +1,9 @@
+# Optional Atlas web-only environment overlay for Censys Platform API.
+# Usage: docker compose -f compose.yaml -f compose.censys.yaml up -d --build web worker scheduler
+# Keep the PAT in your private .env file; never commit secrets.
+services:
+  web:
+    environment:
+      ATLAS_CENSYS_API_TOKEN: ${ATLAS_CENSYS_API_TOKEN:-}
+      ATLAS_CENSYS_ORGANIZATION_ID: ${ATLAS_CENSYS_ORGANIZATION_ID:-}
+      ATLAS_ALLOW_BILLABLE_LOOKUPS: ${ATLAS_ALLOW_BILLABLE_LOOKUPS:-0}
