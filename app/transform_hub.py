@@ -16,7 +16,7 @@ import os
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
-from . import commercial_intelligence, infrastructure_intel, intelligence_sources, osint_transforms, social_intel
+from . import commercial_intelligence, infrastructure_intel, intelligence_sources, osint_transforms, shodan_intelligence, social_intel
 
 
 class HubExecutionRequest(BaseModel):
@@ -83,6 +83,14 @@ async def _social(provider: str, value: str, _context: TransformContext) -> dict
     return await social_intel.inspect_username(value, provider)
 
 
+async def _internetdb(value: str, _context: TransformContext) -> dict:
+    return await shodan_intelligence.internetdb(value)
+
+
+async def _shodan_host(value: str, _context: TransformContext) -> dict:
+    return await shodan_intelligence.shodan_host(value)
+
+
 def _install(manifest: TransformManifest,
              handler: Callable[[str, TransformContext], Awaitable[dict]]) -> InstalledAdapter:
     if manifest.cost not in {'public', 'keyed', 'billable', 'optional-paid'}:
@@ -110,6 +118,13 @@ def _built_in(manifest: TransformManifest, handler):
     ADAPTERS[manifest.id] = _install(manifest, handler)
 
 
+_built_in(TransformManifest('shodan_internetdb', 'Shodan InternetDB IP lookup', 'shodan_internetdb',
+    'Read-only public IPv4 index: observed ports, hostnames, CPEs and unverified CVE hints. No live scan.',
+    ('IP Address',), ('Dataset', 'Domain'), cost='public'), _internetdb)
+_built_in(TransformManifest('shodan_host', 'Shodan Host Intelligence', 'shodan_host',
+    'Keyed read-only IPv4 host metadata (minified); no search, scanning or paid credits triggered by Atlas.',
+    ('IP Address',), ('Dataset', 'Domain'), cost='keyed',
+    secrets=('ATLAS_SHODAN_API_KEY',)), _shodan_host)
 _built_in(TransformManifest('rdap', 'RDAP registration', 'rdap',
     'Public domain registration records; not proof of domain control.', ('Domain',),
     ('Organization', 'Domain'), disable_group='infrastructure_intel'), _wrapper(_infra, 'rdap'))
