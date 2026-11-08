@@ -21,7 +21,7 @@ from .database import get_db
 from .version import VERSION
 from .models import EvidenceCapture, Project, Node, Edge, EntityMerge, TransformRun, ProjectGrant, AccessUser, AuditEvent, EvidenceCheckpoint, WorkflowRun, VisualWorkflow, VisualWorkflowRun, SavedGraphView, BackgroundJob, CaseSnapshot, CaseCollection, CaseSource, TemporalObservation, ResearchMonitor, MonitorCheck, MonitorNotification
 from .schemas import CreateProject, GraphData, DomainQuery, WikidataQuery, AssistantQuery, EmailInspectQuery, PhoneInspectQuery, UsernameInspectQuery, GraphPathQuery, GraphPathsExploreQuery, StartWorkflow, ApproveWorkflow, DeleteProjectRequest, DeleteNodesRequest, CreateSnapshotRequest, RestoreSnapshotRequest, CreateCollectionRequest, CreateSourceRequest, DataImportRequest, CommitDataImport, CreateEvidenceCheckpoint
-from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring, job_queue, intelligence_sources, commercial_intelligence, advanced_investigation, osint_transforms, infrastructure_intel, evidence_correlation, investigation_briefing, analysis_workspace, historical_intelligence, cross_investigation
+from . import providers, workflows, data_integration, integration_registry, temporal_intel, monitoring, monitor_operations, job_queue, intelligence_sources, commercial_intelligence, advanced_investigation, osint_transforms, infrastructure_intel, evidence_correlation, investigation_briefing, analysis_workspace, historical_intelligence, cross_investigation
 from .contact_intel import inspect_email, inspect_phone
 from .social_intel import inspect_username
 from .analysis import analyze_project
@@ -1528,6 +1528,15 @@ def monitor_history(project_id: str, monitor_id: str, db: Session = Depends(get_
 def monitoring_dashboard(project_id: str, db: Session = Depends(get_db)):
     require_project(db, project_id)
     return monitoring.dashboard(db, project_id, scheduled_enabled=os.getenv('ATLAS_MONITORING_ENABLED', '0') == '1')
+
+
+@app.get('/api/projects/{project_id}/monitoring/operations')
+def monitoring_operations_dashboard(project_id: str, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    return monitor_operations.overview(
+        db, project_id,
+        scheduled_enabled=os.getenv('ATLAS_MONITORING_ENABLED', '0') == '1',
+        external_mode=job_queue.external_mode())
 
 
 @app.get('/api/projects/{project_id}/monitor-notifications')

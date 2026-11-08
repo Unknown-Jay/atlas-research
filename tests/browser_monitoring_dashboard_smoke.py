@@ -113,6 +113,11 @@ async def run():
                         assert client.get(f'/api/projects/{pid}/monitoring/dashboard',headers=headers).json()['unreviewedCount']==1
                         await page.get_by_role('tab',name='Graph promotions').click()
                         await page.get_by_text('No evidence promotion proposals recorded.').wait_for(timeout=7000)
+                        await page.get_by_role('tab',name='Operations & trends').click()
+                        await page.get_by_text('Monitoring operations & reliability').wait_for(timeout=7000)
+                        await page.get_by_text('Recurring changes · seven-day sample').wait_for(timeout=7000)
+                        assert '1 configured' in await page.locator('#monBody').inner_text()
+                        assert client.get(f'/api/projects/{pid}/monitoring/operations',headers=headers).json()['monitorCount']==1
                         assert not errors,errors
                         await browser.close()
                         print('PASS Monitoring dashboard: high-priority change, review note, reopen, history, graph unchanged')
