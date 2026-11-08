@@ -1,0 +1,23 @@
+# Optional v0.34.1 source integration. Use with the existing compose.yaml.
+# Download/build the upstream SpiderFoot source separately; do not vendor it.
+services:
+  spiderfoot:
+    profiles: ["spiderfoot"]
+    build:
+      context: ${ATLAS_SPIDERFOOT_SOURCE_DIR:-../spiderfoot}
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:5001:5001"
+    volumes:
+      - spiderfoot_data:/var/lib/spiderfoot
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  web:
+    environment:
+      ATLAS_SPIDERFOOT_URL: ${ATLAS_SPIDERFOOT_URL:-http://spiderfoot:5001}
+      ATLAS_SPIDERFOOT_VIEW_URL: ${ATLAS_SPIDERFOOT_VIEW_URL:-http://127.0.0.1:5001}
+
+volumes:
+  spiderfoot_data:
