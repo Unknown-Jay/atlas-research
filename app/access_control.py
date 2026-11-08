@@ -89,11 +89,16 @@ def make_session(db: Session, user: AccessUser, *, mfa_verified: bool = False) -
 
 
 def set_access_cookie(response: Response, request: Request, token: str) -> None:
+    # The same revocable, HttpOnly cookie must reach GET / so the server can
+    # authorize the HTML shell before sending any of the investigation UI.
+    # Delete the old /api-scoped cookie to avoid ambiguous duplicates on /api.
+    response.delete_cookie(ACCESS_COOKIE, secure=cookie_secure(request), samesite='strict', path='/api')
     response.set_cookie(ACCESS_COOKIE, token, max_age=int(SESSION_AGE.total_seconds()),
-                        httponly=True, secure=cookie_secure(request), samesite='strict', path='/api')
+                        httponly=True, secure=cookie_secure(request), samesite='strict', path='/')
 
 
 def clear_access_cookie(response: Response, request: Request) -> None:
+    response.delete_cookie(ACCESS_COOKIE, secure=cookie_secure(request), samesite='strict', path='/')
     response.delete_cookie(ACCESS_COOKIE, secure=cookie_secure(request), samesite='strict', path='/api')
 
 

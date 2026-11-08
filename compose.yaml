@@ -67,6 +67,8 @@ services:
   worker:
     image: atlas-research:v0.30.6
     build: .
+    healthcheck:
+      test: ["NONE"]
     command: ["python", "-m", "app.background_services", "worker"]
     restart: unless-stopped
     init: true
@@ -88,6 +90,8 @@ services:
   scheduler:
     image: atlas-research:v0.30.6
     build: .
+    healthcheck:
+      test: ["NONE"]
     command: ["python", "-m", "app.background_services", "scheduler"]
     restart: unless-stopped
     init: true

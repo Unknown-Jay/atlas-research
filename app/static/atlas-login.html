@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#020b16">
+  <title>Sign in · Atlas Research</title>
+  <link rel="stylesheet" href="/login/app.css">
+  <script defer src="/login/app.js"></script>
+</head>
+<body>
+  <div class="atlas-scene" aria-hidden="true">
+    <div class="atlas-map"></div>
+    <div class="atlas-vignette"></div>
+    <div class="atlas-grid"></div>
+    <div class="hud hud-left"><span>// ATLAS RESEARCH</span><span>intelligence.workspace()</span><span>graph.connect()</span><span>evidence.verify()</span><span>briefing.compose()</span></div>
+    <div class="hud hud-right"><span>[SECURE ACCESS]</span><span>case_scope: enforced</span><span>session: required</span><span>audit_trail: enabled</span></div>
+    <div class="hud hud-bottom"><span>INVESTIGATE / ANALYZE / VERIFY / REPORT</span><span>ATLAS · INTELLIGENCE WORKBENCH</span></div>
+  </div>
+  <main class="login-layout">
+    <section class="login-card" aria-labelledby="login-title">
+      <header class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 80 80" xmlns="http://www.w3.org/2000/svg"><path d="M40 9 74 65H58L40 35 22 65H6Z" fill="#33dcfa"/><path d="M40 48 51 65H29Z" fill="#0a83b8"/></svg>
+        </div>
+        <div class="brand-wordmark"><strong>ATLAS<span>RESEARCH</span></strong><small>INTELLIGENCE PLATFORM</small></div>
+      </header>
+      <div class="card-rule"></div>
+      <div class="introduction"><div class="eyebrow"><span class="pulse-dot"></span> AUTHORIZED ACCESS</div><h1 id="login-title">Welcome back.</h1><p>Sign in to continue your investigation.</p></div>
+      <form id="login-form" autocomplete="on" novalidate>
+        <div class="field"><label for="username">Username</label><div class="input-shell"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-2a7 7 0 0 1 14 0v2"/></svg><input id="username" name="username" type="text" maxlength="48" minlength="3" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="Your Atlas username"></div></div>
+        <div class="field"><label for="password">Password</label><div class="input-shell"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><input id="password" name="password" type="password" maxlength="1024" autocomplete="current-password" required placeholder="Enter your password"><button class="reveal" type="button" id="reveal-password" aria-label="Show password" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="3"/></svg></button></div></div>
+        <div class="field"><div class="label-row"><label for="mfa">Authenticator or recovery code</label><span>When enabled</span></div><div class="input-shell"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 20 6v6c0 5-4 8-8 10-4-2-8-5-8-10V6Z"/><path d="m9 12 2 2 4-4"/></svg><input id="mfa" name="code" type="text" autocomplete="one-time-code" maxlength="64" placeholder="Optional verification code" inputmode="numeric"></div></div>
+        <div id="login-status" class="login-status" role="status" aria-live="polite" hidden></div>
+        <button type="submit" class="signin" id="submit-login"><span>Sign in to Atlas</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
+      </form>
+      <footer class="card-footer"><div class="footer-divider"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 20 6v6c0 5-4 8-8 10-4-2-8-5-8-10V6Z"/><path d="m9 12 2 2 4-4"/></svg><span></span></div><p>Access restricted to authorized users.</p><p class="help">Need an account or password reset? Contact your Atlas administrator.</p></footer>
+    </section>
+  </main>
+</body>
+</html>

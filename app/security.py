@@ -15,8 +15,8 @@ from fastapi import Request
 from fastapi import HTTPException
 from .database import SessionLocal
 from .models import AuditEvent
-from .access_control import access_mode, check_user_api, PROJECT_PATH
-from fastapi.responses import JSONResponse
+from .access_control import access_mode, access_identity, check_user_api, PROJECT_PATH
+from fastapi.responses import JSONResponse, RedirectResponse
 from prometheus_client import Counter, Histogram
 
 logger = logging.getLogger("atlas.http")
@@ -85,6 +85,19 @@ async def security_middleware(request: Request, call_next):
             permitted = {expected} | set(filter(None, os.environ.get("ATLAS_ALLOWED_ORIGINS", "").split(",")))
             if origin not in permitted:
                 response = JSONResponse({"detail": "Cross-origin changes are disabled"}, status_code=403)
+        # v0.32.1.1: the Atlas application shell and private account/owner pages
+        # must never be delivered to an unauthenticated visitor in user mode.
+        # This is server-side authorization, not a CSS/JavaScript overlay.
+        if (response is None and request.method in {'GET', 'HEAD'} and
+                access_mode() == 'users' and
+                (path in {'/', '/index.html', '/static/index.html'} or path == '/account' or path.startswith('/account/') or
+                 path == '/admin' or path.startswith('/admin/') or
+                 path in {'/docs', '/redoc', '/openapi.json'})):
+            with SessionLocal() as portal_db:
+                try:
+                    access_identity(request, portal_db)
+                except HTTPException:
+                    response = RedirectResponse('/login', status_code=303)
         if (response is None and path.startswith('/api/') and
                 path not in {'/api/health', '/api/ready', '/api/access/mode'} and
                 not path.startswith('/api/admin/') and not path.startswith('/api/access/') and
