@@ -253,6 +253,17 @@ def render_edition(edition: dict) -> bytes:
     if snapshot.get('template'):
         body.append(Paragraph('<b>Frozen template SHA-256:</b> ' +
                               _safe(snapshot['template']['sha256']), styles['small']))
+    review = snapshot.get('publicationReview')
+    if review:
+        body.append(_heading('Appendix C — Independent publication review', 'review', styles))
+        for label, value in (
+            ('Review protocol', review['policy']),
+            ('Review draft identifier', review['draftId']),
+            ('Independent reviewer', review['approvedBy']),
+            ('Approval timestamp', review['approvedAt']),
+            ('Approved preview SHA-256', review['originalPreviewSha256']),
+        ):
+            body.append(Paragraph('<b>' + _safe(label) + ':</b> ' + _safe(value), styles['small']))
     body.append(Spacer(1, 4 * mm))
     body.append(Paragraph('METHODOLOGY / IMPORTANT CAUTION', styles['eyebrow']))
     body.append(p(snapshot['disclaimer']))

@@ -287,6 +287,8 @@ def _summary(row: IntelligenceBriefing) -> dict:
 def issue(db: Session, pid: str, payload: IssueBriefingRequest, actor: str) -> dict:
     if not actor or actor == 'legacy':
         raise HTTPException(403, 'Individual authenticated investigation editor required to issue a briefing')
+    if payload.clientRequestId.startswith('review-'):
+        raise HTTPException(422, 'Reserved collaborative publication request key')
     if not payload.confirmed:
         raise HTTPException(422, 'Explicit briefing issue confirmation required')
     if not SHA256.fullmatch(payload.previewSha256):
@@ -367,6 +369,14 @@ def _markdown(snapshot: dict, header: dict) -> str:
                       snapshot['template']['name'] + ' — ' + snapshot['template']['description'], ''])
         for section in snapshot.get('reportSections', []):
             lines.extend(['## ' + section['title'], '', section['body'], ''])
+    review = snapshot.get('publicationReview')
+    if review:
+        lines.extend(['## Publication review', '',
+                      'Review protocol: ' + review['policy'],
+                      'Review draft: ' + review['draftId'],
+                      'Independent reviewer: ' + review['approvedBy'],
+                      'Approved at: ' + review['approvedAt'],
+                      'Approved source preview SHA-256: ' + review['originalPreviewSha256'], ''])
     lines.extend(['## Source and provenance register', ''])
     for item in snapshot['sources']:
         lines.extend([f"- {item['ref']} — {item['label']}",
@@ -402,6 +412,15 @@ def _html(snapshot: dict, header: dict) -> str:
     sections = ''.join('<section class="report-section"><h2>' + h(item['title']) +
                        '</h2><p class="narrative">' + h(item['body']) + '</p></section>'
                        for item in snapshot.get('reportSections', []))
+    review = snapshot.get('publicationReview')
+    review_html = ''
+    if review:
+        review_html = ('<section><h2>Independent publication review</h2><p>'
+                       'Review protocol: ' + h(review['policy']) +
+                       ' · Reviewer: ' + h(review['approvedBy']) +
+                       ' · Approved: ' + h(review['approvedAt']) +
+                       '</p><p class="digest">Frozen preview SHA-256: ' +
+                       h(review['originalPreviewSha256']) + '</p></section>')
     findings = ''.join('<article class="finding"><div class="finding-head"><h3>Finding ' +
                        str(f['number']) + '</h3><span class="confidence">' +
                        h(f['confidence']).upper() + ' CONFIDENCE</span></div><p class="narrative">' +
@@ -459,7 +478,7 @@ def _html(snapshot: dict, header: dict) -> str:
             '<p class="digest">Immutable edition SHA-256: ' + h(header['sha256']) + '</p></header>'
             '<main><section><h2>Executive summary</h2><p class="narrative">' +
             h(snapshot['executiveSummary']) + '</p></section>' + framework +
-            '<section><h2>Evidence-linked analyst findings</h2>' + findings + '</section>' + sections +
+            '<section><h2>Evidence-linked analyst findings</h2>' + findings + '</section>' + sections + review_html +
             '<section><h2>Source and provenance register</h2><ol class="source-list">' +
             sources + '</ol></section><section><h2>Analytical limitations</h2><p class="narrative">' +
             h(snapshot['analyticalLimitations']) + '</p></section>'

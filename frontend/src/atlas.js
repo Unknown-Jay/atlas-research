@@ -2308,8 +2308,9 @@ async function caseBriefings(){
  const pid=activeProjectId,version=serverVersion;
  caseBody.append(caseE('h3','','Intelligence briefing editions'));
  caseBody.append(caseHint('Draft an analyst-authored assessment. Every finding must cite saved investigation evidence. Preview is read-only; issuing freezes a SHA-256-checked edition. A digest detects changes to saved content but does not certify external truth. Issuing requires an individually signed-in editor.'));
- const [catalog,editions,templates]=await Promise.all([
-  api(casePath('/briefings/sources')),api(casePath('/briefings')),api(casePath('/briefings/templates'))]);
+ const [catalog,editions,templates,reviews]=await Promise.all([
+  api(casePath('/briefings/sources')),api(casePath('/briefings')),api(casePath('/briefings/templates')),
+  api(casePath('/briefings/reviews'))]);
  if(pid!==activeProjectId||caseActiveTab!=='briefings'||caseOverlay.hidden)return;
  const form=caseE('section','atlas-case-section');form.append(caseE('h3','','Prepare a new edition'));
  const templatePicker=caseE('select');templatePicker.setAttribute('aria-label','Report template');
@@ -2325,12 +2326,12 @@ async function caseBriefings(){
  const findings=caseE('div','atlas-case-briefing-findings'),entries=[];
  const actions=caseE('div','atlas-case-actions'),previewResult=caseE('section','atlas-case-summary');
  previewResult.hidden=true;
- let lastPreview=null,lastDraftString='',issueKey='';
- const issueButton=caseButton('Issue immutable briefing',async()=>{
+ let lastPreview=null,lastDraftString='',issueKey='',selectedReview=null;
+ const issueButton=caseButton('Issue directly (unreviewed)',async()=>{
   if(!lastPreview)return caseMessage('Preview the current draft before issuing');
   const draft=readDraft();
   if(JSON.stringify(draft)!==lastDraftString)return caseMessage('Draft changed; preview again');
-  if(!window.confirm('Issue this briefing as an immutable, source-frozen edition? Corrections require another edition.'))return;
+  if(!window.confirm('Issue directly without independent review? This creates an immutable, unreviewed edition.'))return;
   issueButton.disabled=true;
   try{
    await settleWrites();
@@ -2379,8 +2380,9 @@ async function caseBriefings(){
   sources.append(picker,attach);
   const remove=caseButton('Remove finding',()=>{row.remove();const at=entries.findIndex(x=>x.row===row);if(at>=0)entries.splice(at,1);invalidate()});
   row.append(statement.wrap,label,caseHint('Select a registered source, verified citation, graph record, evidence capture, or promotion journal.'),sources,sourceList,remove);
-  findings.append(row);entries.push({row,statement,confidence,refs});
+  findings.append(row);const entry={row,statement,confidence,refs,repaint};entries.push(entry);
   statement.input.addEventListener('input',invalidate);confidence.addEventListener('change',invalidate);
+  return entry;
  }
  function readDraft(){return {expectedProjectVersion:version,title:title.input.value.trim(),
   executiveSummary:summary.input.value.trim(),analyticalLimitations:limits.input.value.trim(),
@@ -2405,6 +2407,41 @@ async function caseBriefings(){
    previewResult.hidden=false;issueButton.disabled=false;caseMessage('Preview ready; evidence fingerprint verified');
   }catch(err){invalidate();caseMessage('Preview failed: '+err.message)}
  },'primary'),issueButton);
+ // Review drafting is opt-in: direct issue remains a separately labelled path.
+ const saveReviewButton=caseButton('Save for collaborative review',async()=>{
+  if(!lastPreview)return caseMessage('Preview this draft before saving it for review');
+  const draft=readDraft();
+  if(JSON.stringify(draft)!==lastDraftString)return caseMessage('Draft changed; preview again');
+  saveReviewButton.disabled=true;
+  try{
+   await settleWrites();
+   if(activeProjectId!==pid||serverVersion!==version)throw Error('Investigation changed; preview again');
+   const path=selectedReview?'/briefings/reviews/'+encodeURIComponent(selectedReview.id):'/briefings/reviews';
+   const input=selectedReview?{expectedRevision:selectedReview.revision,draft,previewSha256:lastPreview.sha256}:
+    {draft,previewSha256:lastPreview.sha256,clientRequestId:issueKey};
+   const saved=await api(casePath(path),{method:selectedReview?'PATCH':'POST',body:JSON.stringify(input)});
+   if(pid===activeProjectId&&caseActiveTab==='briefings'){
+    await caseRender();caseMessage('Collaborative draft saved · revision '+saved.revision+' · '+saved.status);
+   }
+  }catch(err){saveReviewButton.disabled=false;caseMessage('Collaborative draft not saved: '+err.message)}
+ },'primary');
+ actions.append(saveReviewButton);
+ function loadReviewIntoEditor(data){
+  const draft=data.draft;
+  selectedReview={id:data.id,revision:data.revision};
+  title.input.value=draft.title;summary.input.value=draft.executiveSummary;
+  limits.input.value=draft.analyticalLimitations;
+  templatePicker.value=draft.templateId||'';renderTemplate();
+  for(const section of draft.sections||[]){const target=sectionEntries.find(e=>e.key===section.key);if(target)target.input.value=section.body}
+  entries.splice(0).forEach(e=>e.row.remove());
+  for(const finding of draft.findings){
+   const entry=addFinding();entry.statement.input.value=finding.statement;
+   entry.confidence.value=finding.confidence;
+   finding.sourceRefs.forEach(ref=>entry.refs.add(ref));entry.repaint();
+  }
+  invalidate();
+  caseMessage('Review draft loaded. Preview again before updating revision '+data.revision+'.');
+ }
  form.append(actions,previewResult);caseBody.append(form);
  // Reusable case-specific templates. A saved definition cannot be edited in place.
  const creator=caseE('details','atlas-case-section');creator.append(caseE('summary','','Create a reusable case template'));
@@ -2439,6 +2476,88 @@ async function caseBriefings(){
  },'primary'));
  creator.append(nameField.wrap,descriptionField.wrap,headingsField.wrap,templateActions);
  caseBody.append(creator);
+ const reviewArea=caseE('section','atlas-case-section');
+ reviewArea.append(caseE('h3','','Collaborative drafts and review queue'),
+  caseHint('Opt-in two-person review. A separate editor must approve a submitted draft before it can be published. Review notes and decisions are append-only. Issued editions remain immutable.'));
+ if(!reviews.length)reviewArea.append(caseHint('No collaborative drafts yet. Preview a report and choose Save for collaborative review.'));
+ for(const row of reviews){
+  const buttons=[];
+  buttons.push(caseButton('Inspect draft and review history',async()=>{
+   try{
+    const data=await api(casePath('/briefings/reviews/'+encodeURIComponent(row.id)));
+    if(activeProjectId!==pid)return;
+    const history=caseE('section','atlas-case-section');
+    history.append(caseE('h3','','Draft under review: '+data.title),
+      caseE('small','',`Owner ${data.ownerId} · state ${data.status} · revision ${data.revision}`),
+      caseE('code','atlas-case-digest','Preview SHA-256: '+data.previewSha256),
+      caseE('h3','','Executive summary'),caseE('p','',data.draft.executiveSummary),
+      caseE('h3','','Analytical limitations'),caseE('p','',data.draft.analyticalLimitations),
+      caseE('h3','','Evidence-linked findings'));
+    for(const finding of data.draft.findings||[]){
+     const entry=caseE('div','atlas-case-row');
+     entry.append(caseE('strong','',finding.confidence+' confidence'),
+      caseE('p','',finding.statement),caseE('small','','Frozen preview source references: '+finding.sourceRefs.join(', ')));
+     history.append(entry);
+    }
+    if((data.draft.sections||[]).length){
+     history.append(caseE('h3','','Structured analysis'));
+     for(const section of data.draft.sections){
+      const definition=templates.find(t=>t.id===data.draft.templateId)?.sections.find(t=>t.key===section.key);
+      if(section.body)history.append(caseE('strong','',definition?.title||section.key),caseE('p','',section.body));
+     }
+    }
+    history.append(caseHint('Review the cited source records separately. The backend revalidates the source and template fingerprint before any approval or publication.'),
+      caseE('h3','','Review timeline'));
+    for(const event of data.events){
+     const entry=caseE('div','atlas-case-row');
+     entry.append(caseE('small','',`Revision ${event.revision} · ${event.action} · ${event.actorId} · ${event.createdAt}`));
+     if(event.note)entry.append(caseE('p','',event.note));
+     history.append(entry);
+    }
+    reviewArea.append(history);
+   }catch(err){caseMessage('Review history unavailable: '+err.message)}
+  }));
+  if(row.status==='draft'||row.status==='changes_requested')buttons.push(caseButton('Load draft for revision',async()=>{
+   try{const data=await api(casePath('/briefings/reviews/'+encodeURIComponent(row.id)));
+    if(activeProjectId!==pid)return;loadReviewIntoEditor(data);
+   }catch(err){caseMessage('Could not load draft: '+err.message)}
+  }));
+  async function performReview(action,extra){
+   try{
+    await settleWrites();
+    if(activeProjectId!==pid)return;
+    const response=await api(casePath('/briefings/reviews/'+encodeURIComponent(row.id)+'/'+action),{
+     method:'POST',body:JSON.stringify({expectedRevision:row.revision,...extra})});
+    if(activeProjectId===pid&&caseActiveTab==='briefings'){
+     await caseRender();caseMessage('Review updated: '+(response.status||'published')+' · '+(response.editionId||response.id));
+    }
+   }catch(err){caseMessage('Review action rejected: '+err.message+'; reload to see the latest revision')}
+  }
+  if(row.status==='draft'||row.status==='changes_requested')buttons.push(caseButton('Submit for independent review',()=>{
+   if(window.confirm('Submit this draft to a separate editor for approval?'))performReview('submit',{});
+  }));
+  if(['draft','submitted','changes_requested'].includes(row.status))buttons.push(caseButton('Add comment',()=>{
+   const note=window.prompt('Append a review comment (minimum 5 characters):');
+   if(note!==null)performReview('comments',{note:note.trim()});
+  }));
+  if(row.status==='submitted'){
+   buttons.push(caseButton('Approve as independent reviewer',()=>{
+    const note=window.prompt('Record independent approval rationale:');
+    if(note!==null)performReview('decision',{decision:'approve',note:note.trim()});
+   }));
+   buttons.push(caseButton('Request changes',()=>{
+    const note=window.prompt('Explain the required changes:');
+    if(note!==null)performReview('decision',{decision:'request_changes',note:note.trim()});
+   }));
+  }
+  if(row.status==='approved')buttons.push(caseButton('Publish approved edition',()=>{
+   if(window.confirm('Publish the independently approved draft as an immutable briefing?'))performReview('publish',{});
+  },'primary'));
+  const item=caseRow(row.title,`Status ${row.status} · owner ${row.ownerId} · revision ${row.revision} · reviewer ${row.approvedBy||'pending'}`,buttons);
+  if(row.editionId)item.append(caseE('small','','Published edition '+row.editionId));
+  reviewArea.append(item);
+ }
+ caseBody.append(reviewArea);
  caseBody.append(caseE('h3','','Previously issued editions'));
  if(!editions.length)caseBody.append(caseHint('No immutable briefings issued in this investigation yet.'));
  for(const row of editions){
