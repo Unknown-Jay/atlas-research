@@ -205,7 +205,7 @@ def drill(archive_path: str | Path, *, readiness_timeout: int = 60) -> dict[str,
         started = True
         deadline = time.monotonic() + readiness_timeout
         while True:
-            ready = _run(['docker', 'exec', name, 'pg_isready', '-U', 'atlas', '-d', 'atlas_drill'],
+            ready = _run(['docker', 'exec', name, 'pg_isready', '-h', '127.0.0.1', '-U', 'atlas', '-d', 'atlas_drill'],
                          check=False, timeout=10)
             if ready.returncode == 0:
                 break
