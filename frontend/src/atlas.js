@@ -1210,7 +1210,8 @@ function opsMenuInit(){
  ]);
  opsMenu('Research',[
   ['Evidence review',()=>evidenceButton.click(),''],['AI assistant',()=>aiButton.click(),''],null,
-  ['DNS for selected domain',()=>opsRunSelectedTransform('dns'),''],['RDAP for selected domain',()=>opsRunSelectedTransform('rdap'),''],['Certificate transparency',()=>opsRunSelectedTransform('ct'),''],['Wikidata research',()=>opsRunSelectedTransform('wikidata'),'']
+  ['DNS for selected domain',()=>opsRunSelectedTransform('dns'),''],['RDAP for selected domain',()=>opsRunSelectedTransform('rdap'),''],['Certificate transparency',()=>opsRunSelectedTransform('ct'),''],['Wikidata research',()=>opsRunSelectedTransform('wikidata'),''],null,
+  ['Open SpiderFoot portal ↗',()=>window.open('http://127.0.0.1:5001/','_blank','noopener,noreferrer'),'']
  ]);
  opsMenu('Tools',[
   ['Command center · Dock',()=>opsOpenConsole('dock'),'⌘`'],['Command center · Floating',()=>opsOpenConsole('float'),''],['Command center · Expanded',()=>opsOpenConsole('max'),''],
