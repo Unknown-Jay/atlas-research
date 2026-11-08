@@ -100,9 +100,18 @@ async def run():
                         await page.get_by_role('button',name='Capture evidence citation…').click()
                         await page.locator('.atlas-mon-evidence-form textarea').fill('Source-reported change; requires independent DNS confirmation.')
                         await page.get_by_role('button',name='Save evidence citation').click()
+                        # Saving triggers an async monRefresh() that replaces #monBody.
+                        # Opening the evidence panel before that refresh completes can
+                        # remove the panel again and cause a spurious Playwright timeout.
+                        await page.wait_for_function(
+                            "document.querySelector('#monStatus')?.textContent?.includes('Evidence citation saved')",
+                            timeout=10000)
+                        citations=client.get(f'/api/projects/{pid}/monitoring/evidence',headers=headers).json()
+                        assert len(citations)==1
+                        assert citations[0]['snapshot']['sourceUrl'].startswith('https://dns.google/')
                         await page.get_by_role('button',name='Evidence citations').click()
-                        await page.locator('.atlas-mon-evidence-history').get_by_text('Source: https://dns.google',exact=False).wait_for(timeout=7000)
-                        assert len(client.get(f'/api/projects/{pid}/monitoring/evidence',headers=headers).json())==1
+                        await page.locator('.atlas-mon-evidence-history').get_by_text(
+                            'Source: https://dns.google',exact=False).wait_for(timeout=10000)
                         await page.get_by_role('button',name='Reopen review').click()
                         await page.wait_for_function("document.querySelector('#monBody')?.textContent?.includes('1 awaiting review')",timeout=10000)
                         await page.screenshot(path=str(screenshot_target('atlas_v0313_monitoring_dashboard.png')),full_page=True)
