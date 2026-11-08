@@ -16,7 +16,7 @@ import os
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
-from . import censys_platform, commercial_intelligence, infrastructure_expansion, infrastructure_intel, intelligence_sources, osint_transforms, shodan_intelligence, social_intel, spiderfoot_intelligence
+from . import censys_platform, commercial_intelligence, infrastructure_expansion, infrastructure_intel, intelligence_sources, osint_transforms, shodan_intelligence, social_intel, spiderfoot_intelligence, securitytrails_history
 
 
 class HubExecutionRequest(BaseModel):
@@ -95,6 +95,22 @@ async def _spiderfoot_completed(value: str, context: TransformContext) -> dict:
     return await spiderfoot_intelligence.completed_scan(value, context.entity_type)
 
 
+async def _securitytrails_a(value: str, _context: TransformContext) -> dict:
+    return await securitytrails_history.history(value, 'a')
+
+
+async def _securitytrails_aaaa(value: str, _context: TransformContext) -> dict:
+    return await securitytrails_history.history(value, 'aaaa')
+
+
+async def _securitytrails_mx(value: str, _context: TransformContext) -> dict:
+    return await securitytrails_history.history(value, 'mx')
+
+
+async def _securitytrails_ns(value: str, _context: TransformContext) -> dict:
+    return await securitytrails_history.history(value, 'ns')
+
+
 async def _censys_host(value: str, _context: TransformContext) -> dict:
     return await censys_platform.host(value)
 
@@ -138,6 +154,24 @@ def _built_in(manifest: TransformManifest, handler):
     ADAPTERS[manifest.id] = _install(manifest, handler)
 
 
+# Each historical record type is a separate, confirmed one-request operation.
+# This avoids spending four credits on a single analyst click.
+_built_in(TransformManifest('securitytrails_a_history', 'SecurityTrails Historical A Records', 'securitytrails',
+    'Credit-confirmed first-page historical IPv4 DNS observations and first/last-seen dates.',
+    ('Domain',), ('IP Address',), cost='billable',
+    secrets=('ATLAS_SECURITYTRAILS_API_KEY',)), _securitytrails_a)
+_built_in(TransformManifest('securitytrails_aaaa_history', 'SecurityTrails Historical AAAA Records', 'securitytrails',
+    'Credit-confirmed first-page historical IPv6 DNS observations and first/last-seen dates.',
+    ('Domain',), ('IP Address',), cost='billable',
+    secrets=('ATLAS_SECURITYTRAILS_API_KEY',)), _securitytrails_aaaa)
+_built_in(TransformManifest('securitytrails_mx_history', 'SecurityTrails Historical MX Records', 'securitytrails',
+    'Credit-confirmed first-page historical mail exchanger observations and first/last-seen dates.',
+    ('Domain',), ('Domain',), cost='billable',
+    secrets=('ATLAS_SECURITYTRAILS_API_KEY',)), _securitytrails_mx)
+_built_in(TransformManifest('securitytrails_ns_history', 'SecurityTrails Historical NS Records', 'securitytrails',
+    'Credit-confirmed first-page historical nameserver observations and first/last-seen dates.',
+    ('Domain',), ('Domain',), cost='billable',
+    secrets=('ATLAS_SECURITYTRAILS_API_KEY',)), _securitytrails_ns)
 _built_in(TransformManifest('censys_host', 'Censys Platform Host Intelligence', 'censys',
     'Credit-consuming read-only Censys Platform v3 host asset lookup: observed services, DNS and TLS fingerprints.',
     ('IP Address',), ('Dataset', 'Domain'), cost='billable',

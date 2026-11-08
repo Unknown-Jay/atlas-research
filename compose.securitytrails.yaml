@@ -1,0 +1,8 @@
+# Optional, web-only SecurityTrails v1 API integration.
+# Never commit ATLAS_SECURITYTRAILS_API_KEY; set it in your private .env.
+# Combine this file with compose.censys.yaml / compose.spiderfoot.yaml as needed.
+services:
+  web:
+    environment:
+      ATLAS_SECURITYTRAILS_API_KEY: ${ATLAS_SECURITYTRAILS_API_KEY:-}
+      ATLAS_ALLOW_BILLABLE_LOOKUPS: ${ATLAS_ALLOW_BILLABLE_LOOKUPS:-0}
