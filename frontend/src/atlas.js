@@ -340,9 +340,19 @@ let atlasAccessCsrf='', atlasAccessRole='', atlasAccessName='';
 const loginBox=document.createElement('div');loginBox.className='atlas-login';loginBox.hidden=true;
 loginBox.innerHTML='<label id="atlasLoginLabel" for="atlasTokenField" class="fineprint">This server requires an API access token</label><input id="atlasUsername" class="input" autocomplete="username" placeholder="Your username" style="margin:8px 0;width:100%" hidden><input id="atlasTokenField" class="input" type="password" autocomplete="current-password" placeholder="Paste ATLAS_API_TOKEN" style="margin:8px 0;width:100%"><input id="atlasLoginMfaCode" class="input" autocomplete="one-time-code" maxlength="64" placeholder="Authenticator or recovery code (if enabled)" style="margin:8px 0;width:100%" hidden><button class="button" type="button" id="atlasConnect">Connect</button> <button class="button quiet" type="button" id="atlasLogout" aria-label="Sign out">Sign out</button>';
 panel.append(loginBox);
+// Signed-in users can end their session without exposing the login form inside Atlas.
+const atlasPortalLogout=document.createElement('button');
+atlasPortalLogout.type='button';atlasPortalLogout.className='button quiet';
+atlasPortalLogout.textContent='Sign out';atlasPortalLogout.hidden=true;
+panel.append(atlasPortalLogout);
 const atlasAccountSecurity=document.createElement('a');atlasAccountSecurity.href='/account';atlasAccountSecurity.className='button quiet';atlasAccountSecurity.textContent='Account security / MFA';atlasAccountSecurity.hidden=true;panel.append(atlasAccountSecurity);
 const atlasTokenField=$('atlasTokenField');
 function showAtlasLogin(){
+ // User-mode authentication is now a separate server-gated page. The
+ // about:blank fallback exists solely for historical offline browser fixtures.
+ if(atlasAccessMode==='users'&&/^https?:$/.test(window.location.protocol)){
+  window.location.replace('/login');return;
+ }
  loginBox.hidden=false;
  const multi=atlasAccessMode==='users';
  $('atlasUsername').hidden=!multi;
@@ -376,8 +386,9 @@ $('atlasLogout').onclick=async()=>{
  }
  atlasAccessCsrf='';atlasAccessRole='';atlasAccessName='';atlasToken='';atlasTokenField.value='';$('atlasLoginMfaCode').value='';
  try{sessionStorage.removeItem('atlas-api-token')}catch{}
- serverReady=false;project=demo();selected=null;renderUI();draw();showAtlasLogin();
+ serverReady=false;atlasPortalLogout.hidden=true;project=demo();selected=null;renderUI();draw();showAtlasLogin();
 };
+atlasPortalLogout.onclick=()=>$('atlasLogout').click();
 atlasTokenField.addEventListener('keydown',e=>{if(e.key==='Enter')$('atlasConnect').click()});
 
 let activeProjectId=null,serverVersion=null,serverReady=false,serverConflict=false;
@@ -391,7 +402,12 @@ async function api(path,opts={}){
   ...(atlasAccessMode==='users'&&writing&&atlasAccessCsrf?{'X-Atlas-CSRF':atlasAccessCsrf}:{}),
   ...(opts.body?{'Content-Type':'application/json'}:{}),...(opts.headers||{})}});
  const payload=await response.json().catch(()=>({}));
- if(!response.ok){let msg=typeof payload.detail==='string'?payload.detail:`HTTP ${response.status}`;const err=new Error(msg);err.status=response.status;throw err}
+ if(!response.ok){
+  if(response.status===401&&atlasAccessMode==='users'&&/^https?:$/.test(window.location.protocol)){
+   serverReady=false;project=demo();selected=null;renderUI();draw();window.location.replace('/login');
+  }
+  let msg=typeof payload.detail==='string'?payload.detail:`HTTP ${response.status}`;const err=new Error(msg);err.status=response.status;throw err
+ }
  return payload;
 }
 function scheduleServerSave(){
@@ -497,6 +513,7 @@ async function initializeBackend(){
    atlasToken='';try{sessionStorage.removeItem('atlas-api-token')}catch{}
   }
   atlasAccountSecurity.hidden=atlasAccessMode!=='users';
+  atlasPortalLogout.hidden=atlasAccessMode!=='users';
   const list=await api('/api/projects');
   if(!list.length&&atlasAccessMode==='users'&&atlasAccessRole!=='operator'){
    loginBox.hidden=true;syncStatus('No investigations assigned. Ask the owner to grant access.','#ffb47a');return;

@@ -11,7 +11,7 @@ import uuid
 from sqlalchemy.orm import sessionmaker
 
 from fastapi import FastAPI, Depends, HTTPException, Request
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, Response, RedirectResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from sqlalchemy import select, text, delete, func, update, tuple_
 from sqlalchemy.exc import IntegrityError
@@ -140,6 +140,50 @@ def serialize_project(project: Project):
 @app.get("/")
 def home():
     return FileResponse(STATIC_DIR / "index.html")
+
+
+# Standalone public sign-in surface. Unlike the application shell, these
+# assets contain no private investigation content or embedded access tokens.
+_LOGIN_ASSETS = {
+    '': ('atlas-login.html', 'text/html'),
+    'app.css': ('atlas-login.css', 'text/css'),
+    'app.js': ('atlas-login.js', 'application/javascript'),
+    'world.svg': ('atlas-login-world.svg', 'image/svg+xml'),
+}
+
+
+def _login_asset(which: str):
+    if access_mode() != 'users':
+        # Existing single-operator deployments retain their established entry.
+        return RedirectResponse('/', status_code=303)
+    name, media = _LOGIN_ASSETS[which]
+    response = FileResponse(STATIC_DIR / name, media_type=media)
+    if not which:
+        response.headers['Content-Security-Policy'] = (
+            "default-src 'none'; script-src 'self'; style-src 'self'; "
+            "img-src 'self'; connect-src 'self'; base-uri 'none'; "
+            "form-action 'self'; frame-ancestors 'none'")
+    return response
+
+
+@app.get('/login', include_in_schema=False)
+def sign_in_page():
+    return _login_asset('')
+
+
+@app.get('/login/app.css', include_in_schema=False)
+def sign_in_style():
+    return _login_asset('app.css')
+
+
+@app.get('/login/app.js', include_in_schema=False)
+def sign_in_script():
+    return _login_asset('app.js')
+
+
+@app.get('/login/world.svg', include_in_schema=False)
+def sign_in_map():
+    return _login_asset('world.svg')
 
 
 @app.get("/api/health")
