@@ -3215,9 +3215,80 @@ async function monRefresh(){const epoch=++monEpoch;monSay('Loading monitoring da
  monSay(catalog.scheduledEnabled?'Scheduling enabled · checked on server':'Automatic scheduling disabled · manual checks available');
  }catch(err){if(epoch!==monEpoch)return;monBody.replaceChildren(monE('p','atlas-mon-error',err.message));monSay('Monitoring unavailable')}
 }
-async function monDraw(){monTabs.replaceChildren();for(const [id,name] of [['dashboard','Intelligence dashboard'],['operations','Operations & trends'],['monitors','Monitors'],['notifications','Changes & notifications'],['history','Check history'],['promotions','Graph promotions']]){
+async function monDraw(){monTabs.replaceChildren();for(const [id,name] of [['dashboard','Intelligence dashboard'],['operations','Operations & trends'],['digests','Policies & digests'],['monitors','Monitors'],['notifications','Changes & notifications'],['history','Check history'],['promotions','Graph promotions']]){
  const b=monE('button',monTab===id?'active':'',name);b.type='button';b.setAttribute('role','tab');b.setAttribute('aria-selected',String(monTab===id));b.onclick=()=>{monTab=id;void monDraw()};monTabs.append(b)
- }monBody.replaceChildren();if(monTab==='dashboard')monDrawDashboard();else if(monTab==='operations')monDrawOperations();else if(monTab==='monitors')monDrawMonitors();else if(monTab==='notifications')monDrawNotifications();else if(monTab==='promotions')await monDrawPromotions();else await monDrawHistory();
+ }monBody.replaceChildren();if(monTab==='dashboard')monDrawDashboard();else if(monTab==='operations')monDrawOperations();else if(monTab==='digests')await monDrawDigests();else if(monTab==='monitors')monDrawMonitors();else if(monTab==='notifications')monDrawNotifications();else if(monTab==='promotions')await monDrawPromotions();else await monDrawHistory();
+}
+// v0.33.2: case-scoped, policy-filtered, evidence-linked local intelligence digests.
+// Preview is read-only. No email, webhooks, provider calls, alert edits or graph writes.
+async function monDrawDigests(){
+ monBody.append(monE('h3','','Monitoring policies & intelligence digests'));
+ monBody.append(monE('p','atlas-mon-info','Select which recorded changes appear in case digests. Changes to a policy do not silence, delete or alter alerts. Digests are locally issued snapshots, not verified findings or external notifications.'));
+ try{
+   const [policy,preview,editions]=await Promise.all([
+     api(monPath('monitoring/digest/policy')),
+     api(monPath('monitoring/digest/preview')),
+     api(monPath('monitoring/digest/editions'))
+   ]);
+   if(monTab!=='digests'||monOverlay.hidden)return;
+   const policyBox=monE('section','atlas-mon-row');policyBox.append(monE('strong','','Investigation policy · revision '+policy.revision));
+   const controls=monE('div','atlas-mon-toolbar');
+   const [pW,pS]=monSelect('Minimum priority',[['low','Low · all priorities'],['medium','Medium or high'],['high','High only']]);pS.value=policy.minimumPriority;
+   const [dW,dS]=monSelect('UTC lookback period',[[1,'1 day'],[3,'3 days'],[7,'7 days'],[14,'14 days'],[30,'30 days']]);dS.value=String(policy.lookbackDays);
+   const [mW,mS]=monSelect('Maximum entries',[[10,'10'],[25,'25'],[50,'50'],[100,'100']]);mS.value=String(policy.maxItems);
+   const checkLabel=monE('label');const reviewed=monE('input');reviewed.type='checkbox';reviewed.checked=policy.includeReviewed;
+   checkLabel.append(reviewed,monE('span','','Include already-reviewed alerts'));
+   controls.append(pW,dW,mW,checkLabel);policyBox.append(controls);
+   if(atlasAccessMode==='users'&&atlasAccessRole!=='viewer'){
+     policyBox.append(monB('Save policy',async()=>{
+       try{
+         await api(monPath('monitoring/digest/policy'),{method:'PUT',body:JSON.stringify({
+           expectedRevision:policy.revision,minimumPriority:pS.value,includeReviewed:reviewed.checked,
+           lookbackDays:Number(dS.value),maxItems:Number(mS.value)
+         })});await monDraw();monSay('Policy updated. Existing alerts and issued digests are unchanged.');
+       }catch(err){monSay('Policy not saved: '+err.message)}
+     },'primary'));
+   }else policyBox.append(monE('small','atlas-mon-info','Policy edits and digest issuance require an individual investigation editor.'));
+   monBody.append(policyBox);
+   const snapshot=preview.snapshot;
+   const summary=monE('section','atlas-mon-row');summary.append(monE('strong','','Read-only digest preview · '+snapshot.dateUtc));
+   summary.append(monE('small','',`${snapshot.matchedTotal} alerts match · ${snapshot.selectedCount} included · ${snapshot.recurringGroups.length} recorded difference groups`));
+   if(snapshot.truncated)summary.append(monE('small','atlas-mon-error','This digest is capped. Review the original monitoring alerts for the full history.'));
+   summary.append(monE('small','','Snapshot SHA-256: '+preview.snapshotSha256));
+   const rows=monE('div','atlas-mon-policies-preview');
+   if(!snapshot.items.length)rows.append(monE('p','atlas-mon-empty','No changes currently match this policy.'));
+   for(const item of snapshot.items.slice(0,25)){
+     const r=monE('div','atlas-mon-row');
+     r.append(monE('strong','',item.subjectLabel+' · '+item.title),
+              monE('small','',item.priority+' · '+item.alertAt+' · '+(item.reviewed?'reviewed':'awaiting review')),
+              monE('small','','Source recorded: '+item.sourceUrl));rows.append(r);
+   }
+   if(snapshot.items.length>25)rows.append(monE('small','atlas-mon-info','Showing 25 preview entries; the issued Markdown contains all selected entries.'));
+   summary.append(rows);
+   if(atlasAccessMode==='users'&&atlasAccessRole!=='viewer')summary.append(monB('Issue immutable digest',async()=>{
+     try{
+       // A fresh random request key prevents a double-click from creating duplicate editions.
+       const bytes=crypto.getRandomValues(new Uint8Array(20));
+       const key=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+       const issued=await api(monPath('monitoring/digest/editions'),{method:'POST',body:JSON.stringify({
+         expectedPolicyRevision:preview.policyRevision,expectedDigestSha256:preview.snapshotSha256,
+         idempotencyKey:key
+       })});
+       await monDraw();monSay('Monitoring digest issued: '+issued.id);
+     }catch(err){monSay('Digest not issued: '+err.message)}
+   },'primary'));
+   summary.append(monB('Refresh preview',()=>void monDraw()));
+   monBody.append(summary);
+   monBody.append(monE('h3','','Issued digest editions'));
+   if(!editions.length)monBody.append(monE('p','atlas-mon-empty','No digests issued for this investigation.'));
+   for(const item of editions){
+     const card=monE('section','atlas-mon-row');card.append(monE('strong','',item.dateUtc+' · '+item.selectedCount+' alert(s)'),
+       monE('small','',`Issued ${item.createdAt} · policy revision ${item.policyRevision}`),
+       monE('small','','SHA-256: '+item.snapshotSha256));
+     const link=monE('a','','Download source-linked Markdown');link.href=monPath('monitoring/digest/editions/'+encodeURIComponent(item.id)+'/markdown');
+     link.setAttribute('download','');link.rel='noopener';card.append(link);monBody.append(card);
+   }
+ }catch(err){if(monTab==='digests')monBody.append(monE('p','atlas-mon-error','Digests unavailable: '+err.message))}
 }
 function monDrawMonitors(){const data=monData,summary=monE('div','atlas-mon-summary');
  for(const value of [data.monitors.length+' monitor(s) configured',data.notifications.filter(x=>!x.read).length+' unread changes',data.catalog.scheduledEnabled?'Automatic checks ON':'Automatic checks OFF'])summary.append(monE('span','',value));monBody.append(summary);
@@ -3526,10 +3597,10 @@ async function monDrawHistory(){const toolbar=monE('div','atlas-mon-toolbar');co
  if(entry.sourceUrl){try{const url=new URL(entry.sourceUrl);if(url.protocol==='https:'){const link=monE('a','','Provider source ↗');link.href=url.href;link.rel='noopener noreferrer';link.target='_blank';left.append(link)}}catch{}}box.append(left);monBody.append(box)}
  }catch(err){monBody.append(monE('p','atlas-mon-error',err.message))}
 }
-opsMenu('Monitoring', [['Intelligence dashboard',()=>void monOpen('dashboard'),''],['Operations & trends',()=>void monOpen('operations'),''],['Research monitors',()=>void monOpen('monitors'),''],['Change notifications',()=>void monOpen('notifications'),''],['Check history',()=>void monOpen('history'),''],['Graph promotions',()=>void monOpen('promotions'),'']]);
+opsMenu('Monitoring', [['Intelligence dashboard',()=>void monOpen('dashboard'),''],['Operations & trends',()=>void monOpen('operations'),''],['Policies & digests',()=>void monOpen('digests'),''],['Research monitors',()=>void monOpen('monitors'),''],['Change notifications',()=>void monOpen('notifications'),''],['Check history',()=>void monOpen('history'),''],['Graph promotions',()=>void monOpen('promotions'),'']]);
 const monExecuteOriginal=opsExecute;
-opsExecute=async function(raw){const parts=opsTokens(String(raw||'').trim());if((parts[0]||'').toLowerCase()!=='monitor')return monExecuteOriginal(raw);opsPrint('atlas > '+raw,'prompt');const cmd=(parts[1]||'open').toLowerCase();if(['open','list','dashboard','operations','notifications','history','promotions'].includes(cmd)){await monOpen(cmd==='notifications'?'notifications':cmd==='operations'?'operations':cmd==='history'?'history':cmd==='promotions'?'promotions':cmd==='list'?'monitors':'dashboard');opsPrint('Monitoring workspace opened.');return}opsPrint('Usage: monitor dashboard | operations | list | notifications | history | promotions','error')};
-opsCompletions.push('monitor dashboard','monitor operations','monitor open','monitor list','monitor notifications','monitor history');
+opsExecute=async function(raw){const parts=opsTokens(String(raw||'').trim());if((parts[0]||'').toLowerCase()!=='monitor')return monExecuteOriginal(raw);opsPrint('atlas > '+raw,'prompt');const cmd=(parts[1]||'open').toLowerCase();if(['open','list','dashboard','operations','notifications','history','promotions','digests'].includes(cmd)){await monOpen(cmd==='notifications'?'notifications':cmd==='operations'?'operations':cmd==='digests'?'digests':cmd==='history'?'history':cmd==='promotions'?'promotions':cmd==='list'?'monitors':'dashboard');opsPrint('Monitoring workspace opened.');return}opsPrint('Usage: monitor dashboard | operations | list | notifications | history | promotions | digests','error')};
+opsCompletions.push('monitor dashboard','monitor operations','monitor open','monitor list','monitor notifications','monitor history','monitor digests');
 
 void initializeBackend();
 

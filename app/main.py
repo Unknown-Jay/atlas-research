@@ -39,6 +39,8 @@ from .access_control import access_mode, accessible_projects, audit as access_au
 from .admin_security import admin_enabled
 from prometheus_client import generate_latest, CONTENT_TYPE_LATEST
 
+from . import monitor_digests
+
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 CALLS = defaultdict(deque)
 
@@ -1545,6 +1547,54 @@ def monitor_notifications(project_id: str, db: Session = Depends(get_db)):
     rows = db.scalars(select(MonitorNotification).where(MonitorNotification.project_id == project_id)
                      .order_by(MonitorNotification.created_at.desc()).limit(100)).all()
     return [monitoring.notice_dict(row) for row in rows]
+
+
+# v0.33.2 — case policies and explicit, locally issued monitoring digests.
+# Individual-user write authorization/CSRF remains enforced by check_user_api.
+@app.get('/api/projects/{project_id}/monitoring/digest/policy')
+def get_monitor_digest_policy(project_id: str, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    return monitor_digests.current_policy(db, project_id)
+
+
+@app.put('/api/projects/{project_id}/monitoring/digest/policy')
+def set_monitor_digest_policy(project_id: str, data: monitor_digests.PolicyUpdate,
+                              request: Request, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    if access_mode() != 'users' or not getattr(request.state, 'access_user_id', None):
+        raise HTTPException(403, 'Individual editor login required to change monitoring policy')
+    return monitor_digests.change_policy(db, project_id, data, request.state.access_user_id)
+
+
+@app.get('/api/projects/{project_id}/monitoring/digest/preview')
+def preview_monitor_digest(project_id: str, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    return monitor_digests.build_preview(db, project_id)
+
+
+@app.post('/api/projects/{project_id}/monitoring/digest/editions', status_code=201)
+def issue_monitor_digest(project_id: str, data: monitor_digests.DigestIssue,
+                         request: Request, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    if access_mode() != 'users' or not getattr(request.state, 'access_user_id', None):
+        raise HTTPException(403, 'Individual editor login required to issue monitoring digests')
+    return monitor_digests.issue(db, project_id, data, request.state.access_user_id)
+
+
+@app.get('/api/projects/{project_id}/monitoring/digest/editions')
+def list_monitor_digest_editions(project_id: str, limit: int = 20, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    return monitor_digests.list_editions(db, project_id, limit)
+
+
+@app.get('/api/projects/{project_id}/monitoring/digest/editions/{edition_id}/markdown')
+def download_monitor_digest(project_id: str, edition_id: str, db: Session = Depends(get_db)):
+    require_project(db, project_id)
+    row = monitor_digests.get_edition(db, project_id, edition_id)
+    content = monitor_digests.markdown(row.snapshot, row.snapshot_sha256)
+    return Response(content=content, media_type='text/markdown; charset=utf-8', headers={
+        'Content-Disposition': f'attachment; filename="atlas-monitor-digest-{row.id}.md"',
+        'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'})
 
 
 @app.post('/api/projects/{project_id}/monitor-notifications/{notification_id}/read')
