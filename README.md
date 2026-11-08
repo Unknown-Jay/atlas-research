@@ -584,3 +584,7 @@ pair; this is not multi-tenant isolation. See
 Owner accounts can enroll TOTP MFA in `/admin`, and individual users can enroll in `/account`.
 See `docs/MFA_SESSION_SECURITY_V030_6.md` for deployment, recovery, and migration instructions.
 MFA is opt-in; the server-side encryption key is separate from the database backup.
+
+## v0.33.0 — Monitoring Operations & Alert Intelligence
+
+The read-only **Monitoring → Operations & trends** tab shows investigation-scoped check reliability, overdue/stalled monitors, bounded recurring-alert groupings, seven-day trends, and worker/scheduler application heartbeats. Optional `ATLAS_MONITOR_RETRY_BACKOFF=1` reduces repeated failed checks without changing the default schedule. See [v0.33.0 operations documentation](docs/MONITOR_OPERATIONS_V033_0.md). No database migration beyond `0025` is required.

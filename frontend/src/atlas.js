@@ -3196,7 +3196,7 @@ const monBody=document.getElementById('monBody'),monTabs=document.getElementById
 const monE=(tag,cls='',text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=String(text);return el};
 const monB=(text,fn,kind='')=>{const b=monE('button','atlas-mon-btn '+kind,text);b.type='button';b.onclick=fn;return b};
 const monPath=(sub='')=>`/api/projects/${encodeURIComponent(activeProjectId)}/${sub}`;
-let monTab='dashboard',monData={monitors:[],notifications:[],catalog:null,dashboard:null},monHistoryId=null,monEpoch=0;
+let monTab='dashboard',monData={monitors:[],notifications:[],catalog:null,dashboard:null,operations:null},monHistoryId=null,monEpoch=0;
 const monSay=text=>{monStatus.textContent=String(text)};
 function monClose(){monOverlay.hidden=true;monEpoch++}
 document.getElementById('monClose').onclick=monClose;
@@ -3208,16 +3208,16 @@ async function monOpen(tab='dashboard'){
 }
 async function monRefresh(){const epoch=++monEpoch;monSay('Loading monitoring data…');try{
  await settleWrites();
- const [catalog,monitors,notifications,dashboard]=await Promise.all([
-  api('/api/monitoring/catalog'),api(monPath('monitors')),api(monPath('monitor-notifications')),api(monPath('monitoring/dashboard'))]);
+ const [catalog,monitors,notifications,dashboard,operations]=await Promise.all([
+  api('/api/monitoring/catalog'),api(monPath('monitors')),api(monPath('monitor-notifications')),api(monPath('monitoring/dashboard')),api(monPath('monitoring/operations'))]);
  if(epoch!==monEpoch||monOverlay.hidden)return;
- monData={catalog,monitors,notifications,dashboard};await monDraw();
+ monData={catalog,monitors,notifications,dashboard,operations};await monDraw();
  monSay(catalog.scheduledEnabled?'Scheduling enabled · checked on server':'Automatic scheduling disabled · manual checks available');
  }catch(err){if(epoch!==monEpoch)return;monBody.replaceChildren(monE('p','atlas-mon-error',err.message));monSay('Monitoring unavailable')}
 }
-async function monDraw(){monTabs.replaceChildren();for(const [id,name] of [['dashboard','Intelligence dashboard'],['monitors','Monitors'],['notifications','Changes & notifications'],['history','Check history'],['promotions','Graph promotions']]){
+async function monDraw(){monTabs.replaceChildren();for(const [id,name] of [['dashboard','Intelligence dashboard'],['operations','Operations & trends'],['monitors','Monitors'],['notifications','Changes & notifications'],['history','Check history'],['promotions','Graph promotions']]){
  const b=monE('button',monTab===id?'active':'',name);b.type='button';b.setAttribute('role','tab');b.setAttribute('aria-selected',String(monTab===id));b.onclick=()=>{monTab=id;void monDraw()};monTabs.append(b)
- }monBody.replaceChildren();if(monTab==='dashboard')monDrawDashboard();else if(monTab==='monitors')monDrawMonitors();else if(monTab==='notifications')monDrawNotifications();else if(monTab==='promotions')await monDrawPromotions();else await monDrawHistory();
+ }monBody.replaceChildren();if(monTab==='dashboard')monDrawDashboard();else if(monTab==='operations')monDrawOperations();else if(monTab==='monitors')monDrawMonitors();else if(monTab==='notifications')monDrawNotifications();else if(monTab==='promotions')await monDrawPromotions();else await monDrawHistory();
 }
 function monDrawMonitors(){const data=monData,summary=monE('div','atlas-mon-summary');
  for(const value of [data.monitors.length+' monitor(s) configured',data.notifications.filter(x=>!x.read).length+' unread changes',data.catalog.scheduledEnabled?'Automatic checks ON':'Automatic checks OFF'])summary.append(monE('span','',value));monBody.append(summary);
@@ -3336,6 +3336,53 @@ function monDrawDashboard(){
    if(check.error)card.append(monE('small','atlas-mon-error','Provider check unsuccessful; no change inferred'));monBody.append(card);
  }
  monBody.append(monB('Refresh dashboard',()=>void monRefresh()));
+}
+// v0.33.0: read-only operations visibility and recurring change clusters.
+function monDrawOperations(){
+ const d=monData.operations;
+ if(!d){monBody.append(monE('p','atlas-mon-error','Operational data unavailable'));return}
+ monBody.append(monE('h3','','Monitoring operations & reliability'));
+ monBody.append(monE('p','atlas-mon-info',d.notice));
+ const h=d.monitorHealth||{},stats=monE('div','atlas-mon-summary');
+ for(const item of [`${d.monitorCount} configured`,`${h.healthy||0} healthy`,`${h.attention||0} errors`,
+    `${h.overdue||0} overdue`,`${h.stalled||0} stalled`,`${h.paused||0} paused`])stats.append(monE('span','',item));
+ monBody.append(stats);
+ const services=monE('div','atlas-mon-row');services.append(monE('strong','','Background service telemetry'));
+ for(const role of ['worker','scheduler']){
+   const item=(d.serviceHeartbeats||{})[role]||{status:'unreported'};
+   services.append(monE('small','',`${role}: ${item.status}${item.lastSeenAt?' · last heartbeat '+item.lastSeenAt:''}`));
+ }
+ const jobs=d.backgroundJobs||{};
+ services.append(monE('small','',`Investigation monitor jobs: ${Object.entries(jobs).map(([status,count])=>status+' '+count).join(' · ')||'none recorded'}`));
+ if(!d.scheduledEnabled)services.append(monE('small','atlas-mon-info','Automatic provider scheduling is disabled.'));
+ monBody.append(services);
+ monBody.append(monE('h3','','Past seven days · recorded check outcomes'));
+ const trend=monE('div','atlas-mon-summary');
+ for(const day of d.dailyChecks||[])trend.append(monE('span','',`${day.date}: ${day.checks} checks · ${day.errors} errors · ${day.changes} changes`));
+ monBody.append(trend,monE('h3','','Per-monitor status · past 24 hours'));
+ for(const m of d.monitors||[]){
+    const row=monE('div','atlas-mon-row');
+    row.append(monE('strong','',m.subjectLabel+' · '+m.kind+' · '+m.state));
+    row.append(monE('small','',`${m.checks24h} checks · ${m.errors24h} errors · ${m.changes24h} changes`));
+    row.append(monE('small','',`Consecutive failures: ${m.consecutiveErrors}${m.errorStreakTruncated?'+':''}`));
+    row.append(monE('small','',`Last checked: ${m.lastCheckedAt||'never'} · Next due: ${m.nextDueAt||'unscheduled'}`));
+    row.append(monB('History',()=>{monHistoryId=m.id;monTab='history';void monDraw()}));
+    monBody.append(row);
+ }
+ if(!d.monitors?.length)monBody.append(monE('p','atlas-mon-empty','No monitors configured for this investigation.'));
+ monBody.append(monE('h3','','Recurring changes · seven-day sample'));
+ monBody.append(monE('p','atlas-mon-info','Matching provider changes are grouped only in this view. Individual alerts, review histories and evidence citations remain separate.'));
+ for(const g of d.alertGroups||[]){
+   const row=monE('div','atlas-mon-row');
+   row.append(monE('strong','',`${g.title} · ${g.totalOccurrences} occurrence(s)`));
+   row.append(monPriority(g.priority));
+   row.append(monE('small','',`${g.unreviewedOccurrences} awaiting review · ${g.firstSeenAt} – ${g.lastSeenAt}`));
+   row.append(monB('View notifications',()=>{monTab='notifications';void monDraw()}));
+   monBody.append(row);
+ }
+ if(!d.alertGroups?.length)monBody.append(monE('p','atlas-mon-empty','No recurring public-record changes in this period.'));
+ if(d.alertGroupsTruncated||d.monitorListTruncated)monBody.append(monE('small','atlas-mon-info','Data is bounded; older alerts or monitors may be excluded from this view.'));
+ monBody.append(monB('Refresh operations',()=>void monRefresh()));
 }
 function monDrawNotifications(){const rows=monData.notifications;monBody.append(monE('h3','','Recorded changes requiring analyst review'));
  monBody.append(monE('p','','A change means a public provider returned different records. It does not establish ownership, malicious activity or identity. Nothing is automatically imported into the graph.'));
@@ -3476,10 +3523,10 @@ async function monDrawHistory(){const toolbar=monE('div','atlas-mon-toolbar');co
  if(entry.sourceUrl){try{const url=new URL(entry.sourceUrl);if(url.protocol==='https:'){const link=monE('a','','Provider source ↗');link.href=url.href;link.rel='noopener noreferrer';link.target='_blank';left.append(link)}}catch{}}box.append(left);monBody.append(box)}
  }catch(err){monBody.append(monE('p','atlas-mon-error',err.message))}
 }
-opsMenu('Monitoring', [['Intelligence dashboard',()=>void monOpen('dashboard'),''],['Research monitors',()=>void monOpen('monitors'),''],['Change notifications',()=>void monOpen('notifications'),''],['Check history',()=>void monOpen('history'),''],['Graph promotions',()=>void monOpen('promotions'),'']]);
+opsMenu('Monitoring', [['Intelligence dashboard',()=>void monOpen('dashboard'),''],['Operations & trends',()=>void monOpen('operations'),''],['Research monitors',()=>void monOpen('monitors'),''],['Change notifications',()=>void monOpen('notifications'),''],['Check history',()=>void monOpen('history'),''],['Graph promotions',()=>void monOpen('promotions'),'']]);
 const monExecuteOriginal=opsExecute;
-opsExecute=async function(raw){const parts=opsTokens(String(raw||'').trim());if((parts[0]||'').toLowerCase()!=='monitor')return monExecuteOriginal(raw);opsPrint('atlas > '+raw,'prompt');const cmd=(parts[1]||'open').toLowerCase();if(['open','list','dashboard','notifications','history','promotions'].includes(cmd)){await monOpen(cmd==='notifications'?'notifications':cmd==='history'?'history':cmd==='promotions'?'promotions':cmd==='list'?'monitors':'dashboard');opsPrint('Monitoring workspace opened.');return}opsPrint('Usage: monitor dashboard | list | notifications | history | promotions','error')};
-opsCompletions.push('monitor dashboard','monitor open','monitor list','monitor notifications','monitor history');
+opsExecute=async function(raw){const parts=opsTokens(String(raw||'').trim());if((parts[0]||'').toLowerCase()!=='monitor')return monExecuteOriginal(raw);opsPrint('atlas > '+raw,'prompt');const cmd=(parts[1]||'open').toLowerCase();if(['open','list','dashboard','operations','notifications','history','promotions'].includes(cmd)){await monOpen(cmd==='notifications'?'notifications':cmd==='operations'?'operations':cmd==='history'?'history':cmd==='promotions'?'promotions':cmd==='list'?'monitors':'dashboard');opsPrint('Monitoring workspace opened.');return}opsPrint('Usage: monitor dashboard | operations | list | notifications | history | promotions','error')};
+opsCompletions.push('monitor dashboard','monitor operations','monitor open','monitor list','monitor notifications','monitor history');
 
 void initializeBackend();
 

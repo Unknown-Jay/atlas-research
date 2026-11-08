@@ -22,6 +22,7 @@ from . import providers, social_intel
 from .database import SessionLocal
 from .models import ResearchMonitor, MonitorCheck, MonitorNotification, AuditEvent, Node
 from . import job_queue, job_authorization
+from .monitor_operations import failure_backoff_minutes
 
 WORKER_LEASE = ContextVar("atlas_monitor_lease", default=None)
 
@@ -332,6 +333,18 @@ async def run_check(monitor_id: str, *, scheduled: bool = False) -> dict | None:
             # A worker whose lease expired must not publish an obsolete result.
             return None
         previous = m.last_snapshot
+        # Optional bounded backoff on consecutive provider failures; inspect only
+        # prior immutable checks, before inserting this run's new history row.
+        consecutive_failures = 1
+        if result is None and os.getenv('ATLAS_MONITOR_RETRY_BACKOFF', '0') == '1':
+            previous_states = db.scalars(select(MonitorCheck.status).where(
+                MonitorCheck.project_id == m.project_id,
+                MonitorCheck.monitor_id == m.id).order_by(
+                MonitorCheck.checked_at.desc(), MonitorCheck.id.desc()).limit(8)).all()
+            for previous_status in previous_states:
+                if previous_status != 'error':
+                    break
+                consecutive_failures += 1
         baseline = previous is None
         change = compute_delta(previous, result) if result is not None else {'added':[], 'removed':[], 'modified':{}}
         changed = result is not None and not baseline and snapshot_digest(result) != m.last_hash
@@ -348,7 +361,12 @@ async def run_check(monitor_id: str, *, scheduled: bool = False) -> dict | None:
         if result is not None:
             m.last_snapshot = result
             m.last_hash = snapshot_digest(result)
-        m.next_due_at = now() + timedelta(minutes=m.interval_minutes if result is not None else max(60, m.interval_minutes))
+        retry_minutes = m.interval_minutes
+        if result is None:
+            retry_minutes = (failure_backoff_minutes(m.interval_minutes, consecutive_failures)
+                             if os.getenv('ATLAS_MONITOR_RETRY_BACKOFF', '0') == '1'
+                             else max(60, m.interval_minutes))
+        m.next_due_at = now() + timedelta(minutes=retry_minutes)
         if changed:
             db.add(MonitorNotification(id=__import__('uuid').uuid4().hex,
                     project_id=m.project_id, monitor_id=m.id, check_id=c.id,
