@@ -17,6 +17,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from . import provider_usage, censys_platform, commercial_intelligence, infrastructure_expansion, infrastructure_intel, intelligence_sources, osint_transforms, shodan_intelligence, social_intel, spiderfoot_intelligence, securitytrails_history, threat_intelligence, corporate_compliance
+from . import historical_web_intelligence
 
 
 class HubExecutionRequest(BaseModel):
@@ -151,6 +152,16 @@ async def _rpki_origin(value: str, _context: TransformContext) -> dict:
     return await infrastructure_expansion.rpki_origin(value)
 
 
+
+
+async def _wayback_history(value: str, context: TransformContext) -> dict:
+    return await historical_web_intelligence.wayback(value, context.entity_type)
+
+
+async def _commoncrawl_history(value: str, context: TransformContext) -> dict:
+    return await historical_web_intelligence.common_crawl(value, context.entity_type)
+
+
 def _install(manifest: TransformManifest,
              handler: Callable[[str, TransformContext], Awaitable[dict]]) -> InstalledAdapter:
     if manifest.cost not in {'public', 'keyed', 'billable', 'optional-paid'}:
@@ -176,6 +187,15 @@ def _built_in(manifest: TransformManifest, handler):
     if manifest.id in ADAPTERS:
         raise RuntimeError('Duplicate built-in transform ID')
     ADAPTERS[manifest.id] = _install(manifest, handler)
+
+
+# v0.35.0: reviewed historical archive-index discovery; no page-body fetch or graph writes.
+_built_in(TransformManifest('wayback_capture_history', 'Wayback Machine capture history', 'wayback',
+    'Dated archive snapshots and index-digest change hints for a saved public Domain or Website.',
+    ('Domain', 'Website'), ('Website',), cost='public'), _wayback_history)
+_built_in(TransformManifest('commoncrawl_capture_index', 'Common Crawl historical URL index', 'commoncrawl',
+    'Read-only lookup in the newest Common Crawl collection (2 metadata requests); no WARC download.',
+    ('Domain', 'Website'), ('Dataset',), cost='public'), _commoncrawl_history)
 
 
 # Each historical record type is a separate, confirmed one-request operation.
