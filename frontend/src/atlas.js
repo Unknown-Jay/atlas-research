@@ -3294,11 +3294,25 @@ async function monDrawDigests(){
 function monDrawMonitors(){const data=monData,summary=monE('div','atlas-mon-summary');
  for(const value of [data.monitors.length+' monitor(s) configured',data.notifications.filter(x=>!x.read).length+' unread changes',data.catalog.scheduledEnabled?'Automatic checks ON':'Automatic checks OFF'])summary.append(monE('span','',value));monBody.append(summary);
  monBody.append(monE('p','',data.catalog.notice+' Monitoring is read-only: review all changes before editing graph relationships.'));
- const domain=project.nodes.filter(n=>n.type==='Domain'),usernames=project.nodes.filter(n=>n.type==='Username'),candidate=domain.concat(usernames);
+ // v0.34.2.3 global provider attempt budgets; counts are NOT vendor credits/costs.
+ const usageBox=monE('div','atlas-mon-summary');
+ usageBox.append(monE('strong','','Provider operations today (UTC)'));
+ monBody.append(usageBox);
+ void api('/api/transforms/hub').then(hub=>{
+  if(monOverlay.hidden||monTab!=='monitors'||!usageBox.isConnected)return;
+  const usage=hub?.usage;
+  if(!usage?.enabled){usageBox.append(monE('span','','Usage accounting disabled'));return}
+  for(const item of (usage.providers||[]).filter(x=>x.attempts||x.limit!==null).slice(0,16)){
+   const cap=item.limit===null?'no local cap':String(item.limit);
+   usageBox.append(monE('span','',item.provider+': '+item.attempts+' / '+cap+' attempts'+(item.blocked?' · LIMIT REACHED':'')));
+  }
+  usageBox.append(monE('small','','Atlas counts attempted operations, not vendor-reported credits or charges.'));
+ }).catch(()=>usageBox.append(monE('small','','Provider usage currently unavailable')));
+ const domain=project.nodes.filter(n=>n.type==='Domain'),usernames=project.nodes.filter(n=>n.type==='Username'),ips=project.nodes.filter(n=>n.type==='IP Address'),candidate=domain.concat(usernames,ips);
  if(candidate.length){const form=monE('div','atlas-mon-toolbar');const [eW,eS]=monSelect('Saved entity',candidate.map(n=>[n.id,n.label+' · '+n.type]));const [kW,kS]=monSelect('Public provider',[]);const [iW,iS]=monSelect('Check interval',[[60,'1 hour'],[360,'6 hours'],[1440,'24 hours'],[10080,'7 days']]);iS.value='1440';
  const syncKinds=()=>{kS.replaceChildren();const node=project.nodes.find(n=>n.id===eS.value);for(const k of data.catalog.providers.filter(x=>x.entityType===node?.type)){const o=monE('option','',k.label);o.value=k.id;kS.append(o)}};
  eS.onchange=syncKinds;syncKinds();const create=monB('Create monitor',async()=>{try{await settleWrites();await api(monPath('monitors'),{method:'POST',body:JSON.stringify({entityId:eS.value,kind:kS.value,intervalMinutes:Number(iS.value),projectVersion:serverVersion})});await monRefresh()}catch(err){monSay('Create failed: '+err.message)}},'primary');form.append(eW,kW,iW,create);monBody.append(form)
- }else monBody.append(monE('p','atlas-mon-empty','Add a Domain or Username entity to configure a public-source monitor.'));
+ }else monBody.append(monE('p','atlas-mon-empty','Add a Domain, IP Address or Username entity to configure a public-source monitor.'));
  if(!data.monitors.length){monBody.append(monE('p','atlas-mon-empty','No monitors configured. Create one above.'));return}
  for(const row of data.monitors){const node=project.nodes.find(n=>n.id===row.entityId),card=monE('div','atlas-mon-row'),left=monE('div');left.append(monE('strong','',`${node?.label||row.entityId} · ${row.kind}`),monE('small','',`${row.enabled?'Enabled':'Paused'} · ${row.status} · every ${row.intervalMinutes} min · Last: ${row.lastCheckedAt||'not checked'}`));
  if(row.lastError)left.append(monE('small','atlas-mon-error',row.lastError));const actions=monE('div','atlas-mon-actions');actions.append(monB('Check now',async()=>{monSay('Contacting public provider…');try{const answer=await api(monPath('monitors/'+encodeURIComponent(row.id)+'/run'),{method:'POST'});await monRefresh();monSay(answer.status==='queued'?'Check queued; refresh shortly for history.':'Check completed: '+answer.status)}catch(err){monSay('Check: '+err.message)}}));actions.append(monB(row.enabled?'Pause':'Resume',async()=>{try{await api(monPath('monitors/'+encodeURIComponent(row.id)+'/state'),{method:'POST',body:JSON.stringify({enabled:!row.enabled})});await monRefresh()}catch(err){monSay(err.message)}}));actions.append(monB('History',()=>{monHistoryId=row.id;monTab='history';void monDraw()}));actions.append(monB('Remove…',async()=>{if(!confirm('Remove this monitor, including its check history and notifications?'))return;try{await api(monPath('monitors/'+encodeURIComponent(row.id)),{method:'DELETE'});await monRefresh()}catch(err){monSay(err.message)}},'danger'));card.append(left,actions);monBody.append(card)}

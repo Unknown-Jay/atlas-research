@@ -1,0 +1,15 @@
+# v0.34.2.3 — opt-in deployment-wide per-provider operation limits.
+# Default caps here are conservative EXAMPLES; adjust to your actual vendor terms.
+# Only the matching overlay passes these variables to the running services.
+# Never put API credentials in this file.
+x-atlas-provider-usage: &atlas-provider-usage
+  ATLAS_PROVIDER_USAGE_ENABLED: ${ATLAS_PROVIDER_USAGE_ENABLED:-1}
+  ATLAS_PROVIDER_DAILY_LIMITS: ${ATLAS_PROVIDER_DAILY_LIMITS:-censys=3,securitytrails=2,shodan_host=10,crtsh=12,ripestat=12,dns=24,virustotal=20,urlscan=20,hunter=10}
+
+services:
+  web:
+    environment: *atlas-provider-usage
+  worker:
+    environment: *atlas-provider-usage
+  scheduler:
+    environment: *atlas-provider-usage

@@ -16,7 +16,7 @@ import os
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
-from . import censys_platform, commercial_intelligence, infrastructure_expansion, infrastructure_intel, intelligence_sources, osint_transforms, shodan_intelligence, social_intel, spiderfoot_intelligence, securitytrails_history
+from . import provider_usage, censys_platform, commercial_intelligence, infrastructure_expansion, infrastructure_intel, intelligence_sources, osint_transforms, shodan_intelligence, social_intel, spiderfoot_intelligence, securitytrails_history
 
 
 class HubExecutionRequest(BaseModel):
@@ -279,6 +279,7 @@ def catalog() -> dict:
                       'configured': configured, 'available': enabled and configured and not reason,
                       'unavailableReason': reason, 'reviewRequired': True})
     return {'version': 1, 'execution': 'server-installed-only', 'transforms': items,
+            'usage': provider_usage.summary(providers={a.manifest.provider for a in ADAPTERS.values()}),
             'notice': 'Findings are candidates; no graph changes occur until an analyst reviews and imports them.'}
 
 
@@ -357,6 +358,9 @@ async def execute(transform_id: str, entity_type: str, label: str,
         raise HTTPException(422, 'This transform does not support paid options')
     if allow_paid and os.getenv('ATLAS_ALLOW_BILLABLE_LOOKUPS', '0') != '1':
         raise HTTPException(403, 'Billable provider lookups are disabled by the administrator')
+    # Global daily accounting is committed before the provider operation, even
+    # if the remote request subsequently fails or consumes credits.
+    provider_usage.reserve(manifest.provider)
     context = TransformContext(project_id=project_id, node_id=node_id,
                                entity_type=entity_type, allow_paid=allow_paid)
     raw = await adapter.lookup(label.strip(), context=context)

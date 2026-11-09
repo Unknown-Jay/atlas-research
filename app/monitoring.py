@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, update, func
 from sqlalchemy.orm import Session
 
-from . import providers, social_intel
+from . import providers, social_intel, infrastructure_monitoring, provider_usage
 from .database import SessionLocal
 from .models import ResearchMonitor, MonitorCheck, MonitorNotification, AuditEvent, Node
 from . import job_queue, job_authorization
@@ -28,6 +28,9 @@ WORKER_LEASE = ContextVar("atlas_monitor_lease", default=None)
 
 KINDS = {
     'dns-a': ('Domain', 'DNS A records'),
+    'dns-aaaa': ('Domain', 'DNS AAAA IPv6 records'),
+    'ct-issuance': ('Domain', 'CT certificate issuance observations'),
+    'rpki-origin': ('IP Address', 'RIPEstat RPKI route-origin state'),
     'dns-mx': ('Domain', 'DNS MX records'),
     'dns-ns': ('Domain', 'DNS NS records'),
     'github-profile': ('Username', 'GitHub public profile'),
@@ -38,7 +41,7 @@ MAX_MONITORS = 20
 
 class MonitorCreate(BaseModel):
     entityId: str = Field(min_length=1, max_length=100)
-    kind: Literal['dns-a', 'dns-mx', 'dns-ns', 'github-profile', 'gitlab-profile']
+    kind: Literal['dns-a', 'dns-aaaa', 'dns-mx', 'dns-ns', 'ct-issuance', 'rpki-origin', 'github-profile', 'gitlab-profile']
     intervalMinutes: int = Field(default=1440, ge=60, le=10080)
     projectVersion: int = Field(ge=1)
 
@@ -77,7 +80,7 @@ def normalize_dns(result: object, record: str) -> dict:
     if status != 0:
         # NXDOMAIN and provider errors should not be classified as record deletion.
         raise ValueError(f'DNS response status {status!r}; records not established')
-    allowed = {'A': 1, 'MX': 15, 'NS': 2}[record]
+    allowed = {'A': 1, 'AAAA': 28, 'MX': 15, 'NS': 2}[record]
     answers = result.get('Answer') or []
     if not isinstance(answers, list):
         raise ValueError('Unexpected DNS answer format')
@@ -186,6 +189,8 @@ def compute_delta(before: dict | None, after: dict) -> dict:
 async def check_public_record(kind: str, label: str) -> tuple[dict, str]:
     if kind not in KINDS:
         raise ValueError('Unknown monitor kind')
+    if kind in {'ct-issuance', 'rpki-origin'}:
+        return await infrastructure_monitoring.lookup(kind, label)
     if kind.startswith('dns-'):
         domain = providers.domain_name(label)
         record = kind.split('-')[1].upper()
@@ -242,7 +247,11 @@ def register(db: Session, project, data: MonitorCreate, *, actor_user_id: str | 
     if not node or node.type != KINDS[data.kind][0]:
         raise HTTPException(422, f'{data.kind} requires a saved {KINDS[data.kind][0]} entity')
     # Validate exact input at registration; never accept arbitrary external URLs.
-    if data.kind.startswith('dns-'):
+    if data.kind in {'ct-issuance', 'rpki-origin'}:
+        infrastructure_monitoring.valid_target(data.kind, node.label)
+        if data.intervalMinutes < 360:
+            raise HTTPException(422, 'Infrastructure index checks require at least 6 hours between runs')
+    elif data.kind.startswith('dns-'):
         providers.domain_name(node.label)
     else:
         social_intel.valid_username(node.label, data.kind.split('-')[0])
@@ -318,6 +327,12 @@ async def run_check(monitor_id: str, *, scheduled: bool = False) -> dict | None:
     kind, label = claimed
     result, source_url, error = None, '', ''
     try:
+        # Operation budgets are deployment-wide and atomically reserved before
+        # network calls. A blocked or failed run never erases its old baseline.
+        usage_provider = ('crtsh' if kind == 'ct-issuance' else
+                          'ripestat' if kind == 'rpki-origin' else
+                          'dns' if kind.startswith('dns-') else kind.split('-')[0])
+        provider_usage.reserve(usage_provider)
         result, source_url = await check_public_record(kind, label)
     except Exception as exc:
         # Do not leak queried identifiers or third-party response bodies into errors.
@@ -333,6 +348,14 @@ async def run_check(monitor_id: str, *, scheduled: bool = False) -> dict | None:
             # A worker whose lease expired must not publish an obsolete result.
             return None
         previous = m.last_snapshot
+        if result is not None and kind == 'ct-issuance':
+            # A capped public CT search can omit older certificates. Preserve
+            # earlier observations to avoid false "certificate removed" alerts.
+            try:
+                result = infrastructure_monitoring.merge_ct(previous, result)
+            except ValueError:
+                result = None
+                error = 'CT cumulative history limit or snapshot validation; manual review required'
         # Optional bounded backoff on consecutive provider failures; inspect only
         # prior immutable checks, before inserting this run's new history row.
         consecutive_failures = 1
