@@ -16,3 +16,11 @@
 .atlas-transform-hub-choice{padding:10px;border:1px solid #34516b;border-radius:8px}
 .atlas-transform-hub-paid{display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-size:12px;line-height:1.5;color:#f4d7a0}
 .atlas-transform-hub-status{min-height:17px;color:#a8c9d9;font-size:12px;margin:0}
+
+/* v0.36.5: discover all transforms before selecting a compatible source. */
+.atlas-transform-hub-dialog{width:min(760px,96vw)}
+.atlas-transform-hub-list{max-height:36vh}
+.atlas-transform-hub-cost{max-width:180px;white-space:normal;text-align:right}
+.atlas-blockchain-handoff{border:1px solid #527b83;border-radius:9px;padding:12px;margin-top:12px;display:flex;flex-direction:column;gap:8px}
+.atlas-blockchain-acks{display:flex;flex-direction:column;gap:7px;max-height:220px;overflow:auto}
+.atlas-blockchain-ack{display:flex;gap:9px;align-items:flex-start;font-size:12px}

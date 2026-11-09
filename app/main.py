@@ -11,6 +11,7 @@ import uuid
 from sqlalchemy.orm import sessionmaker
 
 from fastapi import FastAPI, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 from fastapi.responses import FileResponse, Response, RedirectResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from sqlalchemy import select, text, delete, func, update, tuple_
@@ -660,6 +661,52 @@ async def run_installed_transform(project_id: str, payload: transform_hub.HubExe
                       details=f'transform={payload.transformId} findings={result["findingCount"]}'))
     db.commit()
     return result
+
+
+# v0.36.5 — authorized, read-only blockchain handoff preparation.
+# Findings are client-submitted candidate data, never proof of a provider response.
+class BlockchainReviewHandoffRequest(BaseModel):
+    transformId: str = Field(min_length=2, max_length=64)
+    nodeId: str = Field(min_length=1, max_length=100)
+    projectVersion: int = Field(ge=1)
+    result: dict
+    selectedIds: list[str] = Field(min_length=1, max_length=12)
+    acknowledgedIds: list[str] = Field(min_length=1, max_length=12)
+
+
+@app.post('/api/projects/{project_id}/transforms/blockchain/review-handoff',
+          dependencies=[Depends(rate_limit)])
+def blockchain_review_handoff(project_id: str, payload: BlockchainReviewHandoffRequest,
+                              request: Request, db: Session = Depends(get_db)):
+    """Prepare a review-only packet under the existing project access policy."""
+    from . import blockchain_intelligence
+    project = require_project(db, project_id)
+    if project.version != payload.projectVersion:
+        raise HTTPException(409, 'Investigation changed; refresh before preparing handoff')
+    node = db.get(Node, (project_id, payload.nodeId))
+    if node is None or node.type != 'Dataset':
+        raise HTTPException(422, 'Choose a saved Dataset source')
+    adapter = transform_hub.ADAPTERS.get(payload.transformId)
+    if adapter is None or payload.transformId not in {
+            'bitcoin_address_snapshot', 'bitcoin_transaction_detail', 'ethereum_address_snapshot'}:
+        raise HTTPException(422, 'Handoff is only available for blockchain transforms')
+    if node.type not in adapter.manifest.input_types:
+        raise HTTPException(422, 'Source type is not supported by this transform')
+    # Provider output supplied by the browser is untrusted. Never treat it as
+    # authenticated provider evidence or store it; verify each field rigorously.
+    expected_provider = ('Etherscan API V2' if payload.transformId == 'ethereum_address_snapshot'
+                         else 'Bitcoin Esplora')
+    if payload.result.get('provider') != expected_provider or payload.result.get('subject') != node.label:
+        raise HTTPException(422, 'Handoff provider or saved source does not match')
+    handoff = blockchain_intelligence.prepare_review_handoff(
+        payload.result, payload.selectedIds, payload.acknowledgedIds)
+    # No candidate evidence is saved, no graph is mutated, no approval occurs.
+    db.add(AuditEvent(operation='blockchain_review_handoff_prepared', project_id=project_id,
+                      details=f'transform={payload.transformId} count={len(payload.selectedIds)}'))
+    db.commit()
+    return {**handoff, 'graphModified': False, 'persisted': False,
+            'sourceTrust': 'client_submitted_unverified', 'projectVersion': project.version,
+            'notice': handoff['notice'] + ' Browser-submitted observations are not authenticated provider records.'}
 
 
 # ============== v0.31.0 Visual Investigation Workflow Builder ==============
