@@ -1,4 +1,4 @@
-"""Atlas v0.36.2: read-only, analyst-initiated Bitcoin/Ethereum chain observations.
+"""Atlas v0.36.3: read-only, analyst-initiated Bitcoin/Ethereum chain observations.
 
 No keys or wallets are accepted; no POST/broadcast, tracing, ownership attribution,
 market-value estimates, background polling, or direct graph writes. Input comes from
@@ -7,6 +7,7 @@ an explicitly labelled saved Dataset node in the Transform Hub.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 from decimal import Decimal
 import hashlib
 import os
@@ -153,6 +154,66 @@ def _result(provider: str, subject: str, findings: list[dict], notice: str) -> d
     return {'provider': provider, 'subject': subject,
             'status': 'found' if findings else 'no_results', 'findings': findings[:_LIMIT + 1],
             'notice': notice + ' Observations are Unverified; review before graph import.'}
+
+
+# v0.36.3: explicit, offline preparation for the existing analyst review queue.
+# This function does NOT submit, approve, import, or write graph data.
+def prepare_review_packet(result: dict, selected_ids: list[str]) -> dict:
+    """Return a bounded, validated copy of explicitly selected Dataset findings.
+
+    Selection is by exact externalId, never by a provider-supplied label or implied
+    counterparty. Callers must use their existing authenticated review workflow to
+    inspect each finding; this function cannot create entities or edges.
+    """
+    if not isinstance(result, dict) or not isinstance(selected_ids, list) or not 1 <= len(selected_ids) <= _LIMIT:
+        raise HTTPException(422, 'Select between 1 and 12 blockchain findings for review')
+    if (any(not isinstance(x, str) or len(x) > 100 or not x for x in selected_ids)
+            or len(set(selected_ids)) != len(selected_ids)):
+        raise HTTPException(422, 'Review selection must contain unique finding IDs')
+    provider = result.get('provider')
+    if provider not in ('Bitcoin Esplora', 'Etherscan API V2'):
+        raise HTTPException(422, 'Unsupported blockchain review provider')
+    rows = result.get('findings')
+    if not isinstance(rows, list) or len(rows) > _LIMIT + 1:
+        raise HTTPException(422, 'Invalid blockchain review findings')
+    index = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            raise HTTPException(422, 'Invalid blockchain review finding')
+        external_id = row.get('externalId')
+        if not isinstance(external_id, str) or external_id in index:
+            raise HTTPException(422, 'Duplicate or invalid blockchain finding ID')
+        index[external_id] = row
+    chosen = []
+    for external_id in selected_ids:
+        row = index.get(external_id)
+        if row is None:
+            raise HTTPException(422, 'Selected blockchain finding is not in these results')
+        chain = 'bitcoin:1:' if provider == 'Bitcoin Esplora' else 'ethereum:1:'
+        if not external_id.startswith(chain) or not re.fullmatch(r'[a-z0-9:]+', external_id):
+            raise HTTPException(422, 'Invalid chain-scoped finding ID')
+        url = row.get('sourceUrl')
+        if not isinstance(url, str) or len(url) > 220:
+            raise HTTPException(422, 'Invalid finding provenance URL')
+        parsed = urlsplit(url)
+        expected_host = 'blockstream.info' if provider == 'Bitcoin Esplora' else 'etherscan.io'
+        if (parsed.scheme != 'https' or parsed.netloc != expected_host
+                or parsed.username or parsed.password or parsed.query or parsed.fragment
+                or not parsed.path.startswith(('/tx/', '/address/'))):
+            raise HTTPException(422, 'Unsupported blockchain provenance URL')
+        if row.get('type') != 'Dataset' or row.get('confidence') != 'Unverified':
+            raise HTTPException(422, 'Blockchain findings must remain unverified Datasets')
+        fields = ('label', 'relation', 'citation', 'notes')
+        if any(not isinstance(row.get(k), str) or not row[k] or len(row[k]) > bound
+               for k, bound in zip(fields, (140, 140, 550, 950))):
+            raise HTTPException(422, 'Invalid blockchain finding fields')
+        chosen.append({k: row[k] for k in ('type', 'label', 'relation', 'sourceUrl',
+                                            'citation', 'externalId', 'notes', 'confidence')})
+    return {'provider': provider, 'subject': result.get('subject') if isinstance(result.get('subject'), str) else '',
+            'status': 'awaiting_analyst_review', 'findings': chosen,
+            'notice': ('Read-only candidate packet. Review each source and decide whether to import '
+                       'with existing authorized analyst controls. Co-appearance and address adjacency '
+                       'do not prove ownership, counterparty identity, payment intent, or verified transfer.')}
 
 
 async def _get_json(url: str, *, params: dict[str, str] | None = None) -> object:
