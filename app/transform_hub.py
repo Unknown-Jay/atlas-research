@@ -22,6 +22,7 @@ from . import official_documents_intelligence
 from . import conflict_event_intelligence
 from . import political_violence_intelligence
 from . import humanitarian_indicators
+from . import blockchain_intelligence
 
 
 class HubExecutionRequest(BaseModel):
@@ -216,6 +217,19 @@ async def _hdx_needs(value: str, _context: TransformContext) -> dict:
 async def _unhcr_population(value: str, _context: TransformContext) -> dict:
     return await humanitarian_indicators.unhcr_refugee_population(value)
 
+
+
+async def _bitcoin_address_snapshot(value: str, _context: TransformContext) -> dict:
+    return await blockchain_intelligence.bitcoin_address(value)
+
+
+async def _bitcoin_transaction_detail(value: str, _context: TransformContext) -> dict:
+    return await blockchain_intelligence.bitcoin_transaction(value)
+
+
+async def _ethereum_address_snapshot(value: str, _context: TransformContext) -> dict:
+    return await blockchain_intelligence.ethereum_address(value)
+
 def _install(manifest: TransformManifest,
              handler: Callable[[str, TransformContext], Awaitable[dict]]) -> InstalledAdapter:
     if manifest.cost not in {'public', 'keyed', 'billable', 'optional-paid'}:
@@ -241,6 +255,18 @@ def _built_in(manifest: TransformManifest, handler):
     if manifest.id in ADAPTERS:
         raise RuntimeError('Duplicate built-in transform ID')
     ADAPTERS[manifest.id] = _install(manifest, handler)
+
+
+# v0.36.0: saved Dataset identifiers must carry chain prefix; no ownership inference.
+_built_in(TransformManifest('bitcoin_address_snapshot', 'Bitcoin address snapshot', 'bitcoin_esplora',
+    'Bitcoin mainnet Esplora address stats and up to 12 recent confirmed transactions; two bounded public GETs.',
+    ('Dataset',), ('Dataset',), cost='public'), _bitcoin_address_snapshot)
+_built_in(TransformManifest('bitcoin_transaction_detail', 'Bitcoin transaction detail', 'bitcoin_esplora',
+    'Single mainnet Bitcoin transaction metadata lookup by explicit BTC TX label; no broadcast.',
+    ('Dataset',), ('Dataset',), cost='public'), _bitcoin_transaction_detail)
+_built_in(TransformManifest('ethereum_address_snapshot', 'Ethereum address snapshot', 'etherscan_v2',
+    'Etherscan API V2 Ethereum-mainnet native balance and up to 12 external transactions; two keyed GETs.',
+    ('Dataset',), ('Dataset',), cost='keyed', secrets=('ATLAS_ETHERSCAN_API_KEY',)), _ethereum_address_snapshot)
 
 
 # v0.35.4: humanitarian/structural observations remain separate from conflict events.
