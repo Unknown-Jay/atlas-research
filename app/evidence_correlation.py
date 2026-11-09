@@ -8,6 +8,8 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from urllib.parse import urlsplit, urlunsplit
 
+from . import cross_source_correlation
+
 MAX_DISPLAY_GROUPS = 80
 MAX_DISPLAY_ASSERTIONS = 16
 
@@ -139,6 +141,7 @@ def correlate(project):
         },
         'groups': results[:MAX_DISPLAY_GROUPS],
         'truncated': len(results) > MAX_DISPLAY_GROUPS,
+        'sourceIntelligence': cross_source_correlation.analyze(project),
         'methodology': (
             'Read-only grouping by directed source, target and exact predicate. '
             'Only a small allowlist of explicit positive/negative predicates can flag '
