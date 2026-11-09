@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from . import provider_usage, censys_platform, commercial_intelligence, infrastructure_expansion, infrastructure_intel, intelligence_sources, osint_transforms, shodan_intelligence, social_intel, spiderfoot_intelligence, securitytrails_history, threat_intelligence, corporate_compliance
 from . import historical_web_intelligence
 from . import official_documents_intelligence
+from . import conflict_event_intelligence
 
 
 class HubExecutionRequest(BaseModel):
@@ -173,6 +174,20 @@ async def _reliefweb_reports(value: str, _context: TransformContext) -> dict:
     return await official_documents_intelligence.reliefweb_reports(value)
 
 
+
+
+async def _ucdp_ged_events(value: str, _context: TransformContext) -> dict:
+    return await conflict_event_intelligence.ucdp_ged(value)
+
+
+async def _acled_country_events(value: str, _context: TransformContext) -> dict:
+    return await conflict_event_intelligence.acled_country(value)
+
+
+async def _gdelt_media_coverage(value: str, _context: TransformContext) -> dict:
+    return await conflict_event_intelligence.gdelt_coverage(value)
+
+
 def _install(manifest: TransformManifest,
              handler: Callable[[str, TransformContext], Awaitable[dict]]) -> InstalledAdapter:
     if manifest.cost not in {'public', 'keyed', 'billable', 'optional-paid'}:
@@ -198,6 +213,20 @@ def _built_in(manifest: TransformManifest, handler):
     if manifest.id in ADAPTERS:
         raise RuntimeError('Duplicate built-in transform ID')
     ADAPTERS[manifest.id] = _install(manifest, handler)
+
+
+# v0.35.2: versioned conflict data and explicitly separate news coverage discovery.
+_built_in(TransformManifest('ucdp_ged_country_events', 'UCDP GED coded conflict events', 'ucdp',
+    'One token-authenticated, version-pinned country event sample (2025 by default); requires a UCDP country code.',
+    ('Place',), ('Event',), cost='keyed',
+    secrets=('ATLAS_UCDP_API_TOKEN',)), _ucdp_ged_events)
+_built_in(TransformManifest('acled_country_events', 'ACLED country political events', 'acled',
+    'One country-filtered 90-day coded political event sample; requires a current myACLED OAuth access token.',
+    ('Place',), ('Event',), cost='keyed',
+    secrets=('ATLAS_ACLED_ACCESS_TOKEN',)), _acled_country_events)
+_built_in(TransformManifest('gdelt_news_coverage', 'GDELT international media coverage', 'gdelt',
+    'One bounded news-index query over 14 days; articles are coverage signals, not verified conflict events.',
+    ('Place', 'Organization', 'Event'), ('Document',), cost='public'), _gdelt_media_coverage)
 
 
 # v0.35.1: fixed-endpoint official/humanitarian record discovery; review-only.
