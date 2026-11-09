@@ -16,7 +16,7 @@ import os
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
-from . import provider_usage, censys_platform, commercial_intelligence, infrastructure_expansion, infrastructure_intel, intelligence_sources, osint_transforms, shodan_intelligence, social_intel, spiderfoot_intelligence, securitytrails_history
+from . import provider_usage, censys_platform, commercial_intelligence, infrastructure_expansion, infrastructure_intel, intelligence_sources, osint_transforms, shodan_intelligence, social_intel, spiderfoot_intelligence, securitytrails_history, threat_intelligence
 
 
 class HubExecutionRequest(BaseModel):
@@ -111,6 +111,22 @@ async def _securitytrails_ns(value: str, _context: TransformContext) -> dict:
     return await securitytrails_history.history(value, 'ns')
 
 
+async def _greynoise_community(value: str, _context: TransformContext) -> dict:
+    return await threat_intelligence.greynoise_community(value)
+
+
+async def _virustotal_ip_certificates(value: str, _context: TransformContext) -> dict:
+    return await threat_intelligence.virustotal_ip_certificates(value)
+
+
+async def _otx_pulse_chronology(value: str, _context: TransformContext) -> dict:
+    return await threat_intelligence.otx_pulse_chronology(value)
+
+
+async def _urlscan_scan_timeline(value: str, _context: TransformContext) -> dict:
+    return await threat_intelligence.urlscan_scan_timeline(value)
+
+
 async def _censys_host(value: str, _context: TransformContext) -> dict:
     return await censys_platform.host(value)
 
@@ -156,6 +172,23 @@ def _built_in(manifest: TransformManifest, handler):
 
 # Each historical record type is a separate, confirmed one-request operation.
 # This avoids spending four credits on a single analyst click.
+# Extensions of existing threat providers; no duplicate registration of their
+# original transforms. Every selection is a separate, single-request lookup.
+_built_in(TransformManifest('greynoise_community', 'GreyNoise Community IP Context', 'greynoise',
+    'Public Community API: observed scanning/RIOT context. Not attribution or compromise proof.',
+    ('IP Address',), ('Dataset',), cost='public'), _greynoise_community)
+_built_in(TransformManifest('virustotal_ip_certificates', 'VirusTotal IP Historical TLS Certificates', 'virustotal',
+    'Existing-data relationship lookup: first 10 historical TLS certificates seen with a public IP; no submission.',
+    ('IP Address',), ('Dataset',), cost='keyed',
+    secrets=('ATLAS_VIRUSTOTAL_API_KEY',)), _virustotal_ip_certificates)
+_built_in(TransformManifest('otx_pulse_chronology', 'OTX IP Pulse References', 'otx',
+    'Community pulse references, modification times and provenance for an existing public IP indicator.',
+    ('IP Address',), ('Dataset',), cost='keyed',
+    secrets=('ATLAS_OTX_API_KEY',), disable_group='infrastructure_intel'), _otx_pulse_chronology)
+_built_in(TransformManifest('urlscan_scan_timeline', 'urlscan.io Historical Scan Timeline', 'urlscan',
+    'Read-only exact-domain archive search for recent indexed scan timestamps; never submits a URL.',
+    ('Domain',), ('Dataset',), cost='keyed',
+    secrets=('ATLAS_URLSCAN_API_KEY',)), _urlscan_scan_timeline)
 _built_in(TransformManifest('securitytrails_a_history', 'SecurityTrails Historical A Records', 'securitytrails',
     'Credit-confirmed first-page historical IPv4 DNS observations and first/last-seen dates.',
     ('Domain',), ('IP Address',), cost='billable',
