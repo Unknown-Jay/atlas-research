@@ -1,4 +1,4 @@
-"""Atlas v0.36.0: read-only, analyst-initiated Bitcoin/Ethereum chain observations.
+"""Atlas v0.36.1: read-only, analyst-initiated Bitcoin/Ethereum chain observations.
 
 No keys or wallets are accepted; no POST/broadcast, tracing, ownership attribution,
 market-value estimates, background polling, or direct graph writes. Input comes from
@@ -220,6 +220,13 @@ def _btc_tx_record(row: object, address: str, checked: str) -> dict | None:
             addresses.append(inp['prevout'].get('scriptpubkey_address'))
     if address not in addresses:
         return None
+    # UTXO appearances are not wallet-level direction or counterparty attribution.
+    input_seen = any(isinstance(inp, dict) and isinstance(inp.get('prevout'), dict)
+                     and inp['prevout'].get('scriptpubkey_address') == address for inp in ins)
+    output_seen = any(isinstance(out, dict) and out.get('scriptpubkey_address') == address
+                      for out in outs)
+    appearance = ('inputs and outputs' if input_seen and output_seen else
+                  'inputs' if input_seen else 'outputs')
     txid = row['txid'].lower()
     fee = row.get('fee')
     fee_text = str(_uint(fee, 'Bitcoin fee')) + ' sat' if fee is not None else 'not provided'
@@ -227,7 +234,8 @@ def _btc_tx_record(row: object, address: str, checked: str) -> dict | None:
                     'appears in Bitcoin address transaction history (not ownership attribution)',
                     f'{_BTC_PAGE}/tx/{txid}', f'Bitcoin mainnet Esplora; block {height}; observed {checked}',
                     'bitcoin:1:tx:' + txid,
-                    f'Address {address}; confirmed block height {height}; network fee {fee_text}; '
+                    f'Address {address}; appears in transaction {appearance}; '
+                    f'confirmed block height {height}; network fee {fee_text}; '
                     'input/output appearance does not establish beneficial ownership, payment intent, '
                     'or a particular counterpart. This is a bounded recent sample.')
 
@@ -326,13 +334,19 @@ def _eth_record(row: object, address: str, checked: str) -> dict | None:
         return None
     txhash = txhash.lower()
     failed = row.get('isError') == '1' or row.get('txreceipt_status') == '0'
+    source_seen = src.lower() == address
+    destination_seen = dst.lower() == address
+    role = ('both sender and recipient' if source_seen and destination_seen else
+            'sender' if source_seen else 'recipient')
     return _finding('ETH transaction ' + txhash[:20] + '…',
         'appears in Ethereum external transaction history (not a known owner)',
         f'{_ETH_PAGE}/tx/{txhash}',
         f'Ethereum mainnet Etherscan V2; block {height}; UNIX timestamp {timestamp}; observed {checked}',
         'ethereum:1:tx:' + txhash,
-        f'From {src.lower()}; to {dst.lower()}; value {_amount(value, 10**18, 18)} ETH; '
+        f'Observed address role: {role}; from {src.lower()}; to {dst.lower()}; '
+        f'reported transaction value {_amount(value, 10**18, 18)} ETH; '
         f'block {height}; execution {"reported failed" if failed else "not reported failed"}. '
+        'A reported failed execution is not evidence that value was transferred. '
         'External transactions only, not complete token transfers or internal execution traces; '
         'counterparty address does not imply human identity or beneficial ownership.')
 
