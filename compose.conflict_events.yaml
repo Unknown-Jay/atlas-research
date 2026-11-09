@@ -1,0 +1,9 @@
+# Atlas v0.35.2 — optional, read-only, account-authorized conflict event APIs.
+# Tokens must be stored only in private .env / secret manager; do not commit.
+services:
+  web:
+    environment:
+      ATLAS_UCDP_API_TOKEN: ${ATLAS_UCDP_API_TOKEN:-}
+      ATLAS_UCDP_START_DATE: ${ATLAS_UCDP_START_DATE:-2025-01-01}
+      ATLAS_UCDP_END_DATE: ${ATLAS_UCDP_END_DATE:-2025-12-31}
+      ATLAS_ACLED_ACCESS_TOKEN: ${ATLAS_ACLED_ACCESS_TOKEN:-}
