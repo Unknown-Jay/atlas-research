@@ -3617,6 +3617,83 @@ const monExecuteOriginal=opsExecute;
 opsExecute=async function(raw){const parts=opsTokens(String(raw||'').trim());if((parts[0]||'').toLowerCase()!=='monitor')return monExecuteOriginal(raw);opsPrint('atlas > '+raw,'prompt');const cmd=(parts[1]||'open').toLowerCase();if(['open','list','dashboard','operations','notifications','history','promotions','digests'].includes(cmd)){await monOpen(cmd==='notifications'?'notifications':cmd==='operations'?'operations':cmd==='digests'?'digests':cmd==='history'?'history':cmd==='promotions'?'promotions':cmd==='list'?'monitors':'dashboard');opsPrint('Monitoring workspace opened.');return}opsPrint('Usage: monitor dashboard | operations | list | notifications | history | promotions | digests','error')};
 opsCompletions.push('monitor dashboard','monitor operations','monitor open','monitor list','monitor notifications','monitor history','monitor digests');
 
+// BEGIN Atlas v0.34.5 cross-source UI compatibility integration
+// Atlas v0.34.5: read-only cross-provider review of SAVED graph evidence.
+// Uses the existing authenticated investigation/correlations route; never
+// calls providers, purchases credits, saves graph changes or auto-imports.
+const crossSourceBackdrop=make('div','atlas-social-backdrop');
+crossSourceBackdrop.hidden=true;
+const crossSourceDialog=make('section','atlas-social-dialog');
+crossSourceDialog.setAttribute('role','dialog');crossSourceDialog.setAttribute('aria-modal','true');
+crossSourceDialog.setAttribute('aria-labelledby','atlasCrossTitle');
+const crossSourceTitle=make('h2','','Cross-source intelligence');crossSourceTitle.id='atlasCrossTitle';
+const crossSourceDescription=make('p','fineprint','Review saved relationship provenance and possible claim tensions. Multiple provider reports do not prove independent corroboration. Unsaved lookup results are excluded.');
+const crossSourceClose=make('button','button','Close');crossSourceClose.type='button';
+const crossSourceBody=make('div','');crossSourceBody.style.maxHeight='64vh';crossSourceBody.style.overflowY='auto';
+crossSourceDialog.append(crossSourceTitle,crossSourceDescription,crossSourceClose,crossSourceBody);
+crossSourceBackdrop.append(crossSourceDialog);document.body.append(crossSourceBackdrop);
+let atlasCrossRequestSequence=0;
+function atlasCrossClose(){atlasCrossRequestSequence++;crossSourceBackdrop.hidden=true;crossSourceBody.replaceChildren()}
+crossSourceClose.onclick=atlasCrossClose;
+crossSourceBackdrop.addEventListener('pointerdown',ev=>{if(ev.target===crossSourceBackdrop)atlasCrossClose()});
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&!crossSourceBackdrop.hidden){atlasCrossClose();ev.stopImmediatePropagation()}},true);
+function atlasCrossUrl(url){
+ try{const u=new URL(url);if(['https:','http:'].includes(u.protocol)&&u.hostname&&!u.username&&!u.password)return u.href}catch{}return '';
+}
+async function atlasCrossOpen(nodeId=''){
+ const requestSequence=++atlasCrossRequestSequence;
+ crossSourceBackdrop.hidden=false;crossSourceTitle.textContent='Cross-source intelligence';
+ crossSourceBody.replaceChildren(make('p','fineprint','Loading saved evidence profiles…'));crossSourceClose.focus();
+ const caseId=activeProjectId;
+ if(!caseId){crossSourceBody.replaceChildren(make('p','fineprint','Open an investigation before reviewing source intelligence.'));return}
+ try{
+  const result=await api('/api/projects/'+encodeURIComponent(caseId)+'/investigation/correlations');
+  if(crossSourceBackdrop.hidden||caseId!==activeProjectId||requestSequence!==atlasCrossRequestSequence)return;
+  const intel=result?.sourceIntelligence;
+  if(!intel||!Array.isArray(intel.profiles))throw Error('Cross-source profiles are unavailable in this Atlas version');
+  const all=intel.profiles;
+  const rows=nodeId?all.filter(p=>p.source?.id===nodeId||p.target?.id===nodeId):all;
+  const meta=intel.summary||{};
+  crossSourceTitle.textContent=nodeId?'Cross-source · selected entity':'Cross-source intelligence';
+  crossSourceBody.replaceChildren(make('p','fineprint',`${meta.savedAssertionsExamined||0} saved assertions · ${meta.relationshipProfiles||0} relationship profiles · ${meta.multiProviderProfiles||0} multi-provider groups · ${meta.potentialClaimTensions||0} possible claim tensions`));
+  if(intel.truncated)crossSourceBody.append(make('p','atlas-mon-error','Output is capped. This is not a complete audit of all records.'));
+  if(!rows.length)crossSourceBody.append(make('p','fineprint','No saved relationship profiles for this selection. Import and review source-backed evidence first.'));
+  for(const p of rows.slice(0,60)){
+   const item=make('div','atlas-mon-row');item.style.marginBottom='12px';
+   item.append(make('strong','',`${p.source?.label||'?'} → ${p.target?.label||'?'} · ${p.predicate||'relationship'}`));
+   item.append(make('p','fineprint',`${p.assertionCount||0} saved assertions · ${p.providerCount||0} named providers · ${p.publisherDomainCount||0} source domains · ${p.referenceCount||0} distinct references`));
+   if(p.providers?.length)item.append(make('p','fineprint','Reported by: '+p.providers.join(', ')));
+   if(p.potentialClaimTension)item.append(make('p','atlas-mon-error','Potential explicit contradiction — review scope, times, and source claims.'));
+   if(p.reusedReferenceCount)item.append(make('p','fineprint',`${p.reusedReferenceCount} repeated source reference(s) — not independent corroboration.`));
+   if(p.missingReferenceCount)item.append(make('p','fineprint',`${p.missingReferenceCount} claim(s) without a usable source URL or citation.`));
+   for(const assertion of (p.assertions||[]).slice(0,12)){
+    const a=make('div','fineprint',`${assertion.label||''} · ${assertion.provider||'unspecified provider'} · ${assertion.observedAt||'date unknown'}`);
+    const safe=atlasCrossUrl(assertion.sourceUrl);
+    if(safe){const link=make('a','',' · Source ↗');link.href=safe;link.target='_blank';link.rel='noopener noreferrer';a.append(link)}
+    if(assertion.citation)a.append(make('span','',' · '+assertion.citation));
+    const view=make('button','button','View saved edge');view.type='button';
+    view.onclick=()=>{atlasCrossClose();select('edge',assertion.id)};a.append(view);
+    item.append(a);
+   }
+   if(p.assertionsTruncated)item.append(make('p','fineprint','Additional assertions omitted from this view.'));
+   crossSourceBody.append(item);
+  }
+  if(rows.length>60)crossSourceBody.append(make('p','fineprint','Only the first 60 profiles are displayed.'));
+  crossSourceBody.append(make('p','fineprint',intel.methodology||''));
+ }catch(err){if(!crossSourceBackdrop.hidden&&requestSequence===atlasCrossRequestSequence)crossSourceBody.replaceChildren(make('p','atlas-mon-error',String(err.message||err)))}
+}
+opsMenu('Correlation', [['Cross-source intelligence',()=>void atlasCrossOpen(),'']]);
+const crossSourcePreviousRenderDetails=renderDetails;
+renderDetails=function(){
+ crossSourcePreviousRenderDetails();
+ const n=selected?.kind==='node'?project.nodes.find(item=>item.id===selected.id):null;
+ if(!n)return;
+ const btn=make('button','button','Cross-source profile');btn.type='button';
+ btn.onclick=()=>void atlasCrossOpen(n.id);
+ $('details').append(btn);
+};
+// END Atlas v0.34.5 cross-source UI compatibility integration
+
 void initializeBackend();
 
 new ResizeObserver(resize).observe($('canvaswrap'));renderUI();setTimeout(()=>{resize();fit()},20);
