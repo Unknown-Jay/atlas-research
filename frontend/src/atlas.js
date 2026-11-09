@@ -3694,6 +3694,144 @@ renderDetails=function(){
 };
 // END Atlas v0.34.5 cross-source UI compatibility integration
 
+// BEGIN Atlas v0.35.5 scenario workbench
+// v0.35.5: analyst-authored, evidence-bound conflict scenario workbench.
+// Pure preview: never fetches providers, creates monitors, or writes the graph.
+const atlasScenarioBackdrop = make('div', 'atlas-social-backdrop');
+atlasScenarioBackdrop.hidden = true;
+const atlasScenarioDialog = make('section', 'atlas-social-dialog');
+atlasScenarioDialog.setAttribute('role', 'dialog');
+atlasScenarioDialog.setAttribute('aria-modal', 'true');
+atlasScenarioDialog.setAttribute('aria-label', 'Conflict scenario workbench');
+atlasScenarioDialog.style.width = 'min(1020px, 96vw)';
+atlasScenarioDialog.style.maxWidth = '96vw';
+atlasScenarioDialog.style.maxHeight = '88vh';
+atlasScenarioDialog.style.overflowY = 'auto';
+const atlasScenarioHeading = make('h2', '', 'Conflict systems & scenarios');
+const atlasScenarioInfo = make('p', 'fineprint', 'Build competing hypotheses from saved graph assertions. These are analyst scenarios, not forecasts. The preview is read-only and is not automatically saved.');
+const atlasScenarioCloseButton = make('button', 'button', 'Close');
+atlasScenarioCloseButton.type = 'button';
+const atlasScenarioContent = make('div', '');
+atlasScenarioDialog.append(atlasScenarioHeading, atlasScenarioInfo, atlasScenarioCloseButton, atlasScenarioContent);
+atlasScenarioBackdrop.append(atlasScenarioDialog);
+document.body.append(atlasScenarioBackdrop);
+let atlasScenarioRequestSeq = 0;
+let atlasScenarioCase = '';
+let atlasScenarioLastPreview = null;
+function atlasScenarioClose(){ atlasScenarioRequestSeq++; atlasScenarioBackdrop.hidden = true; atlasScenarioContent.replaceChildren(); }
+atlasScenarioCloseButton.onclick = atlasScenarioClose;
+atlasScenarioBackdrop.addEventListener('pointerdown', event => { if(event.target===atlasScenarioBackdrop) atlasScenarioClose(); });
+document.addEventListener('keydown', event => { if(event.key==='Escape' && !atlasScenarioBackdrop.hidden){atlasScenarioClose();event.stopImmediatePropagation();} }, true);
+function atlasScenarioSafeUrl(candidate){
+ try {const u=new URL(candidate);return u.protocol==='https:' && u.hostname && !u.username && !u.password ? u.href : '';}catch{return '';}
+}
+function atlasScenarioTemplate(version){
+ return {
+  title:'Regional security outlook', scope:'Specify the actors, geography and time period under assessment',
+  horizon:'Next 90 days', expectedProjectVersion:version,
+  drivers:[{id:'driver_security',title:'Security environment',mechanism:'Describe how the observed security environment could affect the alternatives; this is an analyst hypothesis.',direction:'uncertain',evidenceEdgeIds:[]}],
+  causalLinks:[],
+  alternatives:[
+   {id:'baseline',title:'Baseline continuation',mechanism:'Describe conditions under which the current situation could continue and explain alternative mechanisms.',supportingEdgeIds:[],challengingEdgeIds:[],indicators:[{title:'Baseline warning indicator',observableSignal:'Specify what observable change would challenge this scenario.',expectedDirection:'change',evidenceEdgeIds:[]}]},
+   {id:'change',title:'Material change',mechanism:'Describe a distinct plausible pathway and explain what developments could enable it.',supportingEdgeIds:[],challengingEdgeIds:[],indicators:[{title:'Change warning indicator',observableSignal:'Specify a measurable development that would increase the plausibility of this scenario.',expectedDirection:'increase',evidenceEdgeIds:[]}]}
+  ]
+ };
+}
+function atlasScenarioLink(parent, edge){
+ const block=make('div','fineprint',`${edge.sourceNode?.label||'Entity'} → ${edge.targetNode?.label||'Entity'} · ${edge.relationship||'Relationship'} · ${edge.provider||'source unspecified'} · ${edge.confidence||'confidence unstated'}`);
+ if(edge.hasReference && edge.sourceUrl){const link=make('a','',' Source ↗');link.href=atlasScenarioSafeUrl(edge.sourceUrl);link.rel='noopener noreferrer';link.target='_blank';block.append(link);}
+ const nav=make('button','button','View edge');nav.type='button';nav.onclick=()=>{atlasScenarioClose();select('edge',edge.edgeId);};block.append(nav);
+ parent.append(block);
+}
+async function atlasScenarioOpen(){
+ const current=++atlasScenarioRequestSeq;
+ const id=activeProjectId;
+ atlasScenarioBackdrop.hidden=false;
+ atlasScenarioContent.replaceChildren(make('p','fineprint','Loading saved investigation evidence…'));
+ atlasScenarioCloseButton.focus();
+ if(!id){atlasScenarioContent.replaceChildren(make('p','fineprint','Open a saved investigation first.'));return;}
+ try {
+  const evidence=await api('/api/projects/'+encodeURIComponent(id)+'/scenarios/evidence');
+  if(atlasScenarioBackdrop.hidden || current!==atlasScenarioRequestSeq || activeProjectId!==id)return;
+  atlasScenarioCase=id;atlasScenarioLastPreview=null;
+  const message=make('p','fineprint',`Investigation revision ${evidence.projectVersion} · ${evidence.edges.length} available saved assertions. Links and causal mechanisms are hypotheses, not verified conclusions.`);
+  const editor=make('textarea','');editor.rows=17;editor.spellcheck=false;editor.style.width='100%';editor.style.fontFamily='ui-monospace, monospace';editor.setAttribute('aria-label','Scenario plan JSON');
+  editor.value=JSON.stringify(atlasScenarioTemplate(evidence.projectVersion),null,2);
+  editor.addEventListener('input',()=>{atlasScenarioLastPreview=null;exportBtn.disabled=true;});
+  const actions=make('div','atlas-mon-toolbar');
+  const status=make('p','fineprint','Edit the scenario plan, attach saved edge IDs, and preview. You can export the assessment as JSON.');
+  const previewBtn=make('button','button primary','Preview alternatives');previewBtn.type='button';
+  const exportBtn=make('button','button','Export assessment JSON');exportBtn.type='button';exportBtn.disabled=true;
+  const output=make('div','');output.style.maxHeight='40vh';output.style.overflowY='auto';
+  actions.append(previewBtn,exportBtn);
+  atlasScenarioContent.replaceChildren(message,make('h3','','Scenario plan (editable JSON)'),editor,actions,status,make('h3','','Saved evidence picker'),output);
+  const evidenceList=make('div','');evidenceList.style.maxHeight='26vh';evidenceList.style.overflowY='auto';
+  const explain=make('p','fineprint','Select an assertion to attach to one of the first two alternatives. Each reference remains attributed to the saved source; support does not mean the claim is verified.');
+  atlasScenarioContent.append(explain,evidenceList);
+  function attach(edgeId,index,field){
+   try{
+    const draft=JSON.parse(editor.value);
+    const alternative=draft.alternatives?.[index];
+    if(!alternative)throw Error('Alternative does not exist in the edited plan');
+    alternative[field]=Array.isArray(alternative[field])?alternative[field]:[];
+    if(!alternative[field].includes(edgeId))alternative[field].push(edgeId);
+    const opposite=field==='supportingEdgeIds'?'challengingEdgeIds':'supportingEdgeIds';
+    if(Array.isArray(alternative[opposite]))alternative[opposite]=alternative[opposite].filter(id=>id!==edgeId);
+    editor.value=JSON.stringify(draft,null,2);atlasScenarioLastPreview=null;exportBtn.disabled=true;
+    status.textContent='Attached saved assertion to '+alternative.title+'. Review the hypothesis text before preview.';
+   }catch(e){status.textContent='Cannot attach: '+e.message;}
+  }
+  for(const edge of evidence.edges){
+   const item=make('div','atlas-mon-row');item.style.marginBottom='5px';
+   atlasScenarioLink(item,edge);
+   const idline=make('small','fineprint','Edge ID: '+edge.edgeId);
+   item.append(idline);
+   for(const [index,title] of [[0,'A'],[1,'B']])for(const [field,verb] of [['supportingEdgeIds','Support'],['challengingEdgeIds','Challenge']]){
+    const button=make('button','button',verb+' '+title);button.type='button';button.onclick=()=>attach(edge.edgeId,index,field);item.append(button);
+   }
+   evidenceList.append(item);
+  }
+  if(!evidence.edges.length)evidenceList.append(make('p','fineprint','No saved graph relationship assertions yet. You can still draft scenarios, but evidence coverage will be empty.'));
+  if(evidence.truncated)evidenceList.append(make('p','atlas-mon-error','Only the first 250 saved assertions are available in this selector; not a complete evidence audit.'));
+  async function preview(){
+   let plan;
+   try{plan=JSON.parse(editor.value);if(!plan||typeof plan!=='object')throw Error('Expected a scenario JSON object');}
+   catch(e){status.textContent='Invalid JSON: '+e.message;return;}
+   previewBtn.disabled=true;status.textContent='Reviewing selected saved evidence…';
+   try{
+    const result=await api('/api/projects/'+encodeURIComponent(id)+'/scenarios/preview', {method:'POST',body:JSON.stringify(plan)});
+    if(atlasScenarioBackdrop.hidden||current!==atlasScenarioRequestSeq||activeProjectId!==id)return;
+    atlasScenarioLastPreview=result;exportBtn.disabled=false;
+    status.textContent=`Preview ready · SHA-256 ${result.previewSha256.slice(0,18)}… · not a signed or saved report`;
+    output.replaceChildren(make('p','fineprint',`${result.summary.alternativeCount} alternatives · ${result.summary.driverCount} drivers · ${result.summary.indicatorCount} signposts · ${result.summary.distinctSavedAssertions} cited assertions`));
+    for(const notice of result.notices||[])output.append(make('p','atlas-mon-error',notice));
+    for(const alt of result.alternatives||[]){
+     const row=make('div','atlas-mon-row');row.style.marginBottom='8px';row.append(make('h4','',alt.title),make('p','',alt.mechanism));
+     row.append(make('p','fineprint',`${alt.coverage.supporting} supporting · ${alt.coverage.challenging} challenging · ${alt.coverage.citedWithSource} cited-with-reference`));
+     for(const edge of alt.supportingEvidence||[]){row.append(make('strong','','Supporting claim:'));atlasScenarioLink(row,edge);}
+     for(const edge of alt.challengingEvidence||[]){row.append(make('strong','','Challenging claim:'));atlasScenarioLink(row,edge);}
+     for(const indicator of alt.indicators||[])row.append(make('p','fineprint',`Watch for: ${indicator.title} · ${indicator.observableSignal} · not evaluated`));
+     output.append(row);
+    }
+    output.append(make('p','fineprint',result.methodology));
+   }catch(e){if(current===atlasScenarioRequestSeq){output.replaceChildren();status.textContent='Scenario preview failed: '+e.message;}}
+   finally{if(current===atlasScenarioRequestSeq)previewBtn.disabled=false;}
+  }
+  previewBtn.onclick=()=>void preview();
+  exportBtn.onclick=()=>{
+   if(!atlasScenarioLastPreview||atlasScenarioCase!==activeProjectId)return;
+   const payload=JSON.stringify(atlasScenarioLastPreview,null,2);
+   const blob=new Blob([payload],{type:'application/json'});
+   const href=URL.createObjectURL(blob);const link=make('a','');link.href=href;
+   link.download='atlas-scenario-'+id.slice(0,12)+'-'+atlasScenarioLastPreview.previewSha256.slice(0,10)+'.json';
+   document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(href),1000);
+  };
+ } catch(e){if(current===atlasScenarioRequestSeq)atlasScenarioContent.replaceChildren(make('p','atlas-mon-error','Scenario workbench unavailable: '+e.message));}
+}
+opsMenu('Scenarios', [['Conflict scenario workbench',()=>void atlasScenarioOpen(),'']]);
+
+// END Atlas v0.35.5 scenario workbench
+
 void initializeBackend();
 
 new ResizeObserver(resize).observe($('canvaswrap'));renderUI();setTimeout(()=>{resize();fit()},20);

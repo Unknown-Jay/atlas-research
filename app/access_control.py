@@ -32,6 +32,7 @@ READ_ONLY_PROJECT_POST_SUFFIXES = frozenset({
     '/graph-intelligence/path', '/graph-intelligence/paths/explore',
     '/entity-resolution/preview', '/visual-workflows/plan',
     '/graph-search/query', '/briefings/preview',
+    '/scenarios/preview',
 })
 # Global endpoints are opt-in; adding a new endpoint requires an access review.
 USER_GLOBAL_READ_PATHS = frozenset({
