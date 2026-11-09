@@ -1,0 +1,6 @@
+# Atlas v0.35.4. HDX app identifier is private and is not placed in source links.
+# No ACLED credential needed; UNHCR and World Bank need no key.
+services:
+  web:
+    environment:
+      ATLAS_HDX_APP_IDENTIFIER: ${ATLAS_HDX_APP_IDENTIFIER:-}

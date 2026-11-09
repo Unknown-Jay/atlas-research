@@ -20,6 +20,8 @@ from . import provider_usage, censys_platform, commercial_intelligence, infrastr
 from . import historical_web_intelligence
 from . import official_documents_intelligence
 from . import conflict_event_intelligence
+from . import political_violence_intelligence
+from . import humanitarian_indicators
 
 
 class HubExecutionRequest(BaseModel):
@@ -188,6 +190,32 @@ async def _gdelt_media_coverage(value: str, _context: TransformContext) -> dict:
     return await conflict_event_intelligence.gdelt_coverage(value)
 
 
+
+
+async def _ucdp_one_sided(value: str, _context: TransformContext) -> dict:
+    return await political_violence_intelligence.ucdp_one_sided(value)
+
+
+async def _acled_civilian(value: str, _context: TransformContext) -> dict:
+    return await political_violence_intelligence.acled_civilian(value)
+
+
+async def _gtd_historical(value: str, _context: TransformContext) -> dict:
+    return await political_violence_intelligence.gtd_historical(value)
+
+
+
+async def _worldbank_structural(value: str, _context: TransformContext) -> dict:
+    return await humanitarian_indicators.worldbank_structural(value)
+
+
+async def _hdx_needs(value: str, _context: TransformContext) -> dict:
+    return await humanitarian_indicators.hdx_humanitarian_needs(value)
+
+
+async def _unhcr_population(value: str, _context: TransformContext) -> dict:
+    return await humanitarian_indicators.unhcr_refugee_population(value)
+
 def _install(manifest: TransformManifest,
              handler: Callable[[str, TransformContext], Awaitable[dict]]) -> InstalledAdapter:
     if manifest.cost not in {'public', 'keyed', 'billable', 'optional-paid'}:
@@ -213,6 +241,30 @@ def _built_in(manifest: TransformManifest, handler):
     if manifest.id in ADAPTERS:
         raise RuntimeError('Duplicate built-in transform ID')
     ADAPTERS[manifest.id] = _install(manifest, handler)
+
+
+# v0.35.4: humanitarian/structural observations remain separate from conflict events.
+_built_in(TransformManifest('worldbank_structural_indicators', 'World Bank structural indicators', 'worldbank',
+    'One public country WDI query for population, GDP per capita and inflation; annual observations, not causal conclusions.',
+    ('Place',), ('Document',), cost='public'), _worldbank_structural)
+_built_in(TransformManifest('hdx_humanitarian_needs', 'HDX HAPI humanitarian needs', 'hdx_hapi',
+    'One country-scoped first page of OCHA humanitarian needs; overlapping sector populations must never be summed.',
+    ('Place',), ('Document',), cost='keyed', secrets=('ATLAS_HDX_APP_IDENTIFIER',)), _hdx_needs)
+_built_in(TransformManifest('unhcr_refugee_population', 'UNHCR refugee population observations', 'unhcr',
+    'One analyst-initiated UNHCR country-of-asylum data page, not total displaced population or a continuous feed.',
+    ('Place',), ('Document',), cost='public'), _unhcr_population)
+
+
+# v0.35.3: separate civilian-targeting coding from historical GTD classifications.
+_built_in(TransformManifest('ucdp_one_sided_violence', 'UCDP GED one-sided violence', 'ucdp',
+    'One version-pinned UCDP country page for coded intentional violence against civilians; not a terrorism classification.',
+    ('Place',), ('Event',), cost='keyed', secrets=('ATLAS_UCDP_API_TOKEN',)), _ucdp_one_sided)
+_built_in(TransformManifest('acled_violence_against_civilians', 'ACLED violence against civilians', 'acled',
+    'One 90-day country page restricted to ACLED Violence against civilians; not judicial or terrorism attribution.',
+    ('Place',), ('Event',), cost='keyed', secrets=('ATLAS_ACLED_ACCESS_TOKEN',)), _acled_civilian)
+_built_in(TransformManifest('gtd_licensed_historical_archive', 'GTD licensed historical incident archive', 'gtd_local',
+    'Read-only, country-filtered preview of a separately licensed local GTD CSV; no GTD data bundled.',
+    ('Place',), ('Event',), cost='keyed', secrets=('ATLAS_GTD_CSV_PATH',)), _gtd_historical)
 
 
 # v0.35.2: versioned conflict data and explicitly separate news coverage discovery.
