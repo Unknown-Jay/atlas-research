@@ -1,0 +1,7 @@
+# Atlas v0.35.3 — no network scanner and no GTD data supplied by this overlay.
+# Optional licensed historical GTD CSV requires a SEPARATE private read-only bind
+# mount; see docs/POLITICAL_VIOLENCE_GTD_V035_3.md.
+services:
+  web:
+    environment:
+      ATLAS_GTD_CSV_PATH: ${ATLAS_GTD_CSV_PATH:-}
