@@ -1,4 +1,4 @@
-"""Atlas v0.36.1: read-only, analyst-initiated Bitcoin/Ethereum chain observations.
+"""Atlas v0.36.2: read-only, analyst-initiated Bitcoin/Ethereum chain observations.
 
 No keys or wallets are accepted; no POST/broadcast, tracing, ownership attribution,
 market-value estimates, background polling, or direct graph writes. Input comes from
@@ -196,6 +196,39 @@ def _stats(obj: object) -> dict:
     return {key: _uint(obj.get(key), key) for key in ('funded_txo_sum', 'spent_txo_sum', 'tx_count')}
 
 
+def _btc_address_relationships(ins: list, outs: list, observed: str | None = None) -> str:
+    """Bounded transaction-side co-appearance, never a payment or owner assertion.
+
+    Public Esplora address fields are untrusted data; only validated mainnet addresses
+    are echoed into analyst notes. No cross-input clustering or attribution.
+    """
+    def addresses(rows: list, input_side: bool) -> list[str]:
+        found: set[str] = set()
+        for item in rows[:250]:
+            if not isinstance(item, dict):
+                continue
+            output = item.get('prevout') if input_side else item
+            if not isinstance(output, dict):
+                continue
+            addr = output.get('scriptpubkey_address')
+            if not isinstance(addr, str) or addr == observed:
+                continue
+            if _base58_address(addr) or _bech32_address(addr):
+                found.add(addr.lower() if addr.lower().startswith('bc1') else addr)
+        return sorted(found)
+
+    inputs = addresses(ins, True)
+    outputs = addresses(outs, False)
+    # Only a small, deterministic excerpt; omit arbitrary provider-supplied strings.
+    def sample(items: list[str]) -> str:
+        return ', '.join(items[:2]) if items else 'none identified'
+
+    return (f'Observed transaction-side address co-appearances (excluding searched address): '
+            f'input side {len(inputs)} distinct, examples {sample(inputs)}; '
+            f'output side {len(outputs)} distinct, examples {sample(outputs)}. '
+            'Co-appearance is not a verified transfer, counterparty, ownership, or cluster relationship. ')
+
+
 def _btc_tx_record(row: object, address: str, checked: str) -> dict | None:
     if not isinstance(row, dict) or not isinstance(row.get('txid'), str) or not _BTC_HASH.fullmatch(row['txid']):
         return None
@@ -236,6 +269,7 @@ def _btc_tx_record(row: object, address: str, checked: str) -> dict | None:
                     'bitcoin:1:tx:' + txid,
                     f'Address {address}; appears in transaction {appearance}; '
                     f'confirmed block height {height}; network fee {fee_text}; '
+                    + _btc_address_relationships(ins, outs, address) +
                     'input/output appearance does not establish beneficial ownership, payment intent, '
                     'or a particular counterpart. This is a bounded recent sample.')
 
@@ -301,6 +335,7 @@ async def bitcoin_transaction(value: str) -> dict:
         f'Bitcoin mainnet Esplora; observed {checked}', 'bitcoin:1:tx:' + txid,
         f'Confirmed: {status["confirmed"]}; block height {height if height is not None else "not confirmed"}; '
         f'inputs {len(ins)}; outputs {len(outs)}; network fee {fee_text}. '
+        + _btc_address_relationships(ins, outs) +
         'No inference about owners, identities, or beneficiaries.')
     return _result('Bitcoin Esplora', value, [item],
                    'One Bitcoin mainnet transaction metadata request; no raw transaction or broadcast.')
@@ -338,6 +373,17 @@ def _eth_record(row: object, address: str, checked: str) -> dict | None:
     destination_seen = dst.lower() == address
     role = ('both sender and recipient' if source_seen and destination_seen else
             'sender' if source_seen else 'recipient')
+    # Address-level transaction adjacency is not identity or successful transfer proof.
+    if source_seen and destination_seen:
+        adjacency = 'Self-address appearance; no distinct recipient address.'
+    elif failed:
+        adjacency = 'Observed sender/recipient fields only; execution reported failed, not a completed transfer.'
+    else:
+        other = dst.lower() if source_seen else src.lower()
+        # Strict syntax gate prevents arbitrary provider text entering the relationship note.
+        adjacency = (f'Observed external transaction address adjacency to {other}; '
+                     'not evidence of a verified value transfer or ownership.') if _ETH_ADDRESS.fullmatch(other) else (
+                     'Other endpoint did not pass Ethereum address syntax validation; adjacency omitted.')
     return _finding('ETH transaction ' + txhash[:20] + '…',
         'appears in Ethereum external transaction history (not a known owner)',
         f'{_ETH_PAGE}/tx/{txhash}',
@@ -346,6 +392,7 @@ def _eth_record(row: object, address: str, checked: str) -> dict | None:
         f'Observed address role: {role}; from {src.lower()}; to {dst.lower()}; '
         f'reported transaction value {_amount(value, 10**18, 18)} ETH; '
         f'block {height}; execution {"reported failed" if failed else "not reported failed"}. '
+        f'{adjacency} '
         'A reported failed execution is not evidence that value was transferred. '
         'External transactions only, not complete token transfers or internal execution traces; '
         'counterparty address does not imply human identity or beneficial ownership.')
