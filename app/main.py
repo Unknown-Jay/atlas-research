@@ -79,6 +79,10 @@ app = FastAPI(title="Atlas Research", description="Evidence-first OSINT research
 app.middleware("http")(security_middleware)
 app.include_router(admin_portal.router)
 app.include_router(access_portal.router)
+# BEGIN Atlas v0.35.5 scenario router
+from . import conflict_scenarios
+app.include_router(conflict_scenarios.router)
+# END Atlas v0.35.5 scenario router
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"] +
                    [h.strip() for h in os.environ.get("ATLAS_ALLOWED_HOSTS", "").split(",") if h.strip()])
 
