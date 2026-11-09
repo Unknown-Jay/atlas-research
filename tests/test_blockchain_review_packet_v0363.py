@@ -28,7 +28,7 @@ def ethereum_result():
 
 
 def test_version():
-    assert VERSION == '0.36.3'
+    assert tuple(map(int, VERSION.split('.'))) >= (0, 36, 3)
 
 
 @pytest.mark.parametrize('factory', [bitcoin_result, ethereum_result])

@@ -1,4 +1,4 @@
-"""Atlas v0.36.3: read-only, analyst-initiated Bitcoin/Ethereum chain observations.
+"""Atlas v0.36.4: read-only, analyst-initiated Bitcoin/Ethereum chain observations.
 
 No keys or wallets are accepted; no POST/broadcast, tracing, ownership attribution,
 market-value estimates, background polling, or direct graph writes. Input comes from
@@ -214,6 +214,43 @@ def prepare_review_packet(result: dict, selected_ids: list[str]) -> dict:
             'notice': ('Read-only candidate packet. Review each source and decide whether to import '
                        'with existing authorized analyst controls. Co-appearance and address adjacency '
                        'do not prove ownership, counterparty identity, payment intent, or verified transfer.')}
+
+
+
+# v0.36.4: explicit human acknowledgement before a review-only handoff.
+# This is a data contract, NOT an authenticated HTTP endpoint or a submission.
+def prepare_review_handoff(result: dict, selected_ids: list[str],
+                           acknowledged_ids: list[str]) -> dict:
+    """Prepare a reproducible, tamper-evident handoff for an analyst review UI.
+
+    Each selected evidence ID must be explicitly acknowledged. The returned
+    digest binds the complete sanitized packet, not just the selected IDs.
+    It is an integrity fingerprint, NOT a signature or proof of verification.
+    """
+    packet = prepare_review_packet(result, selected_ids)
+    if (not isinstance(acknowledged_ids, list)
+            or any(not isinstance(x, str) for x in acknowledged_ids)
+            or len(acknowledged_ids) != len(selected_ids)
+            or len(set(acknowledged_ids)) != len(acknowledged_ids)
+            or set(acknowledged_ids) != set(selected_ids)):
+        raise HTTPException(422, 'Every selected blockchain finding requires explicit acknowledgement')
+    # No actor identity is accepted or fabricated here. Authentication and
+    # authorization belong to the existing workflow that consumes the handoff.
+    import json
+    canonical = json.dumps(packet, ensure_ascii=True, sort_keys=True,
+                           separators=(',', ':'), allow_nan=False).encode('utf-8')
+    fingerprint = hashlib.sha256(b'atlas:blockchain-review:v1\x00' + canonical).hexdigest()
+    return {
+        'schema': 'atlas.blockchain.review-handoff.v1',
+        'status': 'requires_authenticated_analyst_review',
+        'packet': packet,
+        'acknowledgedExternalIds': list(selected_ids),
+        'sha256': fingerprint,
+        'notice': ('Selection acknowledgement is not approval or verification. '
+                   'An authenticated authorized analyst must review and decide '
+                   'whether to import candidates using the existing controls. '
+                   'No graph changes have been made.'),
+    }
 
 
 async def _get_json(url: str, *, params: dict[str, str] | None = None) -> object:
