@@ -1,0 +1,6 @@
+# Optional GreyNoise Community key; unauthenticated Community lookups also work.
+# Combine with other Atlas Compose overlays; keep actual credentials in .env.
+services:
+  web:
+    environment:
+      ATLAS_GREYNOISE_API_KEY: ${ATLAS_GREYNOISE_API_KEY:-}
