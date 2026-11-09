@@ -21,6 +21,7 @@ from . import historical_web_intelligence
 from . import official_documents_intelligence
 from . import conflict_event_intelligence
 from . import political_violence_intelligence
+from . import humanitarian_indicators
 
 
 class HubExecutionRequest(BaseModel):
@@ -202,6 +203,19 @@ async def _acled_civilian(value: str, _context: TransformContext) -> dict:
 async def _gtd_historical(value: str, _context: TransformContext) -> dict:
     return await political_violence_intelligence.gtd_historical(value)
 
+
+
+async def _worldbank_structural(value: str, _context: TransformContext) -> dict:
+    return await humanitarian_indicators.worldbank_structural(value)
+
+
+async def _hdx_needs(value: str, _context: TransformContext) -> dict:
+    return await humanitarian_indicators.hdx_humanitarian_needs(value)
+
+
+async def _unhcr_population(value: str, _context: TransformContext) -> dict:
+    return await humanitarian_indicators.unhcr_refugee_population(value)
+
 def _install(manifest: TransformManifest,
              handler: Callable[[str, TransformContext], Awaitable[dict]]) -> InstalledAdapter:
     if manifest.cost not in {'public', 'keyed', 'billable', 'optional-paid'}:
@@ -227,6 +241,18 @@ def _built_in(manifest: TransformManifest, handler):
     if manifest.id in ADAPTERS:
         raise RuntimeError('Duplicate built-in transform ID')
     ADAPTERS[manifest.id] = _install(manifest, handler)
+
+
+# v0.35.4: humanitarian/structural observations remain separate from conflict events.
+_built_in(TransformManifest('worldbank_structural_indicators', 'World Bank structural indicators', 'worldbank',
+    'One public country WDI query for population, GDP per capita and inflation; annual observations, not causal conclusions.',
+    ('Place',), ('Document',), cost='public'), _worldbank_structural)
+_built_in(TransformManifest('hdx_humanitarian_needs', 'HDX HAPI humanitarian needs', 'hdx_hapi',
+    'One country-scoped first page of OCHA humanitarian needs; overlapping sector populations must never be summed.',
+    ('Place',), ('Document',), cost='keyed', secrets=('ATLAS_HDX_APP_IDENTIFIER',)), _hdx_needs)
+_built_in(TransformManifest('unhcr_refugee_population', 'UNHCR refugee population observations', 'unhcr',
+    'One analyst-initiated UNHCR country-of-asylum data page, not total displaced population or a continuous feed.',
+    ('Place',), ('Document',), cost='public'), _unhcr_population)
 
 
 # v0.35.3: separate civilian-targeting coding from historical GTD classifications.
