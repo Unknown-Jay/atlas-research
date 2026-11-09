@@ -16,7 +16,7 @@ import os
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
-from . import provider_usage, censys_platform, commercial_intelligence, infrastructure_expansion, infrastructure_intel, intelligence_sources, osint_transforms, shodan_intelligence, social_intel, spiderfoot_intelligence, securitytrails_history, threat_intelligence
+from . import provider_usage, censys_platform, commercial_intelligence, infrastructure_expansion, infrastructure_intel, intelligence_sources, osint_transforms, shodan_intelligence, social_intel, spiderfoot_intelligence, securitytrails_history, threat_intelligence, corporate_compliance
 
 
 class HubExecutionRequest(BaseModel):
@@ -127,6 +127,14 @@ async def _urlscan_scan_timeline(value: str, _context: TransformContext) -> dict
     return await threat_intelligence.urlscan_scan_timeline(value)
 
 
+async def _opencorporates_company_search(value: str, _context: TransformContext) -> dict:
+    return await corporate_compliance.opencorporates_company_search(value)
+
+
+async def _opensanctions_company_screen(value: str, _context: TransformContext) -> dict:
+    return await corporate_compliance.opensanctions_company_screen(value)
+
+
 async def _censys_host(value: str, _context: TransformContext) -> dict:
     return await censys_platform.host(value)
 
@@ -189,6 +197,16 @@ _built_in(TransformManifest('urlscan_scan_timeline', 'urlscan.io Historical Scan
     'Read-only exact-domain archive search for recent indexed scan timestamps; never submits a URL.',
     ('Domain',), ('Dataset',), cost='keyed',
     secrets=('ATLAS_URLSCAN_API_KEY',)), _urlscan_scan_timeline)
+# Optional company-register and company-only sanctions-screening lookups.
+# Explicit one-request billable consent applies even if a user's key has free quota.
+_built_in(TransformManifest('opencorporates_company_search', 'OpenCorporates company registry candidates', 'opencorporates',
+    'One name search for jurisdiction/number-backed registry candidates; not proof of identity or ownership.',
+    ('Organization',), ('Organization',), cost='billable',
+    secrets=('ATLAS_OPENCORPORATES_API_TOKEN',)), _opencorporates_company_search)
+_built_in(TransformManifest('opensanctions_company_screen', 'OpenSanctions company sanctions screening', 'opensanctions',
+    'One sanctions-topic company-name screen; possible matches are not sanctions or legal determinations.',
+    ('Organization',), ('Dataset',), cost='billable',
+    secrets=('ATLAS_OPENSANCTIONS_API_KEY',)), _opensanctions_company_screen)
 _built_in(TransformManifest('securitytrails_a_history', 'SecurityTrails Historical A Records', 'securitytrails',
     'Credit-confirmed first-page historical IPv4 DNS observations and first/last-seen dates.',
     ('Domain',), ('IP Address',), cost='billable',

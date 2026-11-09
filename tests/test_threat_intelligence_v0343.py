@@ -242,4 +242,4 @@ def test_registry_is_additive_and_guarded():
 
 def test_version_updated_without_new_migration():
     from app.version import VERSION
-    assert VERSION=='0.34.3'
+    assert tuple(map(int, VERSION.split('.'))) >= (0, 34, 3)
