@@ -1,0 +1,8 @@
+# Atlas v0.36.0 — optional Etherscan V2 credentials; not required for public BTC lookups.
+services:
+  web:
+    environment:
+      ATLAS_ETHERSCAN_API_KEY: ${ATLAS_ETHERSCAN_API_KEY:-}
+  worker:
+    environment:
+      ATLAS_ETHERSCAN_API_KEY: ${ATLAS_ETHERSCAN_API_KEY:-}
