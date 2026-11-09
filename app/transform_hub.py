@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from . import provider_usage, censys_platform, commercial_intelligence, infrastructure_expansion, infrastructure_intel, intelligence_sources, osint_transforms, shodan_intelligence, social_intel, spiderfoot_intelligence, securitytrails_history, threat_intelligence, corporate_compliance
 from . import historical_web_intelligence
+from . import official_documents_intelligence
 
 
 class HubExecutionRequest(BaseModel):
@@ -162,6 +163,16 @@ async def _commoncrawl_history(value: str, context: TransformContext) -> dict:
     return await historical_web_intelligence.common_crawl(value, context.entity_type)
 
 
+
+
+async def _un_document_search(value: str, _context: TransformContext) -> dict:
+    return await official_documents_intelligence.un_digital_library(value)
+
+
+async def _reliefweb_reports(value: str, _context: TransformContext) -> dict:
+    return await official_documents_intelligence.reliefweb_reports(value)
+
+
 def _install(manifest: TransformManifest,
              handler: Callable[[str, TransformContext], Awaitable[dict]]) -> InstalledAdapter:
     if manifest.cost not in {'public', 'keyed', 'billable', 'optional-paid'}:
@@ -187,6 +198,16 @@ def _built_in(manifest: TransformManifest, handler):
     if manifest.id in ADAPTERS:
         raise RuntimeError('Duplicate built-in transform ID')
     ADAPTERS[manifest.id] = _install(manifest, handler)
+
+
+# v0.35.1: fixed-endpoint official/humanitarian record discovery; review-only.
+_built_in(TransformManifest('un_digital_library_documents', 'UN Digital Library document search', 'un_digital_library',
+    'One public MARCXML search for UN bibliographic document records; no full-text or PDF retrieval.',
+    ('Organization', 'Place', 'Event', 'Document'), ('Document',), cost='public'), _un_document_search)
+_built_in(TransformManifest('reliefweb_humanitarian_reports', 'ReliefWeb humanitarian report search', 'reliefweb',
+    'One approved-appname humanitarian report metadata query; preserves report authorship and original dates.',
+    ('Organization', 'Place', 'Event', 'Document'), ('Document',), cost='keyed',
+    secrets=('ATLAS_RELIEFWEB_APPNAME',)), _reliefweb_reports)
 
 
 # v0.35.0: reviewed historical archive-index discovery; no page-body fetch or graph writes.

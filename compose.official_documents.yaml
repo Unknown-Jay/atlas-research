@@ -1,0 +1,6 @@
+# Atlas v0.35.1: approved ReliefWeb application name for read-only report metadata.
+# Configure ATLAS_RELIEFWEB_APPNAME in private .env; no secret is committed.
+services:
+  web:
+    environment:
+      ATLAS_RELIEFWEB_APPNAME: ${ATLAS_RELIEFWEB_APPNAME:-}
