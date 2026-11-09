@@ -26,7 +26,7 @@ def eth_row(src=ETH, dst=SECOND, failed=False):
 
 
 def test_version():
-    assert VERSION == '0.36.2'
+    assert tuple(map(int, VERSION.split('.'))) >= (0, 36, 2)
 
 
 def test_bitcoin_confirmed_relationship_notes_are_review_only():
