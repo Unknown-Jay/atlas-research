@@ -520,6 +520,11 @@ _DOMAIN_RE = re.compile(r'(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.
 _EMAIL_RE = re.compile(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
 _HANDLE_RE = re.compile(r'^[a-zA-Z0-9_][a-zA-Z0-9_.-]{1,79}$')
 _HEX64_RE = re.compile(r'^[0-9a-fA-F]{64}$')
+# Provider-scoped account formats. A valid string is not proof an account exists.
+_GITHUB_HANDLE_RE = re.compile(r'[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?\Z')
+_GITLAB_HANDLE_RE = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.-]{0,253}[A-Za-z0-9_]\Z')
+_MASTODON_ACCOUNT_RE = re.compile(r'@?([A-Za-z0-9_]{1,64})@([A-Za-z0-9.-]+)\Z')
+
 
 
 def applicability(manifest: TransformManifest, entity_type: str, label: object) -> tuple[str, str]:
@@ -586,22 +591,39 @@ def applicability(manifest: TransformManifest, entity_type: str, label: object) 
         return 'ready', 'E.164 syntax validated; number activity is not established'
     if entity_type == 'Username':
         if identity == 'mastodon':
-            if not re.fullmatch(r'@?[A-Za-z0-9_]{1,64}@[A-Za-z0-9.-]+', value):
-                return 'needs_review', 'Mastodon requires a user@instance handle with an explicit instance'
-            host = value.rsplit('@', 1)[-1]
-            if not _DOMAIN_RE.fullmatch(host):
-                return 'invalid', 'Invalid Mastodon instance domain'
-            return 'ready', 'Mastodon handle and instance format validated'
+            match = _MASTODON_ACCOUNT_RE.fullmatch(value)
+            if not match:
+                return 'invalid', 'Mastodon requires user@instance with a valid account and host'
+            if not _DOMAIN_RE.fullmatch(match.group(2)):
+                return 'invalid', 'Mastodon instance is not a valid public domain'
+            return 'ready', 'Mastodon account and instance syntax validated; existence is unknown'
+        if identity == 'bluesky':
+            handle = value.removeprefix('@')
+            if not _DOMAIN_RE.fullmatch(handle):
+                return 'invalid', 'Bluesky requires a syntactically valid DNS-style account handle'
+            return 'ready', 'Bluesky handle syntax validated; account existence is unknown'
+        if identity == 'github':
+            if not _GITHUB_HANDLE_RE.fullmatch(value):
+                return 'invalid', 'GitHub username must be 1–39 letters, digits, or single interior hyphens'
+            return 'ready', 'GitHub username syntax validated; the account may not exist'
+        if identity == 'gitlab':
+            if not _GITLAB_HANDLE_RE.fullmatch(value) or '..' in value or value.endswith(('.', '-')):
+                return 'invalid', 'GitLab username has invalid length, punctuation, or separators'
+            return 'ready', 'GitLab username syntax validated; the account may not exist'
         if not _HANDLE_RE.fullmatch(value):
             return 'invalid', 'Username contains unsupported characters or is too short'
-        if identity == 'bluesky' and not _DOMAIN_RE.fullmatch(value):
-            return 'needs_review', 'Bluesky expects an account handle such as user.bsky.social'
-        return 'ready', 'Handle syntax validated; account existence is not established'
+        return 'ready', 'Generic handle syntax validated; individual providers may differ'
     if entity_type == 'Place' and identity in {
         'ucdp_one_sided_violence', 'ucdp_ged_country_events', 'acled_violence_against_civilians',
         'acled_country_events', 'gtd_licensed_historical_archive', 'worldbank_structural_indicators',
         'hdx_humanitarian_needs', 'unhcr_refugee_population'}:
-        return 'needs_review', 'Country code or canonical country identity must be checked for this provider'
+        # No single universal code system: UCDP, ACLED, World Bank and UNHCR
+        # resolve countries differently. Never mark a label ready solely because
+        # it looks like a country, and never silently map geopolitical entities.
+        if not (2 <= len(value) <= 80 and any(c.isalpha() for c in value) and
+                all(c.isalpha() or c in " .'-’" for c in value)):
+            return 'invalid', 'Expected a country name or code, not a URL, number, or structured identifier'
+        return 'needs_review', 'Country identity and provider-specific code require verification'
     if entity_type in {'Person','Organization','Place','Event','Document'}:
         if len(value) < 3:
             return 'invalid', 'Label is too short for a meaningful lookup'
@@ -617,6 +639,7 @@ def project_applicability(nodes: list[dict]) -> dict:
     for adapter in ADAPTERS.values():
         spec = adapter.manifest
         ready, review, invalid = [], [], 0
+        invalid_examples = []  # bounded diagnostic previews, not another provider request
         for node in nodes:
             if node['type'] not in spec.input_types:
                 continue
@@ -627,9 +650,13 @@ def project_applicability(nodes: list[dict]) -> dict:
                 review.append({'id': node['id'], 'type': node['type'], 'label': node['label'], 'reason': reason})
             else:
                 invalid += 1
+                if len(invalid_examples) < 12:
+                    invalid_examples.append({'id': node['id'], 'type': node['type'],
+                                             'label': node['label'], 'reason': reason})
         enabled, configured, block = availability(adapter)
         output[spec.id] = {'readyCount': len(ready), 'reviewCount': len(review),
-                           'invalidCount': invalid, 'readyNodes': ready, 'reviewNodes': review,
+                           'invalidCount': invalid, 'invalidExamples': invalid_examples,
+                           'readyNodes': ready, 'reviewNodes': review,
                            'runnableCount': len(ready) if enabled and configured and not block else 0,
                            'unavailableReason': block, 'configured': configured, 'enabled': enabled}
     return output
