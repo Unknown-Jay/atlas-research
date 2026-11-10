@@ -638,8 +638,27 @@ def transform_hub_applicability(project_id: str, db: Session = Depends(get_db)):
         {'id': node.id, 'type': node.type, 'label': node.label, 'externalId': node.external_id}
         for node in nodes
     ])
+    recent = db.scalars(select(AuditEvent).where(
+        AuditEvent.project_id == project_id,
+        AuditEvent.operation.in_(('transform_hub_lookup', 'transform_hub_attempt_failed')),
+    ).order_by(AuditEvent.id.desc()).limit(200)).all()
+    outcomes = {}
+    for event in recent:
+        parts = event.details.split()
+        if len(parts) != 2:
+            continue
+        transform_id = parts[0].removeprefix('transform=')
+        if transform_id not in snapshot or transform_id in outcomes:
+            continue
+        if event.operation == 'transform_hub_lookup':
+            outcome = 'completed'
+        else:
+            outcome = parts[1].removeprefix('outcome=')
+            if outcome not in transform_hub.ATTEMPT_ERRORS:
+                continue
+        outcomes[transform_id] = {'outcome': outcome, 'at': monitoring.iso(event.at)}
     return {'projectId': project_id, 'projectVersion': project.version,
-            'transforms': snapshot, 'countMeaning': 'Validated input format only, not provider result availability'}
+            'transforms': snapshot, 'recentOutcomes': outcomes, 'countMeaning': 'Validated input format only, not provider result availability'}
 
 
 @app.post("/api/projects/{project_id}/transforms/hub/execute", dependencies=[Depends(rate_limit)])
@@ -655,9 +674,13 @@ async def run_installed_transform(project_id: str, payload: transform_hub.HubExe
     original_label, original_type = node.label, node.type
     original_external_id, node_id = node.external_id, node.id
     db.rollback()  # End the read transaction before contacting an external provider.
-    result = await transform_hub.execute(payload.transformId, original_type, original_label,
-                                          project_id=project_id, node_id=node_id,
-                                          allow_paid=payload.allowPaid, external_id=original_external_id)
+    failure = None
+    try:
+        result = await transform_hub.execute(payload.transformId, original_type, original_label,
+                                             project_id=project_id, node_id=node_id,
+                                             allow_paid=payload.allowPaid, external_id=original_external_id)
+    except transform_hub.AttemptFailure as exc:
+        failure = exc
     # Permissions and graph revision can change while a remote provider is queried.
     # Discard the returned results rather than exposing data after revocation.
     db.expire_all()
@@ -673,6 +696,11 @@ async def run_installed_transform(project_id: str, payload: transform_hub.HubExe
             current_node.label != original_label or current_node.type != original_type or
             current_node.external_id != original_external_id):
         raise HTTPException(409, 'Investigation changed during the provider lookup; rerun after refreshing')
+    if failure is not None:
+        db.add(AuditEvent(operation='transform_hub_attempt_failed', project_id=project_id,
+                          details=f'transform={payload.transformId} outcome={failure.outcome}'))
+        db.commit()
+        raise failure
     db.add(AuditEvent(operation='transform_hub_lookup', project_id=project_id,
                       details=f'transform={payload.transformId} findings={result["findingCount"]}'))
     db.commit()

@@ -136,6 +136,12 @@ async def run(*, corporate_structure=False, sanctions_history=False):
                     'button', name=transform_name, exact=False
                 ).click()
                 await page.locator('#atlasHubNode').wait_for(state='visible')
+                diagnostics = page.locator('#atlasHubDiagnostics')
+                assert 'Configuration:' in await diagnostics.inner_text()
+                assert 'Last observed lookup:' in await diagnostics.inner_text()
+                await page.get_by_role('button', name='Refresh diagnostics').click()
+                await page.get_by_text('Diagnostics refreshed without contacting providers.').wait_for()
+                assert not lookups
                 await page.locator('#atlasHubNode').select_option('company')
                 if sanctions_history:
                     assert await page.locator('#atlasHubRun').is_disabled()

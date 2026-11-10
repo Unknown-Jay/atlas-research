@@ -690,6 +690,23 @@ def project_applicability(nodes: list[dict]) -> dict:
     return output
 
 
+ATTEMPT_ERRORS = {
+    'atlas_quota_exhausted': 'Atlas daily provider request limit reached.',
+    'atlas_accounting_unavailable': 'Atlas provider request accounting is unavailable.',
+    'provider_rate_limited': 'The provider rate-limited the lookup.',
+    'provider_timeout': 'The provider lookup timed out.',
+    'provider_error': 'The provider lookup or response could not be used.',
+}
+
+
+class AttemptFailure(HTTPException):
+    """Safe diagnostic for an attempted operation, separate from input rejection."""
+
+    def __init__(self, status_code: int, outcome: str):
+        self.outcome = outcome
+        super().__init__(status_code, ATTEMPT_ERRORS[outcome])
+
+
 def catalog() -> dict:
     items = []
     for adapter in ADAPTERS.values():
@@ -702,9 +719,14 @@ def catalog() -> dict:
                       'configured': configured, 'available': enabled and configured and not reason,
                       'unavailableReason': reason, 'reviewRequired': True,
                       'categories': hub_categories(m)})
+    try:
+        usage = provider_usage.summary(providers={item['provider'] for item in items})
+    except HTTPException:
+        usage = {'enabled': False, 'unavailable': True, 'providers': [],
+                 'notice': 'Atlas provider request accounting is unavailable.'}
     return {'version': 2, 'execution': 'server-installed-only', 'transforms': items,
             'categories': [{'id': key, 'name': label} for key, label in HUB_CATEGORIES],
-            'usage': provider_usage.summary(providers={a.manifest.provider for a in ADAPTERS.values()}),
+            'usage': usage,
             'notice': 'Findings are candidates; no graph changes occur until an analyst reviews and imports them.'}
 
 
@@ -804,11 +826,25 @@ async def execute(transform_id: str, entity_type: str, label: str,
         raise HTTPException(403, 'Billable provider lookups are disabled by the administrator')
     # Global daily accounting is committed before the provider operation, even
     # if the remote request subsequently fails or consumes credits.
-    provider_usage.reserve(manifest.provider)
+    try:
+        provider_usage.reserve(manifest.provider)
+    except HTTPException as exc:
+        outcome = 'atlas_quota_exhausted' if exc.status_code == 429 else 'atlas_accounting_unavailable'
+        raise AttemptFailure(exc.status_code, outcome) from exc
     context = TransformContext(project_id=project_id, node_id=node_id,
                                entity_type=entity_type, allow_paid=allow_paid)
     value = label.strip()
     if transform_id == corporate_ownership.TRANSFORM_ID:
         value = corporate_ownership.input_lei(value, external_id)
-    raw = await adapter.lookup(value, context=context)
-    return normalize_result(manifest, raw, label.strip())
+    try:
+        raw = await adapter.lookup(value, context=context)
+        return normalize_result(manifest, raw, label.strip())
+    except provider_usage.QuotaExhausted as exc:
+        raise AttemptFailure(429, 'atlas_quota_exhausted') from exc
+    except HTTPException as exc:
+        if exc.status_code == 422:
+            raise
+        outcome = {429: 'provider_rate_limited', 504: 'provider_timeout'}.get(exc.status_code, 'provider_error')
+        raise AttemptFailure(exc.status_code, outcome) from exc
+    except TimeoutError as exc:
+        raise AttemptFailure(504, 'provider_timeout') from exc
