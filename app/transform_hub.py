@@ -749,6 +749,48 @@ def _safe_url(value: object) -> str:
         return ''
 
 
+FOLLOW_UP_RULES = {
+    'gleif': (corporate_ownership.TRANSFORM_ID, 'api.gleif.org', 3,
+              'Use the candidate LEI to inspect reported direct and ultimate accounting-consolidation parents.'),
+    corporate_ownership.TRANSFORM_ID: (corporate_ownership.TRANSFORM_ID, 'api.gleif.org', 3,
+                                      'Use the reported parent LEI to inspect the next link in the consolidation chain.'),
+    'opensanctions_company_screen': (corporate_compliance.SANCTIONS_HISTORY_ID, 'www.opensanctions.org', 1,
+                                    'Inspect the selected candidate record’s reported designation history.'),
+}
+MAX_FOLLOW_UPS = 5
+
+
+def follow_up_previews(transform_id: str, findings: list[dict]) -> list[dict]:
+    rule = FOLLOW_UP_RULES.get(transform_id)
+    if rule is None:
+        return []
+    target_id, host, request_limit, reason = rule
+    target = ADAPTERS[target_id].manifest
+    previews, seen = [], set()
+    for index, row in enumerate(findings):
+        external_id = row['externalId']
+        source = urlsplit(row['sourceUrl'])
+        if (not row['citation'].strip() or not external_id or external_id in seen
+                or source.scheme != 'https' or source.netloc != host):
+            continue
+        if target_id == corporate_ownership.TRANSFORM_ID and not external_id.startswith('lei:'):
+            continue
+        status, _ = applicability(target, row['type'], row['label'], external_id=external_id)
+        if status != 'ready':
+            continue
+        if target_id == corporate_compliance.SANCTIONS_HISTORY_ID:
+            record_id = corporate_compliance.designation_candidate_id(row['label'])
+            if external_id != record_id or source.path != f'/entities/{record_id}/':
+                continue
+        seen.add(external_id)
+        previews.append({'findingIndex': index, 'transformId': target_id, 'name': target.name,
+                         'provider': target.provider, 'cost': target.cost, 'maxRequests': request_limit,
+                         'reason': reason})
+        if len(previews) == MAX_FOLLOW_UPS:
+            break
+    return previews
+
+
 def normalize_result(manifest: TransformManifest, raw: dict, subject: str) -> dict:
     if not isinstance(raw, dict) or not isinstance(raw.get('findings', []), list):
         raise HTTPException(502, 'Provider returned an invalid transform result')
@@ -780,6 +822,7 @@ def normalize_result(manifest: TransformManifest, raw: dict, subject: str) -> di
     return {'transformId': manifest.id, 'provider': str(raw.get('provider') or manifest.name)[:100],
             'subject': subject, 'status': 'found' if findings else 'no_importable_findings',
             'findings': findings, 'findingCount': len(findings), 'reviewRequired': True,
+            'followUpPreviews': follow_up_previews(manifest.id, findings),
             'graphModified': False, 'notice': notice[:800],
             'checkedAt': datetime.now(timezone.utc).isoformat(timespec='seconds')}
 
