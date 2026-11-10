@@ -105,3 +105,25 @@ def test_rejects_person_entity_type(monkeypatch):
                        project_id='p', node_id='n', allow_paid=True))
     assert e.value.status_code == 422
     assert not calls
+
+
+def test_designation_history_checks_input_and_consent_before_reserving_usage(monkeypatch):
+    calls = configure(monkeypatch)
+    transform = corporate_compliance.SANCTIONS_HISTORY_ID
+    label = 'OpenSanctions candidate NK-test000001'
+
+    async def lookup(value):
+        assert value == label
+        return {'findings': []}
+
+    monkeypatch.setattr(corporate_compliance, 'opensanctions_designation_history', lookup)
+    for entity_type, value, paid in [('Dataset', 'OpenSanctions candidate ../bad', True),
+                                     ('Dataset', label, False), ('Organization', label, True)]:
+        with pytest.raises(HTTPException) as exc:
+            go(hub.execute(transform, entity_type, value, project_id='p', node_id='n', allow_paid=paid))
+        assert exc.value.status_code == 422
+    assert calls == []
+    result = go(hub.execute(transform, 'Dataset', label, project_id='p', node_id='n', allow_paid=True))
+    assert calls == ['opensanctions']
+    assert result['graphModified'] is False
+    assert result['reviewRequired'] is True

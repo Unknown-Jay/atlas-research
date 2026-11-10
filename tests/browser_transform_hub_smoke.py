@@ -37,7 +37,7 @@ def request(base,path,method='GET',payload=None):
         return json.loads(response.read())
 
 
-async def run(*, corporate_structure=False):
+async def run(*, corporate_structure=False, sanctions_history=False):
     transform_id = 'gleif_corporate_structure' if corporate_structure else 'gleif'
     transform_name = 'GLEIF corporate structure' if corporate_structure else 'GLEIF legal entities'
     citation = 'Mock GLEIF Level 2 parent record' if corporate_structure else 'Mock legal registry record'
@@ -49,11 +49,22 @@ async def run(*, corporate_structure=False):
     if corporate_structure:
         finding.update(label='LEI: HWUPKR0MPOU8FGXBT394', externalId='lei:HWUPKR0MPOU8FGXBT394',
                        relation='GLEIF reported direct accounting consolidating parent')
+    if sanctions_history:
+        transform_id = 'opensanctions_designation_history'
+        transform_name = 'OpenSanctions candidate designation history'
+        citation = 'Mock OpenSanctions designation source'
+        finding.update(type='Dataset', label='OpenSanctions designation ofac-test000001',
+                       citation=citation, externalId='ofac-test000001',
+                       relation='provider-reported designation for the candidate record',
+                       notes='Authority: example authority. Listed: 2020-01-01.')
     with tempfile.TemporaryDirectory() as folder:
         base=f'http://127.0.0.1:{free_port()}'
         env={**os.environ,'DATABASE_URL':f'sqlite:///{folder}/hub.sqlite3',
              'ATLAS_API_TOKEN':TOKEN,'ATLAS_REQUIRE_TOKEN':'1',
              'ATLAS_ACCESS_MODE':'legacy','ATLAS_MONITORING_ENABLED':'0','ATLAS_AI_PROVIDER':'off'}
+        if sanctions_history:
+            env.update(ATLAS_OPENSANCTIONS_API_KEY='offline-browser-fixture',
+                       ATLAS_ALLOW_BILLABLE_LOOKUPS='1')
         migration=subprocess.run([sys.executable,'-m','alembic','upgrade','head'],cwd=ROOT,env=env,
                                  capture_output=True,text=True,timeout=40)
         assert migration.returncode==0,migration.stderr
@@ -71,6 +82,8 @@ async def run(*, corporate_structure=False):
                 {'id':'domain','type':'Domain','label':'example.org'}], 'edges':[]}
             if corporate_structure:
                 graph['nodes'][0]['externalId'] = 'lei:5493004QI6E3PJNCEB09'
+            if sanctions_history:
+                graph['nodes'][0].update(type='Dataset', label='OpenSanctions candidate NK-test000001')
             assert request(base,f'/api/projects/{pid}',method='PUT',payload=graph)['version']==2
             assert len(request(base,'/api/transforms/hub')['transforms'])>=12
             async with async_playwright() as pw:
@@ -85,9 +98,9 @@ async def run(*, corporate_structure=False):
                         payload=json.loads(options.get('body') or '{}')
                         lookups.append(payload)
                         assert payload['transformId']==transform_id and payload['nodeId']=='company'
-                        assert payload['projectVersion']==2 and not payload['allowPaid']
+                        assert payload['projectVersion']==2 and payload['allowPaid'] is sanctions_history
                         return {'status':200,'payload':{
-                            'transformId':transform_id,'provider':'GLEIF test result',
+                            'transformId':transform_id,'provider':'Simulated provider result',
                             'subject':'Example Research Company','status':'found',
                             'findings':[finding], 'findingCount':1,
                             'checkedAt':'2026-11-07T12:00:00+00:00','graphModified':False,
@@ -124,13 +137,16 @@ async def run(*, corporate_structure=False):
                 ).click()
                 await page.locator('#atlasHubNode').wait_for(state='visible')
                 await page.locator('#atlasHubNode').select_option('company')
+                if sanctions_history:
+                    assert await page.locator('#atlasHubRun').is_disabled()
+                    await page.locator('#atlasHubPaid').check()
                 assert not await page.locator('#atlasHubRun').is_disabled()
                 await page.locator('#atlasHubRun').click()
                 await page.locator('#transformTitle').get_by_text('Transform Hub',exact=False).wait_for(timeout=9000)
                 assert citation in await page.locator('#transformBody').inner_text()
                 saved=request(base,f'/api/projects/{pid}')
                 assert saved['version']==2 and len(saved['nodes'])==2 and not saved['edges']
-                if corporate_structure:
+                if corporate_structure or sanctions_history:
                     assert await page.locator('#commitTransform').is_disabled()
                     await page.locator('#transformBody input[type=checkbox]').check()
                 await page.locator('#commitTransform').click()
@@ -140,7 +156,7 @@ async def run(*, corporate_structure=False):
                 assert len(result['nodes'])==3 and len(result['edges'])==1
                 assert result['edges'][0]['citation']==citation
                 assert result['edges'][0]['confidence']=='Unverified'
-                if corporate_structure:
+                if corporate_structure or sanctions_history:
                     assert result['edges'][0]['label'] == finding['relation']
                     assert any(node['externalId'] == finding['externalId'] for node in result['nodes'])
                 assert lookups and not errors,errors
@@ -155,3 +171,4 @@ async def run(*, corporate_structure=False):
 if __name__=='__main__':
     asyncio.run(run())
     asyncio.run(run(corporate_structure=True))
+    asyncio.run(run(sanctions_history=True))

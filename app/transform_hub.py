@@ -147,6 +147,10 @@ async def _opensanctions_company_screen(value: str, _context: TransformContext) 
     return await corporate_compliance.opensanctions_company_screen(value)
 
 
+async def _opensanctions_designation_history(value: str, _context: TransformContext) -> dict:
+    return await corporate_compliance.opensanctions_designation_history(value)
+
+
 async def _censys_host(value: str, _context: TransformContext) -> dict:
     return await censys_platform.host(value)
 
@@ -361,6 +365,11 @@ _built_in(TransformManifest('opensanctions_company_screen', 'OpenSanctions compa
     'One sanctions-topic company-name screen; possible matches are not sanctions or legal determinations.',
     ('Organization',), ('Dataset',), cost='billable',
     secrets=('ATLAS_OPENSANCTIONS_API_KEY',)), _opensanctions_company_screen)
+_built_in(TransformManifest(corporate_compliance.SANCTIONS_HISTORY_ID,
+    'OpenSanctions candidate designation history', 'opensanctions',
+    'One lookup for a selected candidate record, with reported authorities, jurisdictions and designation dates.',
+    ('Dataset',), ('Dataset',), cost='billable',
+    secrets=('ATLAS_OPENSANCTIONS_API_KEY',)), _opensanctions_designation_history)
 _built_in(TransformManifest('securitytrails_a_history', 'SecurityTrails Historical A Records', 'securitytrails',
     'Credit-confirmed first-page historical IPv4 DNS observations and first/last-seen dates.',
     ('Domain',), ('IP Address',), cost='billable',
@@ -546,6 +555,12 @@ def applicability(manifest: TransformManifest, entity_type: str, label: object, 
         return 'invalid', 'Empty, oversized, or unsafe entity label'
     value = label.strip()
     identity = manifest.id
+    if identity == corporate_compliance.SANCTIONS_HISTORY_ID:
+        try:
+            corporate_compliance.designation_candidate_id(value)
+        except HTTPException as exc:
+            return 'invalid', exc.detail
+        return 'ready', 'Candidate record ID format validated; identity requires independent verification'
     if identity == corporate_ownership.TRANSFORM_ID:
         try:
             corporate_ownership.input_lei(value, external_id)

@@ -19,6 +19,9 @@ _MAX_BODY = 600_000
 _MAX_RESULTS = 8
 _OC = 'https://api.opencorporates.com/v0.4/companies/search'
 _OS = 'https://api.opensanctions.org/match/default'
+_OS_ENTITIES = 'https://api.opensanctions.org/entities/'
+_OS_PUBLIC_ENTITIES = 'https://www.opensanctions.org/entities/'
+SANCTIONS_HISTORY_ID = 'opensanctions_designation_history'
 _OC_CODE = re.compile(r'[a-z]{2}(?:_[a-z0-9]{1,8})?\Z')
 _OC_NUMBER = re.compile(r'[A-Za-z0-9][A-Za-z0-9.\-]{0,49}\Z')
 _OS_ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{5,100}\Z')
@@ -55,7 +58,9 @@ def _short(value: object, maximum: int = 150) -> str:
 async def _request_json(method: str, url: str, *, headers: dict[str, str],
                         params: dict | None = None, body: dict | None = None) -> dict:
     """Bounded JSON from an allowlisted static endpoint; no redirects or env proxy."""
-    if (method, url) not in {('GET', _OC), ('POST', _OS)}:
+    is_entity_lookup = (method == 'GET' and url.startswith(_OS_ENTITIES)
+                        and _OS_ID.fullmatch(url.removeprefix(_OS_ENTITIES)))
+    if (method, url) not in {('GET', _OC), ('POST', _OS)} and not is_entity_lookup:
         raise ValueError('Unexpected provider operation')
     try:
         async with httpx.AsyncClient(timeout=12.0, follow_redirects=False,
@@ -136,6 +141,20 @@ async def opencorporates_company_search(value: str) -> dict:
                        'Only the first result page is shown; absence is not proof of non-registration.')}
 
 
+def _values(properties: dict, key: str, *, limit: int = 3, width: int = 50) -> str:
+    values = properties.get(key)
+    if not isinstance(values, list):
+        return ''
+    return ', '.join(value for item in values[:limit] if (value := _short(item, width)))
+
+
+def designation_candidate_id(label: str) -> str:
+    prefix = 'OpenSanctions candidate '
+    if label.startswith(prefix) and _OS_ID.fullmatch(label[len(prefix):]):
+        return label[len(prefix):]
+    raise HTTPException(422, 'Select a Dataset labeled OpenSanctions candidate followed by a record ID')
+
+
 async def opensanctions_company_screen(value: str) -> dict:
     """One organization-only, sanctions-topic-screening request; no PEP/person scan."""
     name = _name(value)
@@ -148,8 +167,8 @@ async def opensanctions_company_screen(value: str) -> dict:
     responses = data.get('responses')
     obj = responses.get('company') if isinstance(responses, dict) else None
     rows = obj.get('results') if isinstance(obj, dict) else None
-    if not isinstance(rows, list):
-        raise HTTPException(502, 'Provider response schema changed')
+    if not isinstance(rows, list) or obj.get('status', 200) != 200:
+        raise HTTPException(502, 'Provider did not return successful company screening results')
     findings, seen = [], set()
     checked = _now()
     for row in rows[:5]:
@@ -164,7 +183,8 @@ async def opensanctions_company_screen(value: str) -> dict:
         if not isinstance(score, (int, float)) or isinstance(score, bool) or not 0 <= score <= 1:
             continue
         properties = row.get('properties')
-        tags = properties.get('topics', []) if isinstance(properties, dict) else []
+        properties = properties if isinstance(properties, dict) else {}
+        tags = properties.get('topics', [])
         if not isinstance(tags, list):
             tags = []
         tags = [_short(t, 48) for t in tags if isinstance(t, str)][:8]
@@ -176,10 +196,12 @@ async def opensanctions_company_screen(value: str) -> dict:
             'type': 'Dataset', 'label': f'OpenSanctions candidate {ident}'[:130],
             'relation': 'potential organization screening match; requires independent confirmation',
             'externalId': ident[:80],
-            'sourceUrl': f'https://www.opensanctions.org/entities/{ident}/',
+            'sourceUrl': f'{_OS_PUBLIC_ENTITIES}{ident}/',
             'citation': f'OpenSanctions name-only company screening; retrieved {checked}; match score {score:.3f}',
             'notes': (f'Candidate name: {candidate}; provider similarity score: {score:.3f}; '
                       f'provider match flag: {row.get("match") is True}; '
+                      f'candidate jurisdiction: {_values(properties, "jurisdiction") or "not supplied"}; '
+                      f'registration number: {_values(properties, "registrationNumber") or "not supplied"}; '
                       f'provider topics: {", ".join(tags) or "not supplied"}; '
                       f'provider datasets: {", ".join(datasets) or "not supplied"}. '
                       'Name-only screening is not an identification, sanctions determination, '
@@ -188,6 +210,65 @@ async def opensanctions_company_screen(value: str) -> dict:
         })
     return {'provider': 'OpenSanctions', 'subject': name,
             'status': 'found' if findings else 'no_results', 'findings': findings,
-            'notice': ('Sanctions-topic company-name screening only. Candidate similarity is not identity. '
-                       'No result is not sanctions clearance: coverage, jurisdictions, update times and '
+            'notice': (f'{len(findings)} potential company matches shown (up to five). '
+                       'Compare jurisdiction and registration numbers. Similarity scores describe identity '
+                       'matching, not financial risk. No result is not sanctions clearance: coverage, jurisdictions, update times and '
                        'thresholds vary. Check primary sanctions authority and organization identifiers.')}
+
+
+async def opensanctions_designation_history(label: str) -> dict:
+    """Retrieve bounded designation observations for one explicitly selected record."""
+    ident = designation_candidate_id(label)
+    key = _secret('ATLAS_OPENSANCTIONS_API_KEY')
+    data = await _request_json('GET', _OS_ENTITIES + ident,
+        headers={'Authorization': f'ApiKey {key}', 'Accept': 'application/json'},
+        params={'nested': 'true'})
+    properties = data.get('properties')
+    if data.get('id') != ident or data.get('schema') != 'Company' or not isinstance(properties, dict):
+        raise HTTPException(502, 'Provider record did not match the selected company candidate')
+    sanctions = properties.get('sanctions', [])
+    if not isinstance(sanctions, list):
+        raise HTTPException(502, 'Provider designation schema changed')
+
+    findings, seen = [], set()
+    checked = _now()
+    for row in sanctions[:_MAX_RESULTS]:
+        if not isinstance(row, dict) or row.get('schema') != 'Sanction':
+            continue
+        record_id, fields = row.get('id'), row.get('properties')
+        if (not isinstance(record_id, str) or not _OS_ID.fullmatch(record_id)
+                or record_id in seen or not isinstance(fields, dict)):
+            continue
+        if not isinstance(fields.get('entity'), list) or ident not in fields['entity']:
+            continue
+        seen.add(record_id)
+        authority = _values(fields, 'authority', limit=1, width=80)
+        program = _values(fields, 'program', limit=1) or _values(fields, 'programId', limit=1)
+        jurisdiction = _values(fields, 'country', limit=2, width=12)
+        reference = _values(fields, 'authorityId', limit=1)
+        listed = _values(fields, 'listingDate', limit=1, width=24)
+        start = _values(fields, 'startDate', limit=1, width=24)
+        end = _values(fields, 'endDate', limit=1, width=24)
+        amended = _values(fields, 'modifiedAt', limit=1, width=24)
+        datasets = _values(row, 'datasets', limit=3)
+        findings.append({
+            'type': 'Dataset', 'label': f'OpenSanctions designation {record_id}',
+            'relation': 'provider-reported designation for the candidate record',
+            'externalId': record_id,
+            'sourceUrl': f'{_OS_PUBLIC_ENTITIES}{ident}/',
+            'citation': (f'OpenSanctions nested designation {record_id}; candidate {ident}; '
+                         f'retrieved {checked}; datasets: {datasets or "unreported"}'),
+            'notes': (f'Authority: {authority or "unreported"}; jurisdiction: {jurisdiction or "unreported"}; '
+                      f'program: {program or "unreported"}; reference: {reference or "unreported"}. '
+                      f'Listed: {listed or "unreported"}; effective: {start or "unreported"}; '
+                      f'end: {end or "unreported"}; amended: {amended or "unreported"}.'),
+            'confidence': 'Unverified',
+        })
+
+    coverage = (f'Showing {len(findings)} observations from the first '
+                f'{min(len(sanctions), _MAX_RESULTS)} provider records.'
+                if sanctions else 'The provider returned no nested designation records.')
+    return {'provider': 'OpenSanctions', 'subject': label, 'findings': findings,
+            'notice': (f'{coverage} Dates and jurisdiction are as reported. '
+                       'Verify the candidate identity and current status with the issuing authority. '
+                       'A missing record or date does not establish clearance.')}
