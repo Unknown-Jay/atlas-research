@@ -214,3 +214,54 @@ def test_static_routes_and_transform_hub_review_contract():
 def test_does_not_allow_unsupported_http_routes():
     with pytest.raises(ValueError):
         go(cc._request_json('GET', 'https://127.0.0.1/admin', headers={}))
+
+
+def test_designation_history_validates_record_and_preserves_reported_dates(monkeypatch):
+    monkeypatch.setenv('ATLAS_OPENSANCTIONS_API_KEY', 'private-key')
+    candidate = 'NK-test000001'
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        assert request.method == 'GET'
+        assert request.url.path == f'/entities/{candidate}'
+        assert request.url.params['nested'] == 'true'
+        assert request.headers['authorization'] == 'ApiKey private-key'
+        return httpx.Response(200, json={
+            'id': candidate, 'schema': 'Company', 'properties': {'sanctions': [
+                {'id': 'ofac-test000001', 'schema': 'Sanction', 'datasets': ['us_ofac_sdn'],
+                 'properties': {'entity': [candidate], 'authority': ['Example authority'],
+                                'authorityId': ['ref-123'], 'program': ['Example program'],
+                                'country': ['us'], 'listingDate': ['2020-01-01'],
+                                'startDate': ['2020-02-01'], 'endDate': ['2021-01-01'],
+                                'modifiedAt': ['2020-06-01']}},
+                {'id': 'ofac-test000002', 'schema': 'Sanction',
+                 'properties': {'entity': ['NK-other00001']}},
+            ]}})
+
+    fake_transport(monkeypatch, handler)
+    result = go(cc.opensanctions_designation_history(f'OpenSanctions candidate {candidate}'))
+    assert len(calls) == 1
+    assert len(result['findings']) == 1
+    row = result['findings'][0]
+    assert row['confidence'] == 'Unverified'
+    assert row['sourceUrl'] == f'https://www.opensanctions.org/entities/{candidate}/'
+    assert all(value in row['citation'] for value in ('ofac-test000001', 'us_ofac_sdn', candidate))
+    assert all(value in row['notes'] for value in ('Example authority', 'jurisdiction: us',
+               'Example program', 'ref-123', '2020-01-01', '2020-02-01', '2021-01-01', '2020-06-01'))
+
+
+@pytest.mark.parametrize('record_id', ['NK-test000001', 'NK-other00001'])
+def test_designation_history_handles_missing_or_mismatched_record(monkeypatch, record_id):
+    monkeypatch.setenv('ATLAS_OPENSANCTIONS_API_KEY', 'private-key')
+    fake_transport(monkeypatch, lambda _: httpx.Response(200, json={
+        'id': record_id, 'schema': 'Company', 'properties': {}}))
+    label = 'OpenSanctions candidate NK-test000001'
+    if record_id == 'NK-test000001':
+        result = go(cc.opensanctions_designation_history(label))
+        assert result['findings'] == []
+        assert 'does not establish clearance' in result['notice']
+    else:
+        with pytest.raises(HTTPException) as exc:
+            go(cc.opensanctions_designation_history(label))
+        assert exc.value.status_code == 502

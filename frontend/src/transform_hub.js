@@ -134,7 +134,7 @@ hubRun.onclick=async()=>{
   if(epoch!==hubEpoch||pid!==activeProjectId||hubOverlay.hidden)return;
   hubClose();
   transformState={provider:result.provider,nodeId:entityId,rows:[],kind:'transform-hub',transformId:manifest.id,sourceResult:result,
-   requireSelection:manifest.id==='gleif_corporate_structure'};
+   requireSelection:['gleif_corporate_structure','opensanctions_company_screen','opensanctions_designation_history'].includes(manifest.id)};
   showTransform('Transform Hub · '+manifest.name,
    `Read-only result captured ${result.checkedAt}. Review source citations and individual findings before importing anything.`);
   showTransformRows(result.findings||[],result.notice||'Provider results are candidate leads, not attribution.');
