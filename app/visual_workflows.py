@@ -117,7 +117,7 @@ async def execute(data: dict, *, seed: dict, guard) -> dict:
         candidates = [item for item in results[step['source']] if item['type'] in step['inputTypes']]
         # Deduplicate inputs in insertion order, retaining their original provenance.
         unique = list({(item['type'], item['label'].casefold(),
-                        item.get('parentStep'), item.get('parentLabel')): item
+                        item.get('parentStep'), item.get('parentLabel'), item.get('externalId')): item
                        for item in reversed(candidates)}.values())
         unique.reverse()
         inputs = unique[:MAX_INPUTS_PER_STEP]
@@ -133,7 +133,8 @@ async def execute(data: dict, *, seed: dict, guard) -> dict:
             try:
                 response = await asyncio.wait_for(transform_hub.execute(step['transformId'],
                     item['type'], item['label'], project_id=seed['projectId'],
-                    node_id=seed['id'], allow_paid=False), timeout=PROVIDER_TIMEOUT_SECONDS)
+                    node_id=seed['id'], allow_paid=False, external_id=item.get('externalId', '')),
+                    timeout=PROVIDER_TIMEOUT_SECONDS)
             except HTTPException as exc:
                 if exc.status_code in (403, 409, 422):
                     raise  # Configuration/permission failures must not be silently skipped.

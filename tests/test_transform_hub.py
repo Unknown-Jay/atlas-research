@@ -225,3 +225,86 @@ def test_result_discarded_when_graph_updated_during_provider_call(ctx):
         return {'findings':[]}
     install_stub(monkeypatch,handler=modify)
     assert client.post(endpoint(pid),json=payload()).status_code==409
+
+
+def test_gleif_structure_uses_saved_lei_and_returns_reviewable_evidence(ctx):
+    from app import corporate_ownership, intelligence_sources, provider_usage
+
+    client, _, monkeypatch, pid = ctx
+    child = '5493004QI6E3PJNCEB09'
+    parent = 'HWUPKR0MPOU8FGXBT394'
+    transform = corporate_ownership.TRANSFORM_ID
+    root = f'{intelligence_sources.GLEIF}/{child}'
+    direct = f'{root}/direct-parent-relationship'
+    exception = f'{root}/ultimate-parent-reporting-exception'
+    graph_url = f'/api/projects/{pid}'
+    calls = []
+
+    async def fake_json(url, params=None):
+        calls.append(url)
+        resources = {
+            root: {'type': 'lei-records', 'id': child, 'attributes': {'entity': {'jurisdiction': 'CL'}},
+                   'relationships': {
+                       'direct-parent': {'links': {'relationship-record': direct}},
+                       'ultimate-parent': {'links': {'reporting-exception': exception}},
+                   }},
+            direct: {'type': 'relationship-records', 'id': 'record-42', 'attributes': {
+                'relationship': {
+                    'type': 'IS_DIRECTLY_CONSOLIDATED_BY', 'status': 'ACTIVE',
+                    'startNode': {'type': 'LEI', 'id': child}, 'endNode': {'type': 'LEI', 'id': parent},
+                    'periods': [{'type': 'DOCUMENT_FILING_PERIOD', 'startDate': '2020-02-01'}],
+                },
+                'registration': {'status': 'PUBLISHED', 'lastUpdateDate': '2022-03-01'},
+            }},
+            exception: {'type': 'reporting-exceptions', 'attributes': {
+                'lei': child, 'category': 'ULTIMATE_ACCOUNTING_CONSOLIDATION_PARENT', 'reason': 'NO_LEI',
+            }},
+        }
+        return {'data': resources[url]}
+
+    attempts = []
+    monkeypatch.setattr(intelligence_sources, 'provider_json', fake_json)
+    monkeypatch.setattr(provider_usage, 'reserve', attempts.append)
+    assert client.post(endpoint(pid), json=payload(transform=transform)).status_code == 422
+    assert not calls and not attempts
+
+    graph = client.get(graph_url).json()
+    company = next(node for node in graph['nodes'] if node['id'] == 'company')
+    company['externalId'] = f'lei:{child}'
+    assert client.put(graph_url, json=graph).status_code == 200
+    before = client.get(graph_url).json()
+    eligibility = client.get(f'{graph_url}/transforms/hub/applicability').json()['transforms'][transform]
+    assert [node['id'] for node in eligibility['readyNodes']] == ['company']
+
+    response = client.post(endpoint(pid), json=payload(transform=transform, version=3))
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data['reviewRequired'] and not data['graphModified']
+    assert data['findingCount'] == 1
+    row = data['findings'][0]
+    assert row['externalId'] == f'lei:{parent}' and row['sourceUrl'] == direct
+    assert row['confidence'] == 'Unverified' and 'record-42' in row['citation']
+    assert 'child jurisdiction CL' in row['notes'] and 'Document filing period: 2020-02-01' in row['notes']
+    assert 'parent has no LEI' in data['notice'] and exception in data['notice']
+    assert calls == [root, direct, exception] and attempts == ['gleif'] * 3
+    assert client.get(graph_url).json() == before
+
+
+@pytest.mark.asyncio
+async def test_gleif_structure_never_follows_provider_supplied_urls(monkeypatch):
+    from app import corporate_ownership, intelligence_sources
+
+    lei = '5493004QI6E3PJNCEB09'
+    calls = []
+
+    async def fake_json(url, params=None):
+        calls.append(url)
+        return {'data': {'type': 'lei-records', 'id': lei, 'attributes': {},
+                         'relationships': {'direct-parent': {'links': {
+                             'relationship-record': 'http://127.0.0.1/private',
+                         }}}}}
+
+    monkeypatch.setattr(intelligence_sources, 'provider_json', fake_json)
+    data = await corporate_ownership.inspect(lei)
+    assert calls == [f'{intelligence_sources.GLEIF}/{lei}']
+    assert not data['findings'] and 'no usable relationship' in data['notice']
