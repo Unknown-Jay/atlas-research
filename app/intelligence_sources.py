@@ -78,6 +78,10 @@ async def provider_json(url: str, params: dict[str, str] | None = None):
     allowed = (url in {BLUESKY, GLEIF, RIPE + 'network-info/data.json', RIPE + 'as-overview/data.json',
                        RIPE + 'announced-prefixes/data.json'} or
                any(url == f'https://{host}/api/v2/search' for host in MASTODON_INSTANCES))
+    allowed = allowed or bool(re.fullmatch(
+        re.escape(GLEIF) + r'/[A-Z0-9]{18}[0-9]{2}(?:/(?:direct|ultimate)-parent-(?:relationship|reporting-exception))?',
+        url,
+    ))
     if not allowed:
         raise HTTPException(422, 'Unapproved public intelligence API endpoint')
     try:

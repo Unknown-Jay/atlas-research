@@ -37,7 +37,18 @@ def request(base,path,method='GET',payload=None):
         return json.loads(response.read())
 
 
-async def run():
+async def run(*, corporate_structure=False):
+    transform_id = 'gleif_corporate_structure' if corporate_structure else 'gleif'
+    transform_name = 'GLEIF corporate structure' if corporate_structure else 'GLEIF legal entities'
+    citation = 'Mock GLEIF Level 2 parent record' if corporate_structure else 'Mock legal registry record'
+    finding = {
+        'type': 'Organization', 'label': 'Example Legal Entity', 'relation': 'candidate LEI record',
+        'sourceUrl': 'https://example.org/citation', 'citation': citation, 'notes': 'Candidate; check LEI',
+        'confidence': 'Unverified',
+    }
+    if corporate_structure:
+        finding.update(label='LEI: HWUPKR0MPOU8FGXBT394', externalId='lei:HWUPKR0MPOU8FGXBT394',
+                       relation='GLEIF reported direct accounting consolidating parent')
     with tempfile.TemporaryDirectory() as folder:
         base=f'http://127.0.0.1:{free_port()}'
         env={**os.environ,'DATABASE_URL':f'sqlite:///{folder}/hub.sqlite3',
@@ -58,6 +69,8 @@ async def run():
             graph={'title':'Hub demonstration','version':1,'nodes':[
                 {'id':'company','type':'Organization','label':'Example Research Company'},
                 {'id':'domain','type':'Domain','label':'example.org'}], 'edges':[]}
+            if corporate_structure:
+                graph['nodes'][0]['externalId'] = 'lei:5493004QI6E3PJNCEB09'
             assert request(base,f'/api/projects/{pid}',method='PUT',payload=graph)['version']==2
             assert len(request(base,'/api/transforms/hub')['transforms'])>=12
             async with async_playwright() as pw:
@@ -71,15 +84,12 @@ async def run():
                     if path.endswith('/transforms/hub/execute'):
                         payload=json.loads(options.get('body') or '{}')
                         lookups.append(payload)
-                        assert payload['transformId']=='gleif' and payload['nodeId']=='company'
+                        assert payload['transformId']==transform_id and payload['nodeId']=='company'
                         assert payload['projectVersion']==2 and not payload['allowPaid']
                         return {'status':200,'payload':{
-                            'transformId':'gleif','provider':'GLEIF test result',
+                            'transformId':transform_id,'provider':'GLEIF test result',
                             'subject':'Example Research Company','status':'found',
-                            'findings':[{'type':'Organization','label':'Example Legal Entity',
-                                'relation':'candidate LEI record','sourceUrl':'https://example.org/citation',
-                                'citation':'Mock legal registry record','notes':'Candidate; check LEI',
-                                'confidence':'Unverified'}], 'findingCount':1,
+                            'findings':[finding], 'findingCount':1,
                             'checkedAt':'2026-11-07T12:00:00+00:00','graphModified':False,
                             'notice':'Mock source for browser UI test','reviewRequired':True}}
                     def call():
@@ -110,23 +120,29 @@ async def run():
                 # The compatible-node selector only appears after choosing a transform.
                 await page.locator('#atlasHubCategory').wait_for(state='visible')
                 await page.locator('#atlasHubAvailable').get_by_role(
-                    'button', name='GLEIF legal entities', exact=False
+                    'button', name=transform_name, exact=False
                 ).click()
                 await page.locator('#atlasHubNode').wait_for(state='visible')
                 await page.locator('#atlasHubNode').select_option('company')
                 assert not await page.locator('#atlasHubRun').is_disabled()
                 await page.locator('#atlasHubRun').click()
                 await page.locator('#transformTitle').get_by_text('Transform Hub',exact=False).wait_for(timeout=9000)
-                assert 'Mock legal registry record' in await page.locator('#transformBody').inner_text()
+                assert citation in await page.locator('#transformBody').inner_text()
                 saved=request(base,f'/api/projects/{pid}')
                 assert saved['version']==2 and len(saved['nodes'])==2 and not saved['edges']
+                if corporate_structure:
+                    assert await page.locator('#commitTransform').is_disabled()
+                    await page.locator('#transformBody input[type=checkbox]').check()
                 await page.locator('#commitTransform').click()
                 await page.wait_for_function("document.querySelector('#nodeCount')?.textContent==='3'",timeout=9000)
                 await page.wait_for_function("document.querySelector('#syncState')?.textContent?.startsWith('Saved to database')",timeout=9000)
                 result=request(base,f'/api/projects/{pid}')
                 assert len(result['nodes'])==3 and len(result['edges'])==1
-                assert result['edges'][0]['citation']=='Mock legal registry record'
+                assert result['edges'][0]['citation']==citation
                 assert result['edges'][0]['confidence']=='Unverified'
+                if corporate_structure:
+                    assert result['edges'][0]['label'] == finding['relation']
+                    assert any(node['externalId'] == finding['externalId'] for node in result['nodes'])
                 assert lookups and not errors,errors
                 await browser.close()
             print('PASS Transform Hub: catalog, typed selection, reviewed import, original citation, no automatic graph writes')
@@ -138,3 +154,4 @@ async def run():
 
 if __name__=='__main__':
     asyncio.run(run())
+    asyncio.run(run(corporate_structure=True))

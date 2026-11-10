@@ -635,7 +635,8 @@ def transform_hub_applicability(project_id: str, db: Session = Depends(get_db)):
     project = require_project(db, project_id)
     nodes = db.query(Node).filter(Node.project_id == project_id).all()
     snapshot = transform_hub.project_applicability([
-        {'id': node.id, 'type': node.type, 'label': node.label} for node in nodes
+        {'id': node.id, 'type': node.type, 'label': node.label, 'externalId': node.external_id}
+        for node in nodes
     ])
     return {'projectId': project_id, 'projectVersion': project.version,
             'transforms': snapshot, 'countMeaning': 'Validated input format only, not provider result availability'}
@@ -652,9 +653,11 @@ async def run_installed_transform(project_id: str, payload: transform_hub.HubExe
     if node is None:
         raise HTTPException(404, 'Entity not found in this investigation')
     original_label, original_type = node.label, node.type
+    original_external_id, node_id = node.external_id, node.id
+    db.rollback()  # End the read transaction before contacting an external provider.
     result = await transform_hub.execute(payload.transformId, original_type, original_label,
-                                          project_id=project_id, node_id=node.id,
-                                          allow_paid=payload.allowPaid)
+                                          project_id=project_id, node_id=node_id,
+                                          allow_paid=payload.allowPaid, external_id=original_external_id)
     # Permissions and graph revision can change while a remote provider is queried.
     # Discard the returned results rather than exposing data after revocation.
     db.expire_all()
@@ -667,7 +670,8 @@ async def run_installed_transform(project_id: str, payload: transform_hub.HubExe
     current = db.get(Project, project_id)
     current_node = db.get(Node, (project_id, payload.nodeId))
     if (current is None or current.version != payload.projectVersion or current_node is None or
-            current_node.label != original_label or current_node.type != original_type):
+            current_node.label != original_label or current_node.type != original_type or
+            current_node.external_id != original_external_id):
         raise HTTPException(409, 'Investigation changed during the provider lookup; rerun after refreshing')
     db.add(AuditEvent(operation='transform_hub_lookup', project_id=project_id,
                       details=f'transform={payload.transformId} findings={result["findingCount"]}'))
@@ -848,7 +852,8 @@ async def execute_visual_workflow(project_id: str, workflow_id: str,
         raise HTTPException(404, 'Starting entity not found')
     if seed.type != flow.seed_type:
         raise HTTPException(422, 'Starting entity type does not match workflow')
-    captured = {'projectId': project_id, 'id': seed.id, 'label': seed.label, 'type': seed.type}
+    captured = {'projectId': project_id, 'id': seed.id, 'label': seed.label, 'type': seed.type,
+                'externalId': seed.external_id}
     revision = flow.version
     definition = {'name': flow.name, 'seedType': flow.seed_type, 'steps': flow.steps}
     actor_id = getattr(request.state, 'access_user_id', None) if access_mode() == 'users' else None
@@ -864,8 +869,10 @@ async def execute_visual_workflow(project_id: str, workflow_id: str,
         current_flow = db.get(VisualWorkflow, workflow_id)
         if (current is None or current.version != payload.projectVersion
                 or node is None or node.label != captured['label'] or node.type != captured['type']
+                or node.external_id != captured['externalId']
                 or current_flow is None or current_flow.version != revision):
             raise HTTPException(409, 'Graph or workflow changed during execution; discard results and retry')
+        db.rollback()  # The guard only reads; release its snapshot before provider calls.
     guard()
     result = await visual_workflows.execute(definition, seed=captured, guard=guard)
     guard()

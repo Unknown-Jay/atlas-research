@@ -202,7 +202,7 @@ function showTransformRows(rows,info){
  if(!transformState.rows.length){root.append(make('div','transformnote','No supported relationships were found. Nothing was imported.'));$('commitTransform').disabled=true;return}
  for(const [i,r] of transformState.rows.entries()){
   const label=make('label','transformitem'),check=document.createElement('input');
-  check.type='checkbox';check.checked=true;check.dataset.row=String(i);
+  check.type='checkbox';check.checked=!transformState.requireSelection;check.dataset.row=String(i);
   check.addEventListener('change',()=>{$('commitTransform').disabled=!root.querySelector('input[type=checkbox]:checked')});
   const wrap=make('span');
   wrap.append(make('strong','',`${r.relation} → ${r.label}`),
@@ -215,7 +215,7 @@ function showTransformRows(rows,info){
   }
   label.append(check,wrap);root.append(label);
  }
- $('commitTransform').disabled=false;
+ $('commitTransform').disabled=!!transformState.requireSelection;
 }
 function importReviewed(){const s=transformState;if(!s||!Array.isArray(s.rows))return;if(s.projectId!==undefined&&s.projectId!==activeProjectId){toast('Investigation changed during review. Rerun the lookup.');closeTransform();return;}const chosen=[...$('transformBody').querySelectorAll('input[type=checkbox]:checked')].map(el=>s.rows[Number(el.dataset.row)]).filter(Boolean);if(!chosen.length)return;
  if(project.nodes.length+chosen.length>2000||project.edges.length+chosen.length>8000){toast('Project size limit exceeded');return}

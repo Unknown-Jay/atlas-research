@@ -133,7 +133,8 @@ hubRun.onclick=async()=>{
      allowPaid:!!hubPaid.checked&&['billable','optional-paid'].includes(manifest.cost)})});
   if(epoch!==hubEpoch||pid!==activeProjectId||hubOverlay.hidden)return;
   hubClose();
-  transformState={provider:result.provider,nodeId:entityId,rows:[],kind:'transform-hub',transformId:manifest.id,sourceResult:result};
+  transformState={provider:result.provider,nodeId:entityId,rows:[],kind:'transform-hub',transformId:manifest.id,sourceResult:result,
+   requireSelection:manifest.id==='gleif_corporate_structure'};
   showTransform('Transform Hub · '+manifest.name,
    `Read-only result captured ${result.checkedAt}. Review source citations and individual findings before importing anything.`);
   showTransformRows(result.findings||[],result.notice||'Provider results are candidate leads, not attribution.');

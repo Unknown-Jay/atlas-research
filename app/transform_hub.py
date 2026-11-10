@@ -24,7 +24,7 @@ from . import official_documents_intelligence
 from . import conflict_event_intelligence
 from . import political_violence_intelligence
 from . import humanitarian_indicators
-from . import blockchain_intelligence
+from . import blockchain_intelligence, corporate_ownership
 
 
 class HubExecutionRequest(BaseModel):
@@ -73,6 +73,10 @@ class InstalledAdapter:
 
 async def _public(provider: str, value: str, _context: TransformContext) -> dict:
     return await intelligence_sources.inspect(provider, value)
+
+
+async def _corporate_structure(lei: str, _context: TransformContext) -> dict:
+    return await corporate_ownership.inspect(lei)
 
 
 async def _infra(provider: str, value: str, _context: TransformContext) -> dict:
@@ -408,6 +412,9 @@ _built_in(TransformManifest('ripestat', 'RIPEstat routing', 'ripestat',
 _built_in(TransformManifest('gleif', 'GLEIF legal entities', 'gleif',
     'Legal entity name search; compare LEI and jurisdiction before any merge.', ('Organization',),
     ('Organization',)), _wrapper(_public, 'gleif'))
+_built_in(TransformManifest(corporate_ownership.TRANSFORM_ID, 'GLEIF corporate structure', 'gleif',
+    'Reported direct and ultimate accounting consolidating parents for a saved LEI.',
+    ('Organization',), ('Organization',)), _corporate_structure)
 _built_in(TransformManifest('bluesky', 'Bluesky public account', 'bluesky',
     'Exact public account handle, not real-world identity.', ('Username',),
     ('Website',)), _wrapper(_public, 'bluesky'))
@@ -527,7 +534,7 @@ _MASTODON_ACCOUNT_RE = re.compile(r'@?([A-Za-z0-9_]{1,64})@([A-Za-z0-9.-]+)\Z')
 
 
 
-def applicability(manifest: TransformManifest, entity_type: str, label: object) -> tuple[str, str]:
+def applicability(manifest: TransformManifest, entity_type: str, label: object, *, external_id: object = '') -> tuple[str, str]:
     """Return (ready|needs_review|invalid, explanation), never provider results.
 
     Provider-specific formats are checked first; ambiguous Dataset/Place values
@@ -539,6 +546,12 @@ def applicability(manifest: TransformManifest, entity_type: str, label: object) 
         return 'invalid', 'Empty, oversized, or unsafe entity label'
     value = label.strip()
     identity = manifest.id
+    if identity == corporate_ownership.TRANSFORM_ID:
+        try:
+            corporate_ownership.input_lei(value, external_id)
+        except HTTPException as exc:
+            return 'invalid', exc.detail
+        return 'ready', 'LEI checksum validated; verify that the LEI identifies the selected entity'
     if identity in {'bitcoin_address_snapshot', 'bitcoin_transaction_detail', 'ethereum_address_snapshot'}:
         checker = {'bitcoin_address_snapshot': blockchain_intelligence.btc_address,
                    'bitcoin_transaction_detail': blockchain_intelligence.btc_txid,
@@ -643,7 +656,7 @@ def project_applicability(nodes: list[dict]) -> dict:
         for node in nodes:
             if node['type'] not in spec.input_types:
                 continue
-            status, reason = applicability(spec, node['type'], node['label'])
+            status, reason = applicability(spec, node['type'], node['label'], external_id=node.get('externalId'))
             if status == 'ready':
                 ready.append({'id': node['id'], 'type': node['type'], 'label': node['label'], 'reason': reason})
             elif status == 'needs_review':
@@ -735,7 +748,7 @@ def normalize_result(manifest: TransformManifest, raw: dict, subject: str) -> di
 
 
 async def execute(transform_id: str, entity_type: str, label: str,
-                  *, project_id: str, node_id: str, allow_paid: bool = False) -> dict:
+                  *, project_id: str, node_id: str, allow_paid: bool = False, external_id: str = '') -> dict:
     adapter = ADAPTERS.get(transform_id)
     if adapter is None:
         raise HTTPException(404, 'Unknown installed transform')
@@ -752,7 +765,7 @@ async def execute(transform_id: str, entity_type: str, label: str,
     if not configured:
         raise HTTPException(503, reason)
     # For an available provider, format and subtype validation remains mandatory.
-    state, explanation = applicability(manifest, entity_type, label)
+    state, explanation = applicability(manifest, entity_type, label, external_id=external_id)
     # Country-scoped providers already resolve/validate country identifiers in
     # their adapters. Preserve the conservative catalogue status 'needs_review',
     # but permit a deliberately selected Place label to reach that provider.
@@ -779,5 +792,8 @@ async def execute(transform_id: str, entity_type: str, label: str,
     provider_usage.reserve(manifest.provider)
     context = TransformContext(project_id=project_id, node_id=node_id,
                                entity_type=entity_type, allow_paid=allow_paid)
-    raw = await adapter.lookup(label.strip(), context=context)
+    value = label.strip()
+    if transform_id == corporate_ownership.TRANSFORM_ID:
+        value = corporate_ownership.input_lei(value, external_id)
+    raw = await adapter.lookup(value, context=context)
     return normalize_result(manifest, raw, label.strip())
