@@ -64,6 +64,10 @@ function hubRenderMatches(){
   const preview=eligibility.reviewNodes.slice(0,3).map(n=>`${n.label}: ${n.reason}`).join(' | ');
   $('atlasHubMatches').textContent+=' Needs review: '+preview;
  }
+ if(eligibility.invalidExamples?.length){
+  const rejected=eligibility.invalidExamples.slice(0,3).map(n=>`${n.label}: ${n.reason}`).join(' | ');
+  $('atlasHubMatches').textContent+=' Rejected examples: '+rejected;
+ }
  $('atlasHubDetails').textContent=`${spec.provider} · inputs: ${spec.inputTypes.join(', ')} · outputs: ${spec.outputTypes.join(', ')} · ${spec.description}`;
  hubPaidRow.hidden=!['billable','optional-paid'].includes(spec.cost);
  hubPaid.checked=false;
