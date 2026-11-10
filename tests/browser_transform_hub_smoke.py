@@ -106,8 +106,14 @@ async def run():
                 await page.locator('.atlas-menu-button').filter(has_text='Research').click()
                 await page.get_by_role('menuitem',name='Transform Hub · installed adapters').click()
                 await page.locator('#atlasTransformHub').wait_for(state='visible',timeout=9000)
+                # v0.36.5: the full catalogue is visible before a node is chosen.
+                # The compatible-node selector only appears after choosing a transform.
+                await page.locator('#atlasHubCategory').wait_for(state='visible')
+                await page.locator('#atlasHubAvailable').get_by_role(
+                    'button', name='GLEIF legal entities', exact=False
+                ).click()
+                await page.locator('#atlasHubNode').wait_for(state='visible')
                 await page.locator('#atlasHubNode').select_option('company')
-                await page.locator('#atlasHubAvailable').get_by_role('button',name='GLEIF legal entities',exact=False).click()
                 assert not await page.locator('#atlasHubRun').is_disabled()
                 await page.locator('#atlasHubRun').click()
                 await page.locator('#transformTitle').get_by_text('Transform Hub',exact=False).wait_for(timeout=9000)

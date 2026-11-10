@@ -6,70 +6,91 @@ hubOverlay.className='atlas-transform-hub-backdrop';
 hubOverlay.hidden=true;
 hubOverlay.innerHTML=`<section class="atlas-transform-hub-dialog" role="dialog" aria-modal="true" aria-labelledby="atlasHubHeading">
  <header class="atlas-transform-hub-head"><div><span class="atlas-transform-hub-eyebrow">ATLAS / INTELLIGENCE ENGINE</span><h2 id="atlasHubHeading">Transform Hub</h2></div><button type="button" id="atlasHubClose" aria-label="Close Transform Hub">×</button></header>
- <p class="fineprint">Run a reviewed, server-installed transform on a saved investigation entity. Credentials stay on the server. Findings require explicit analyst review before graph import.</p>
- <label class="formlabel" for="atlasHubNode">Saved source entity</label>
- <select class="input" id="atlasHubNode"></select>
- <label class="formlabel" for="atlasHubFilter">Find a transform</label>
- <input class="input" id="atlasHubFilter" placeholder="Filter provider or capability…" maxlength="100" autocomplete="off" />
+ <p class="fineprint">Browse all installed transforms, including those with no matching saved entities. Select a category and a transform, then choose a compatible investigation data point. Findings require explicit analyst review.</p>
+ <label class="formlabel" for="atlasHubCategory">Use-case category</label>
+ <select class="input" id="atlasHubCategory"></select>
+ <label class="formlabel" for="atlasHubFilter">Find any installed transform</label>
+ <input class="input" id="atlasHubFilter" placeholder="Search tools, providers, or capabilities…" maxlength="100" autocomplete="off" />
  <div id="atlasHubAvailable" class="atlas-transform-hub-list" aria-live="polite"></div>
- <div class="atlas-transform-hub-choice" id="atlasHubChoice" hidden>
+ <div id="atlasHubChoice" class="atlas-transform-hub-choice" hidden>
   <div id="atlasHubDetails" class="fineprint"></div>
+  <label class="formlabel" for="atlasHubNode">Compatible investigation data points</label>
+  <select class="input" id="atlasHubNode"></select>
+  <p id="atlasHubMatches" class="fineprint"></p>
   <label id="atlasHubPaidRow" class="atlas-transform-hub-paid" hidden><input type="checkbox" id="atlasHubPaid" /> I explicitly authorize a credit-using lookup. The Atlas owner must also enable billable lookups.</label>
  </div>
  <p id="atlasHubStatus" class="atlas-transform-hub-status" role="status" aria-live="polite"></p>
  <footer class="formactions"><button type="button" class="button quiet" id="atlasHubCancel">Close</button><button type="button" class="button primary" id="atlasHubRun" disabled>Review public findings</button></footer>
 </section>`;
 document.body.append(hubOverlay);
-const hubNode=$('atlasHubNode'),hubFilter=$('atlasHubFilter'),hubList=$('atlasHubAvailable');
+const hubNode=$('atlasHubNode'),hubFilter=$('atlasHubFilter'),hubList=$('atlasHubAvailable'),hubCategory=$('atlasHubCategory');
 const hubStatus=$('atlasHubStatus'),hubRun=$('atlasHubRun'),hubChoice=$('atlasHubChoice');
 const hubPaid=$('atlasHubPaid'),hubPaidRow=$('atlasHubPaidRow');
-let hubManifests=[],hubSelectedId=null,hubBusy=false,hubEpoch=0;
+let hubManifests=[],hubSelectedId=null,hubBusy=false,hubEpoch=0,hubPreferredNode=null;
 function hubMessage(message){hubStatus.textContent=message||''}
 function hubClose(){hubOverlay.hidden=true;hubEpoch++;hubBusy=false;hubRun.disabled=true}
 $('atlasHubClose').onclick=hubClose;$('atlasHubCancel').onclick=hubClose;
 hubOverlay.addEventListener('pointerdown',ev=>{if(ev.target===hubOverlay)hubClose()});
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&!hubOverlay.hidden){hubClose();ev.stopImmediatePropagation()}},true);
 function hubSelectedNode(){return project.nodes.find(n=>n.id===hubNode.value)}
+function hubUpdateRun(){
+ const spec=hubManifests.find(m=>m.id===hubSelectedId);
+ hubRun.disabled=hubBusy||!spec||!spec.available||!hubSelectedNode()||(spec.cost==='billable'&&!hubPaid.checked);
+}
+function hubRenderMatches(){
+ const spec=hubManifests.find(m=>m.id===hubSelectedId);
+ hubNode.replaceChildren();hubChoice.hidden=!spec;
+ if(!spec){hubUpdateRun();return}
+ const matches=project.nodes.filter(n=>spec.inputTypes.includes(n.type));
+ for(const node of matches){hubNode.add(new Option(`${node.label} · ${node.type}`,node.id))}
+ if(hubPreferredNode&&matches.some(n=>n.id===hubPreferredNode))hubNode.value=hubPreferredNode;
+ $('atlasHubMatches').textContent=matches.length
+  ? `${matches.length} compatible saved data point(s). Select one to run this transform.`
+  : 'No compatible data points in this investigation. This transform remains available in the catalogue.';
+ $('atlasHubDetails').textContent=`${spec.provider} · inputs: ${spec.inputTypes.join(', ')} · outputs: ${spec.outputTypes.join(', ')} · ${spec.description}`;
+ hubPaidRow.hidden=!['billable','optional-paid'].includes(spec.cost);
+ hubPaid.checked=false;
+ hubUpdateRun();
+}
 function hubRender(){
- const node=hubSelectedNode(),filter=hubFilter.value.trim().toLowerCase();
- hubList.replaceChildren();hubSelectedId=null;hubChoice.hidden=true;hubRun.disabled=true;
- if(!node){hubMessage('Choose a saved entity first.');return}
- const options=hubManifests.filter(m=>m.inputTypes.includes(node.type)&&
-   (m.name+' '+m.provider+' '+m.description).toLowerCase().includes(filter));
- if(!options.length){hubList.append(make('p','fineprint','No installed transform supports this entity and filter.'));return}
+ const filter=hubFilter.value.trim().toLowerCase(),category=hubCategory.value;
+ hubList.replaceChildren();
+ const options=hubManifests.filter(m=>(!category||(m.categories||[]).includes(category))&&
+   (m.name+' '+m.provider+' '+m.description+' '+m.id).toLowerCase().includes(filter));
+ if(!options.length)hubList.append(make('p','fineprint','No installed transforms match this search or category.'));
  for(const spec of options){
   const button=make('button','atlas-transform-hub-item');button.type='button';
-  button.disabled=!spec.available;
   const description=make('span','atlas-transform-hub-item-body');
   description.append(make('strong','',spec.name),make('small','',spec.description));
-  const chip=make('span','atlas-transform-hub-cost',spec.available?spec.cost:(spec.unavailableReason||'Unavailable'));
+  const count=project.nodes.filter(n=>spec.inputTypes.includes(n.type)).length;
+  const chip=make('span','atlas-transform-hub-cost',`${count} matches · ${spec.available?spec.cost:(spec.unavailableReason||'Unavailable')}`);
   button.append(description,chip);
-  button.onclick=()=>{
-   hubSelectedId=spec.id;
-   for(const sibling of hubList.querySelectorAll('button'))sibling.classList.toggle('chosen',sibling===button);
-   hubChoice.hidden=false;hubPaid.checked=false;
-   hubPaidRow.hidden=!['billable','optional-paid'].includes(spec.cost);
-   $('atlasHubDetails').textContent=`${spec.provider} · inputs: ${spec.inputTypes.join(', ')} · outputs: ${spec.outputTypes.join(', ')}. ${spec.cost==='billable'?'Credits may be consumed.':spec.cost==='optional-paid'?'Basic lookup is not billed; optional intelligence may use credits.':'Lookup uses an approved public provider.'}`;
-   hubRun.disabled=hubBusy || spec.cost==='billable';hubMessage('Review this transform and its possible provider costs before running.');
-  };
+  button.classList.toggle('chosen',hubSelectedId===spec.id);
+  // Unavailable transforms must remain selectable for discovery.
+  button.onclick=()=>{hubSelectedId=spec.id;hubRender();hubRenderMatches();hubMessage(spec.available?'Choose a compatible entity to run this transform.':(spec.unavailableReason||'Provider unavailable'))};
   hubList.append(button);
  }
+ if(!hubManifests.some(m=>m.id===hubSelectedId)){hubSelectedId=null;hubChoice.hidden=true}
+ hubUpdateRun();
 }
-hubPaid.onchange=()=>{const m=hubManifests.find(x=>x.id===hubSelectedId);hubRun.disabled=hubBusy||!m||(m.cost==='billable'&&!hubPaid.checked)};
-hubNode.onchange=()=>{hubMessage('');hubRender()};hubFilter.oninput=hubRender;
+hubPaid.onchange=hubUpdateRun;hubNode.onchange=()=>{hubPreferredNode=hubNode.value;hubUpdateRun()};
+hubFilter.oninput=hubRender;hubCategory.onchange=hubRender;
 async function hubOpen(entityId=null){
  if(!activeProjectId||!serverReady){toast('Open a saved investigation first');return}
- const epoch=++hubEpoch, pid=activeProjectId;
- hubOverlay.hidden=false;hubFilter.value='';hubPaid.checked=false;hubMessage('Loading server-installed transform manifests…');
+ const epoch=++hubEpoch,pid=activeProjectId;
+ hubOverlay.hidden=false;hubFilter.value='';hubPaid.checked=false;hubSelectedId=null;
+ hubPreferredNode=entityId||(selected?.kind==='node'?selected.id:null);
+ hubMessage('Loading server-installed transform catalogue…');
+ hubCategory.replaceChildren();hubCategory.add(new Option('All use cases',''));
  hubNode.replaceChildren();hubList.replaceChildren();hubChoice.hidden=true;hubRun.disabled=true;
- for(const node of project.nodes){const option=new Option(`${node.label} · ${node.type}`,node.id);hubNode.add(option)}
- if(entityId&&project.nodes.some(n=>n.id===entityId))hubNode.value=entityId;
- else if(selected?.kind==='node')hubNode.value=selected.id;
  try{
   const response=await api('/api/transforms/hub');
   if(epoch!==hubEpoch||hubOverlay.hidden||pid!==activeProjectId)return;
-  hubManifests=response.transforms||[];hubMessage(`${hubManifests.length} reviewed transforms installed. Disabled or unconfigured adapters cannot be run.`);hubRender();
- }catch(err){if(epoch===hubEpoch)hubMessage('Unable to load transform catalog: '+err.message)}
+  hubManifests=response.transforms||[];
+  for(const category of response.categories||[])hubCategory.add(new Option(category.name,category.id));
+  hubMessage(`${hubManifests.length} installed transforms; all remain visible even without compatible data points.`);
+  hubRender();
+ }catch(err){if(epoch===hubEpoch)hubMessage('Unable to load transform catalogue: '+err.message)}
 }
 hubRun.onclick=async()=>{
  const manifest=hubManifests.find(m=>m.id===hubSelectedId),node=hubSelectedNode();
@@ -85,10 +106,11 @@ hubRun.onclick=async()=>{
      allowPaid:!!hubPaid.checked&&['billable','optional-paid'].includes(manifest.cost)})});
   if(epoch!==hubEpoch||pid!==activeProjectId||hubOverlay.hidden)return;
   hubClose();
-  transformState={provider:result.provider,nodeId:entityId,rows:[],kind:'transform-hub'};
+  transformState={provider:result.provider,nodeId:entityId,rows:[],kind:'transform-hub',transformId:manifest.id,sourceResult:result};
   showTransform('Transform Hub · '+manifest.name,
    `Read-only result captured ${result.checkedAt}. Review source citations and individual findings before importing anything.`);
   showTransformRows(result.findings||[],result.notice||'Provider results are candidate leads, not attribution.');
+  if(['bitcoin_address_snapshot','bitcoin_transaction_detail','ethereum_address_snapshot'].includes(manifest.id))hubAttachBlockchainReview();
  }catch(err){if(epoch===hubEpoch)hubMessage('Lookup was not completed: '+err.message)}
  finally{if(epoch===hubEpoch){hubBusy=false;hubPaid.onchange()}}
 };
@@ -102,3 +124,50 @@ renderDetails=function(){
  const row=make('div','actionrow'),button=make('button','button quiet','Transform Hub · '+node.type);
  button.type='button';button.onclick=()=>void hubOpen(node.id);row.append(button);$('details').append(row);
 };
+
+// v0.36.5 — optional explicit, read-only handoff before existing analyst import.
+function hubAttachBlockchainReview(){
+ const state=transformState;if(!state||!state.sourceResult)return;
+ const root=$('transformBody'),holder=make('section','atlas-blockchain-handoff');
+ const title=make('strong','','Blockchain evidence acknowledgement');
+ const note=make('p','fineprint','Select up to 12 findings above and acknowledge each selected source. This prepares an unverified review packet; it does not submit an approval or modify the graph.');
+ const acks=make('div','atlas-blockchain-acks');
+ const button=make('button','button quiet','Prepare acknowledged review packet');button.type='button';
+ const message=make('p','fineprint','');
+ const refresh=()=>{
+  acks.replaceChildren();
+  const boxes=[...root.querySelectorAll('.transformitem input[type=checkbox]:checked')];
+  for(const box of boxes.slice(0,12)){
+   const row=state.rows[Number(box.dataset.row)];if(!row)continue;
+   const label=make('label','atlas-blockchain-ack'),check=document.createElement('input');
+   check.type='checkbox';check.dataset.evidenceId=row.externalId||'';
+   label.append(check,make('span','',`I inspected the source for ${row.label}`));acks.append(label);
+  }
+  button.disabled=boxes.length===0||boxes.length>12||boxes.some(b=>!state.rows[Number(b.dataset.row)]?.externalId);
+  message.textContent=boxes.length>12?'Select no more than 12 blockchain findings.':'';
+ };
+ for(const box of root.querySelectorAll('.transformitem input[type=checkbox]'))box.addEventListener('change',refresh);
+ button.onclick=async()=>{
+  const current=transformState;
+  if(current!==state||!activeProjectId||!state.nodeId)return;
+  const selected=[...root.querySelectorAll('.transformitem input[type=checkbox]:checked')].map(b=>state.rows[Number(b.dataset.row)]?.externalId);
+  const acknowledged=[...acks.querySelectorAll('input:checked')].map(b=>b.dataset.evidenceId);
+  if(!selected.length||selected.length>12||selected.some(v=>!v)||acknowledged.length!==selected.length){message.textContent='Explicitly acknowledge every selected finding.';return}
+  const pid=activeProjectId;button.disabled=true;message.textContent='Preparing read-only handoff…';
+  try{
+   await settleWrites();
+   if(transformState!==state||activeProjectId!==pid)return;
+   const response=await api(`/api/projects/${encodeURIComponent(pid)}/transforms/blockchain/review-handoff`,{
+    method:'POST',body:JSON.stringify({transformId:state.transformId,nodeId:state.nodeId,
+     projectVersion:serverVersion,result:state.sourceResult,selectedIds:selected,acknowledgedIds:acknowledged})});
+   if(transformState!==state||activeProjectId!==pid)return;
+   message.textContent=`Handoff prepared · SHA-256 ${response.sha256}. No graph changes. Review the selected findings and use existing analyst import controls only if you decide to import.`;
+   const copy=make('button','button quiet','Copy review packet JSON');copy.type='button';
+   copy.onclick=()=>navigator.clipboard?.writeText(JSON.stringify(response,null,2)).then(()=>toast('Review packet copied')).catch(()=>toast('Clipboard unavailable'));
+   holder.querySelector('.atlas-blockchain-copy')?.remove();
+   const wrap=make('div','atlas-blockchain-copy');wrap.append(copy);holder.append(wrap);
+  }catch(err){message.textContent='Review packet not prepared: '+err.message}
+  finally{button.disabled=false}
+ };
+ holder.append(title,note,acks,button,message);root.append(holder);refresh();
+}

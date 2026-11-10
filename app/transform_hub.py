@@ -466,6 +466,51 @@ def availability(adapter: InstalledAdapter) -> tuple[bool, bool, str]:
     return enabled, configured, reason
 
 
+# Stable discovery taxonomy; categories are independent of per-investigation applicability.
+HUB_CATEGORIES = (
+    ('blockchain', 'Blockchain & Transactions'),
+    ('identity', 'People, Identity & Contacts'),
+    ('organizations', 'Companies & Organizations'),
+    ('domains', 'Domains & Web'),
+    ('infrastructure', 'Infrastructure & Cyber'),
+    ('social', 'Social & Digital Footprints'),
+    ('geospatial', 'Geospatial & Locations'),
+    ('conflict', 'Conflict & Humanitarian'),
+    ('history', 'Historical & Temporal'),
+    ('evidence', 'Evidence & Investigations'),
+)
+
+
+def hub_categories(manifest: TransformManifest) -> list[str]:
+    """Deterministic use-case groupings for *all* server-installed adapters."""
+    name = (manifest.id + ' ' + manifest.provider).lower()
+    types = set(manifest.input_types)
+    groups = set()
+    if any(word in name for word in ('bitcoin', 'ethereum', 'etherscan')):
+        groups.add('blockchain')
+    if types & {'Person', 'Phone', 'Email'} or any(word in name for word in ('hunter', 'twilio')):
+        groups.add('identity')
+    if 'Organization' in types or any(word in name for word in ('opencorporates', 'gleif', 'sanctions')):
+        groups.add('organizations')
+    if types & {'Domain', 'Website'} or any(word in name for word in ('wayback', 'commoncrawl')):
+        groups.add('domains')
+    if 'IP Address' in types or any(word in name for word in ('shodan', 'censys', 'greynoise', 'rpki', 'spiderfoot', 'virustotal', 'otx', 'abuseipdb')):
+        groups.add('infrastructure')
+    if 'Username' in types or any(word in name for word in ('github', 'gitlab', 'bluesky', 'mastodon')):
+        groups.add('social')
+    if 'Place' in types:
+        groups.add('geospatial')
+    if any(word in name for word in ('ucdp', 'acled', 'gdelt', 'gtd', 'hdx', 'unhcr', 'reliefweb', 'worldbank', 'un_digital')):
+        groups.add('conflict')
+    if any(word in name for word in ('histor', 'chronolog', 'timeline', 'wayback', 'commoncrawl', 'issuance')):
+        groups.add('history')
+    if types & {'Dataset', 'Document', 'Event'}:
+        groups.add('evidence')
+    if not groups:
+        groups.add('evidence')
+    return [key for key, _ in HUB_CATEGORIES if key in groups]
+
+
 def catalog() -> dict:
     items = []
     for adapter in ADAPTERS.values():
@@ -476,8 +521,10 @@ def catalog() -> dict:
                       'outputTypes': list(m.output_types), 'cost': m.cost,
                       'requiresCredentials': bool(m.secrets), 'enabled': enabled,
                       'configured': configured, 'available': enabled and configured and not reason,
-                      'unavailableReason': reason, 'reviewRequired': True})
-    return {'version': 1, 'execution': 'server-installed-only', 'transforms': items,
+                      'unavailableReason': reason, 'reviewRequired': True,
+                      'categories': hub_categories(m)})
+    return {'version': 2, 'execution': 'server-installed-only', 'transforms': items,
+            'categories': [{'id': key, 'name': label} for key, label in HUB_CATEGORIES],
             'usage': provider_usage.summary(providers={a.manifest.provider for a in ADAPTERS.values()}),
             'notice': 'Findings are candidates; no graph changes occur until an analyst reviews and imports them.'}
 
