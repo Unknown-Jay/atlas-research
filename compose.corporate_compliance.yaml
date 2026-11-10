@@ -1,9 +1,16 @@
 # v0.34.4 optional corporate/compliance credentials.
 # Keep the actual tokens in private .env; never commit secrets.
 # Include compose.provider_usage.yaml for global request-attempt limits.
+x-atlas-financial-monitoring: &atlas-financial-monitoring
+  ATLAS_OPENSANCTIONS_API_KEY: ${ATLAS_OPENSANCTIONS_API_KEY:-}
+  ATLAS_ALLOW_BILLABLE_LOOKUPS: ${ATLAS_ALLOW_BILLABLE_LOOKUPS:-0}
+  ATLAS_ALLOW_RECURRING_SANCTIONS_LOOKUPS: ${ATLAS_ALLOW_RECURRING_SANCTIONS_LOOKUPS:-0}
+  ATLAS_DISABLED_CONNECTORS: ${ATLAS_DISABLED_CONNECTORS:-}
+
 services:
   web:
     environment:
       ATLAS_OPENCORPORATES_API_TOKEN: ${ATLAS_OPENCORPORATES_API_TOKEN:-}
-      ATLAS_OPENSANCTIONS_API_KEY: ${ATLAS_OPENSANCTIONS_API_KEY:-}
-      ATLAS_ALLOW_BILLABLE_LOOKUPS: ${ATLAS_ALLOW_BILLABLE_LOOKUPS:-0}
+      <<: *atlas-financial-monitoring
+  worker:
+    environment: *atlas-financial-monitoring
