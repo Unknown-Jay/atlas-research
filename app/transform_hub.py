@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from typing import Awaitable, Callable, Protocol
 from urllib.parse import urlsplit
 import os
+import re
+import ipaddress
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
@@ -511,6 +513,128 @@ def hub_categories(manifest: TransformManifest) -> list[str]:
     return [key for key, _ in HUB_CATEGORIES if key in groups]
 
 
+# v0.36.6: conservative, network-free applicability checks. A matching *type*
+# is only a candidate; it is never proof that a provider can accept a label.
+# These checks do not contact providers or promise that a lookup will return data.
+_DOMAIN_RE = re.compile(r'(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}', re.I)
+_EMAIL_RE = re.compile(r'^[^\s@]+@[^\s@]+\.[^\s@]+$')
+_HANDLE_RE = re.compile(r'^[a-zA-Z0-9_][a-zA-Z0-9_.-]{1,79}$')
+_HEX64_RE = re.compile(r'^[0-9a-fA-F]{64}$')
+
+
+def applicability(manifest: TransformManifest, entity_type: str, label: object) -> tuple[str, str]:
+    """Return (ready|needs_review|invalid, explanation), never provider results.
+
+    Provider-specific formats are checked first; ambiguous Dataset/Place values
+    do not become runnable matches merely by sharing a broad entity type.
+    """
+    if entity_type not in manifest.input_types:
+        return 'invalid', 'Entity type is not accepted by this transform'
+    if not isinstance(label, str) or not 1 <= len(label.strip()) <= 130 or any(ord(c) < 32 for c in label):
+        return 'invalid', 'Empty, oversized, or unsafe entity label'
+    value = label.strip()
+    identity = manifest.id
+    if identity in {'bitcoin_address_snapshot', 'bitcoin_transaction_detail', 'ethereum_address_snapshot'}:
+        checker = {'bitcoin_address_snapshot': blockchain_intelligence.btc_address,
+                   'bitcoin_transaction_detail': blockchain_intelligence.btc_txid,
+                   'ethereum_address_snapshot': blockchain_intelligence.eth_address}[identity]
+        try:
+            checker(value)
+        except HTTPException:
+            return 'invalid', 'Expected a validated, explicitly chain-prefixed identifier'
+        return 'ready', 'Chain identifier format validated; on-chain identity is not attributed'
+    if identity == 'censys_certificate':
+        if not _HEX64_RE.fullmatch(value.removeprefix('SHA256:').strip()):
+            return 'invalid', 'Requires a SHA-256 certificate fingerprint, not a generic Dataset'
+        return 'ready', 'Certificate fingerprint format validated'
+    if entity_type == 'Dataset':
+        if identity == 'ripestat':
+            return 'needs_review', 'Dataset value needs an explicit IP address or prefix; use a typed IP Address'
+        return 'needs_review', 'Dataset subtype is not established from the entity type alone'
+    if entity_type == 'IP Address':
+        try:
+            ip = ipaddress.ip_address(value)
+        except ValueError:
+            return 'invalid', 'Not a valid IP address'
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved:
+            return 'invalid', 'Provider lookup requires a publicly routable IP address'
+        if identity in {'shodan_host', 'shodan_internetdb'} and ip.version != 4:
+            return 'invalid', 'This provider only accepts IPv4 addresses'
+        return 'ready', 'Public IP format validated (not proof of a provider observation)'
+    if entity_type == 'Domain':
+        domain = value.rstrip('.').lower()
+        if not _DOMAIN_RE.fullmatch(domain):
+            return 'invalid', 'Expected a DNS domain without scheme, path, or wildcards'
+        return 'ready', 'Domain syntax validated (not a DNS existence check)'
+    if entity_type == 'Website':
+        try:
+            parsed = urlsplit(value)
+            if parsed.scheme not in {'http', 'https'} or not parsed.hostname or parsed.username or parsed.password:
+                raise ValueError()
+            if not _DOMAIN_RE.fullmatch(parsed.hostname):
+                raise ValueError()
+        except ValueError:
+            return 'invalid', 'Expected a public HTTP(S) URL with a valid domain'
+        return 'ready', 'Website URL format validated'
+    if entity_type == 'Email':
+        if not _EMAIL_RE.fullmatch(value):
+            return 'invalid', 'Not a valid-looking email address'
+        return 'ready', 'Email syntax validated; mailbox existence is not established'
+    if entity_type == 'Phone':
+        if not re.fullmatch(r'\+[1-9][0-9]{6,14}', value):
+            return 'invalid', 'Expected an international E.164 phone number'
+        return 'ready', 'E.164 syntax validated; number activity is not established'
+    if entity_type == 'Username':
+        if identity == 'mastodon':
+            if not re.fullmatch(r'@?[A-Za-z0-9_]{1,64}@[A-Za-z0-9.-]+', value):
+                return 'needs_review', 'Mastodon requires a user@instance handle with an explicit instance'
+            host = value.rsplit('@', 1)[-1]
+            if not _DOMAIN_RE.fullmatch(host):
+                return 'invalid', 'Invalid Mastodon instance domain'
+            return 'ready', 'Mastodon handle and instance format validated'
+        if not _HANDLE_RE.fullmatch(value):
+            return 'invalid', 'Username contains unsupported characters or is too short'
+        if identity == 'bluesky' and not _DOMAIN_RE.fullmatch(value):
+            return 'needs_review', 'Bluesky expects an account handle such as user.bsky.social'
+        return 'ready', 'Handle syntax validated; account existence is not established'
+    if entity_type == 'Place' and identity in {
+        'ucdp_one_sided_violence', 'ucdp_ged_country_events', 'acled_violence_against_civilians',
+        'acled_country_events', 'gtd_licensed_historical_archive', 'worldbank_structural_indicators',
+        'hdx_humanitarian_needs', 'unhcr_refugee_population'}:
+        return 'needs_review', 'Country code or canonical country identity must be checked for this provider'
+    if entity_type in {'Person','Organization','Place','Event','Document'}:
+        if len(value) < 3:
+            return 'invalid', 'Label is too short for a meaningful lookup'
+        return 'ready', 'Usable search label; a returned match is not confirmed identity'
+    return 'needs_review', 'No authoritative validator is installed for this input subtype'
+
+
+def project_applicability(nodes: list[dict]) -> dict:
+    """A bounded snapshot, built exclusively from the server's saved project nodes."""
+    if len(nodes) > 10000:
+        raise HTTPException(413, 'Investigation is too large for catalogue applicability snapshot')
+    output = {}
+    for adapter in ADAPTERS.values():
+        spec = adapter.manifest
+        ready, review, invalid = [], [], 0
+        for node in nodes:
+            if node['type'] not in spec.input_types:
+                continue
+            status, reason = applicability(spec, node['type'], node['label'])
+            if status == 'ready':
+                ready.append({'id': node['id'], 'type': node['type'], 'label': node['label'], 'reason': reason})
+            elif status == 'needs_review':
+                review.append({'id': node['id'], 'type': node['type'], 'label': node['label'], 'reason': reason})
+            else:
+                invalid += 1
+        enabled, configured, block = availability(adapter)
+        output[spec.id] = {'readyCount': len(ready), 'reviewCount': len(review),
+                           'invalidCount': invalid, 'readyNodes': ready, 'reviewNodes': review,
+                           'runnableCount': len(ready) if enabled and configured and not block else 0,
+                           'unavailableReason': block, 'configured': configured, 'enabled': enabled}
+    return output
+
+
 def catalog() -> dict:
     items = []
     for adapter in ADAPTERS.values():
@@ -593,11 +717,30 @@ async def execute(transform_id: str, entity_type: str, label: str,
         raise HTTPException(422, 'This transform does not accept this entity type')
     if not isinstance(label, str) or not 1 <= len(label.strip()) <= 130 or any(ord(c) < 32 for c in label):
         raise HTTPException(422, 'Invalid entity label for provider lookup')
+    # Preserve the existing provider availability contract before input eligibility:
+    # an unconfigured provider reports 503 without reserving usage or calling it.
     enabled, configured, reason = availability(adapter)
     if not enabled:
         raise HTTPException(403, reason)
     if not configured:
         raise HTTPException(503, reason)
+    # For an available provider, format and subtype validation remains mandatory.
+    state, explanation = applicability(manifest, entity_type, label)
+    # Country-scoped providers already resolve/validate country identifiers in
+    # their adapters. Preserve the conservative catalogue status 'needs_review',
+    # but permit a deliberately selected Place label to reach that provider.
+    # Other needs_review and all invalid inputs must never reach a provider.
+    country_review = (
+        state == 'needs_review' and entity_type == 'Place' and
+        transform_id in {
+            'ucdp_one_sided_violence', 'ucdp_ged_country_events',
+            'acled_violence_against_civilians', 'acled_country_events',
+            'gtd_licensed_historical_archive', 'worldbank_structural_indicators',
+            'hdx_humanitarian_needs', 'unhcr_refugee_population',
+        }
+    )
+    if state != 'ready' and not country_review:
+        raise HTTPException(422, 'Invalid transform input: ' + explanation)
     if manifest.cost == 'billable' and not allow_paid:
         raise HTTPException(422, 'Explicit confirmation is required for a billable transform')
     if allow_paid and manifest.cost not in {'billable', 'optional-paid'}:

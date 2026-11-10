@@ -26,27 +26,44 @@ document.body.append(hubOverlay);
 const hubNode=$('atlasHubNode'),hubFilter=$('atlasHubFilter'),hubList=$('atlasHubAvailable'),hubCategory=$('atlasHubCategory');
 const hubStatus=$('atlasHubStatus'),hubRun=$('atlasHubRun'),hubChoice=$('atlasHubChoice');
 const hubPaid=$('atlasHubPaid'),hubPaidRow=$('atlasHubPaidRow');
-let hubManifests=[],hubSelectedId=null,hubBusy=false,hubEpoch=0,hubPreferredNode=null;
+let hubManifests=[],hubSelectedId=null,hubBusy=false,hubEpoch=0,hubPreferredNode=null,hubApplicability={};
 function hubMessage(message){hubStatus.textContent=message||''}
 function hubClose(){hubOverlay.hidden=true;hubEpoch++;hubBusy=false;hubRun.disabled=true}
 $('atlasHubClose').onclick=hubClose;$('atlasHubCancel').onclick=hubClose;
 hubOverlay.addEventListener('pointerdown',ev=>{if(ev.target===hubOverlay)hubClose()});
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&!hubOverlay.hidden){hubClose();ev.stopImmediatePropagation()}},true);
 function hubSelectedNode(){return project.nodes.find(n=>n.id===hubNode.value)}
+function hubEligible(spec){return hubApplicability[spec?.id]||{readyNodes:[],reviewNodes:[],readyCount:0,reviewCount:0,runnableCount:0,invalidCount:0}}
+function hubSelectableNodes(spec){
+ const data=hubEligible(spec);
+ // A user must explicitly select review-required inputs; never include these
+ // in readyCount or runnableCount.
+ return [...data.readyNodes,...data.reviewNodes.filter(n=>n.type==='Place'&&[
+  'ucdp_one_sided_violence','ucdp_ged_country_events',
+  'acled_violence_against_civilians','acled_country_events',
+  'gtd_licensed_historical_archive','worldbank_structural_indicators',
+  'hdx_humanitarian_needs','unhcr_refugee_population'
+ ].includes(spec?.id))];
+}
 function hubUpdateRun(){
  const spec=hubManifests.find(m=>m.id===hubSelectedId);
- hubRun.disabled=hubBusy||!spec||!spec.available||!hubSelectedNode()||(spec.cost==='billable'&&!hubPaid.checked);
+ hubRun.disabled=hubBusy||!spec||!spec.available||!hubSelectableNodes(spec).some(n=>n.id===hubNode.value)||(spec.cost==='billable'&&!hubPaid.checked);
 }
 function hubRenderMatches(){
  const spec=hubManifests.find(m=>m.id===hubSelectedId);
  hubNode.replaceChildren();hubChoice.hidden=!spec;
  if(!spec){hubUpdateRun();return}
- const matches=project.nodes.filter(n=>spec.inputTypes.includes(n.type));
- for(const node of matches){hubNode.add(new Option(`${node.label} · ${node.type}`,node.id))}
+ const eligibility=hubEligible(spec),matches=hubSelectableNodes(spec);
+ for(const node of matches){
+  const reviewed=eligibility.reviewNodes.some(n=>n.id===node.id);
+  hubNode.add(new Option(`${node.label} · ${node.type}${reviewed?' · Verify country identity':''}`,node.id));
+ }
  if(hubPreferredNode&&matches.some(n=>n.id===hubPreferredNode))hubNode.value=hubPreferredNode;
- $('atlasHubMatches').textContent=matches.length
-  ? `${matches.length} compatible saved data point(s). Select one to run this transform.`
-  : 'No compatible data points in this investigation. This transform remains available in the catalogue.';
+ $('atlasHubMatches').textContent=`${eligibility.readyCount} format-validated input(s), ${eligibility.reviewCount} need verification, ${eligibility.invalidCount} rejected by input checks. ${eligibility.unavailableReason||''} Input validation does not guarantee provider results.`;
+ if(eligibility.reviewNodes.length){
+  const preview=eligibility.reviewNodes.slice(0,3).map(n=>`${n.label}: ${n.reason}`).join(' | ');
+  $('atlasHubMatches').textContent+=' Needs review: '+preview;
+ }
  $('atlasHubDetails').textContent=`${spec.provider} · inputs: ${spec.inputTypes.join(', ')} · outputs: ${spec.outputTypes.join(', ')} · ${spec.description}`;
  hubPaidRow.hidden=!['billable','optional-paid'].includes(spec.cost);
  hubPaid.checked=false;
@@ -62,8 +79,9 @@ function hubRender(){
   const button=make('button','atlas-transform-hub-item');button.type='button';
   const description=make('span','atlas-transform-hub-item-body');
   description.append(make('strong','',spec.name),make('small','',spec.description));
-  const count=project.nodes.filter(n=>spec.inputTypes.includes(n.type)).length;
-  const chip=make('span','atlas-transform-hub-cost',`${count} matches · ${spec.available?spec.cost:(spec.unavailableReason||'Unavailable')}`);
+  const eligible=hubEligible(spec);
+  const readiness=spec.available?'Provider configured':(spec.unavailableReason||'Provider unavailable');
+  const chip=make('span','atlas-transform-hub-cost',`${eligible.readyCount} valid · ${eligible.reviewCount} review · ${eligible.runnableCount} runnable · ${readiness}`);
   button.append(description,chip);
   button.classList.toggle('chosen',hubSelectedId===spec.id);
   // Unavailable transforms must remain selectable for discovery.
@@ -82,20 +100,25 @@ async function hubOpen(entityId=null){
  hubPreferredNode=entityId||(selected?.kind==='node'?selected.id:null);
  hubMessage('Loading server-installed transform catalogue…');
  hubCategory.replaceChildren();hubCategory.add(new Option('All use cases',''));
- hubNode.replaceChildren();hubList.replaceChildren();hubChoice.hidden=true;hubRun.disabled=true;
+ hubNode.replaceChildren();hubList.replaceChildren();hubChoice.hidden=true;hubRun.disabled=true;hubApplicability={};
  try{
   const response=await api('/api/transforms/hub');
+  const applicability=await api(`/api/projects/${encodeURIComponent(pid)}/transforms/hub/applicability`);
   if(epoch!==hubEpoch||hubOverlay.hidden||pid!==activeProjectId)return;
   hubManifests=response.transforms||[];
+  if(applicability.projectVersion!==serverVersion){hubMessage('Investigation changed. Reload the saved investigation and reopen the catalogue.');return}
+  hubApplicability=applicability.transforms||{};
   for(const category of response.categories||[])hubCategory.add(new Option(category.name,category.id));
-  hubMessage(`${hubManifests.length} installed transforms; all remain visible even without compatible data points.`);
+  hubMessage(`${hubManifests.length} installed transforms. Counts validate input formats, not the existence of provider results.`);
   hubRender();
  }catch(err){if(epoch===hubEpoch)hubMessage('Unable to load transform catalogue: '+err.message)}
 }
 hubRun.onclick=async()=>{
  const manifest=hubManifests.find(m=>m.id===hubSelectedId),node=hubSelectedNode();
- if(hubBusy||!manifest||!node||!manifest.available||!activeProjectId)return;
+ if(hubBusy||!manifest||!node||!manifest.available||!activeProjectId||!hubSelectableNodes(manifest).some(n=>n.id===node.id))return;
  if(manifest.cost==='billable'&&!hubPaid.checked){hubMessage('Confirm the credit-using lookup first.');return}
+ const reviewNode=hubEligible(manifest).reviewNodes.find(n=>n.id===node.id);
+ if(reviewNode&&!window.confirm(`This country identity has not been validated for ${manifest.provider}. ${reviewNode.reason} Continue with an explicit provider lookup for ${node.label}?`))return;
  const pid=activeProjectId,entityId=node.id,epoch=++hubEpoch;
  hubBusy=true;hubRun.disabled=true;hubMessage('Contacting approved provider; no graph changes will be made…');
  try{

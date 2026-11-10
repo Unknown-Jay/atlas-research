@@ -629,6 +629,18 @@ def transform_hub_catalog():
     return transform_hub.catalog()
 
 
+@app.get('/api/projects/{project_id}/transforms/hub/applicability')
+def transform_hub_applicability(project_id: str, db: Session = Depends(get_db)):
+    """Live input-format and provider-readiness snapshot; no external lookups."""
+    project = require_project(db, project_id)
+    nodes = db.query(Node).filter(Node.project_id == project_id).all()
+    snapshot = transform_hub.project_applicability([
+        {'id': node.id, 'type': node.type, 'label': node.label} for node in nodes
+    ])
+    return {'projectId': project_id, 'projectVersion': project.version,
+            'transforms': snapshot, 'countMeaning': 'Validated input format only, not provider result availability'}
+
+
 @app.post("/api/projects/{project_id}/transforms/hub/execute", dependencies=[Depends(rate_limit)])
 async def run_installed_transform(project_id: str, payload: transform_hub.HubExecutionRequest,
                                   request: Request, db: Session = Depends(get_db)):

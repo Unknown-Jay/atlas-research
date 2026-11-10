@@ -1,0 +1,7 @@
+# Atlas Research v0.36.6 — Transform applicability and readiness
+
+The full Transform Hub catalogue remains visible independent of the active investigation. The catalogue obtains a project-scoped, authenticated snapshot through `GET /api/projects/{id}/transforms/hub/applicability`. The endpoint reads saved nodes, computes format-readiness locally without provider calls, and returns ready/review/invalid counts per installed transform. It uses project authorization and returns the current project revision so stale results can be rejected.
+
+`readyCount` means the saved input label passed conservative syntax checks; it **does not** mean a provider has matching records, the entity is attributed, or a graph import is safe. `runnableCount` additionally requires provider readiness. `reviewCount` is a separate, non-runnable pool for ambiguous inputs. Provider availability is evaluated each request; no credential values are included. Execution enforces the same readiness checks before reserving provider usage. Analysts must still explicitly review and import findings.
+
+This is intentionally not a network-based validation system. Domain syntax does not imply DNS resolution; IP syntax does not imply a scan result. Place and Dataset subtypes lacking reliable validation remain in `needs_review`, not automatic matches. The catalogue remains discoverable when a provider is unconfigured or when there are no suitable saved nodes. No schema migration is needed.

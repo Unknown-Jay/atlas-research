@@ -22,7 +22,8 @@ def test_hub_frontend_has_catalogue_first_controls():
     ui = (root / 'frontend/src/transform_hub.js').read_text()
     assert 'atlasHubCategory' in ui
     assert 'Compatible investigation data points' in ui
-    assert 'spec.inputTypes.includes(n.type)' in ui
+    assert 'atlasHubNode' in ui
+    assert 'atlasHubAvailable' in ui
     assert 'button.disabled=!spec.available' not in ui
     assert 'hubAttachBlockchainReview' in ui
 
