@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, update, func
 from sqlalchemy.orm import Session
 
-from . import providers, social_intel, infrastructure_monitoring, provider_usage
+from . import providers, social_intel, infrastructure_monitoring, provider_usage, financial_monitoring
 from .database import SessionLocal
 from .models import ResearchMonitor, MonitorCheck, MonitorNotification, AuditEvent, Node
 from . import job_queue, job_authorization
@@ -35,15 +35,20 @@ KINDS = {
     'dns-ns': ('Domain', 'DNS NS records'),
     'github-profile': ('Username', 'GitHub public profile'),
     'gitlab-profile': ('Username', 'GitLab public profile'),
+    financial_monitoring.BITCOIN: ('Dataset', 'Bitcoin confirmed address state'),
+    financial_monitoring.GLEIF: ('Organization', 'GLEIF reported parent observations'),
+    financial_monitoring.SANCTIONS: ('Dataset', 'OpenSanctions candidate designations'),
 }
 MAX_MONITORS = 20
 
 
 class MonitorCreate(BaseModel):
     entityId: str = Field(min_length=1, max_length=100)
-    kind: Literal['dns-a', 'dns-aaaa', 'dns-mx', 'dns-ns', 'ct-issuance', 'rpki-origin', 'github-profile', 'gitlab-profile']
+    kind: Literal['dns-a', 'dns-aaaa', 'dns-mx', 'dns-ns', 'ct-issuance', 'rpki-origin', 'github-profile', 'gitlab-profile',
+                  'bitcoin-confirmed-address', 'gleif-parent-observations', 'opensanctions-designations']
     intervalMinutes: int = Field(default=1440, ge=60, le=10080)
     projectVersion: int = Field(ge=1)
+    allowRecurringPaid: bool = False
 
 
 class MonitorState(BaseModel):
@@ -186,9 +191,28 @@ def compute_delta(before: dict | None, after: dict) -> dict:
     return {'added': [], 'removed': [], 'modified': modified}
 
 
+def cooldown_seconds(kind: str) -> int:
+    return financial_monitoring.MIN_INTERVAL * 60 if kind in financial_monitoring.ADAPTERS else 60
+
+
+def catalog_providers() -> list[dict]:
+    items = []
+    for kind, (entity_type, label) in KINDS.items():
+        item = {'id': kind, 'entityType': entity_type, 'label': label}
+        if kind in financial_monitoring.ADAPTERS:
+            item.update(minIntervalMinutes=financial_monitoring.MIN_INTERVAL,
+                        recurringPaid=kind == financial_monitoring.SANCTIONS,
+                        inputHint=financial_monitoring.TARGET_HINTS[kind],
+                        unavailableReason=financial_monitoring.unavailable_reason(kind))
+        items.append(item)
+    return items
+
+
 async def check_public_record(kind: str, label: str) -> tuple[dict, str]:
     if kind not in KINDS:
         raise ValueError('Unknown monitor kind')
+    if kind in financial_monitoring.ADAPTERS:
+        return await financial_monitoring.lookup(kind, label)
     if kind in {'ct-issuance', 'rpki-origin'}:
         return await infrastructure_monitoring.lookup(kind, label)
     if kind.startswith('dns-'):
@@ -247,7 +271,16 @@ def register(db: Session, project, data: MonitorCreate, *, actor_user_id: str | 
     if not node or node.type != KINDS[data.kind][0]:
         raise HTTPException(422, f'{data.kind} requires a saved {KINDS[data.kind][0]} entity')
     # Validate exact input at registration; never accept arbitrary external URLs.
-    if data.kind in {'ct-issuance', 'rpki-origin'}:
+    if data.kind in financial_monitoring.ADAPTERS:
+        financial_monitoring.validate_target(data.kind, node.label)
+        if data.intervalMinutes < financial_monitoring.MIN_INTERVAL:
+            raise HTTPException(422, 'Financial monitors require at least 24 hours between checks')
+        if data.kind == financial_monitoring.SANCTIONS and not data.allowRecurringPaid:
+            raise HTTPException(422, 'Explicit consent is required for recurring credit-using lookups')
+        reason = financial_monitoring.unavailable_reason(data.kind)
+        if reason:
+            raise HTTPException(503, reason)
+    elif data.kind in {'ct-issuance', 'rpki-origin'}:
         infrastructure_monitoring.valid_target(data.kind, node.label)
         if data.intervalMinutes < 360:
             raise HTTPException(422, 'Infrastructure index checks require at least 6 hours between runs')
@@ -289,6 +322,10 @@ def claim(db: Session, monitor_id: str, *, scheduled: bool) -> tuple[str, str] |
     m = db.get(ResearchMonitor, monitor_id)
     if not m or (scheduled and not m.enabled):
         return None
+    financial = m.kind in financial_monitoring.ADAPTERS
+    if financial and (not m.enabled or (m.last_checked_at and
+            now() - aware(m.last_checked_at) < timedelta(seconds=cooldown_seconds(m.kind)))):
+        return None
     if not _authorized_monitor(db, m):
         return None
     if m.status == 'running':
@@ -310,8 +347,11 @@ def claim(db: Session, monitor_id: str, *, scheduled: bool) -> tuple[str, str] |
         db.commit()
         return None
     # Atomic claim for the single-worker embedded scheduler and manual runs.
-    res = db.execute(update(ResearchMonitor).where(ResearchMonitor.id == m.id,
-                     ResearchMonitor.status != 'running').values(status='running', running_since=now(), last_error=''))
+    statement = update(ResearchMonitor).where(ResearchMonitor.id == m.id, ResearchMonitor.status != 'running')
+    if financial:
+        statement = statement.where(ResearchMonitor.enabled.is_(True),
+                                    ResearchMonitor.last_checked_at == m.last_checked_at)
+    res = db.execute(statement.values(status='running', running_since=now(), last_error=''))
     if res.rowcount != 1:
         db.rollback()
         return None
@@ -329,11 +369,17 @@ async def run_check(monitor_id: str, *, scheduled: bool = False) -> dict | None:
     try:
         # Operation budgets are deployment-wide and atomically reserved before
         # network calls. A blocked or failed run never erases its old baseline.
-        usage_provider = ('crtsh' if kind == 'ct-issuance' else
-                          'ripestat' if kind == 'rpki-origin' else
-                          'dns' if kind.startswith('dns-') else kind.split('-')[0])
-        provider_usage.reserve(usage_provider)
-        result, source_url = await check_public_record(kind, label)
+        if kind in financial_monitoring.ADAPTERS:
+            error = financial_monitoring.unavailable_reason(kind)
+            if not error:
+                provider_usage.reserve(financial_monitoring.provider_for(kind))
+                result, source_url = await check_public_record(kind, label)
+        else:
+            usage_provider = ('crtsh' if kind == 'ct-issuance' else
+                              'ripestat' if kind == 'rpki-origin' else
+                              'dns' if kind.startswith('dns-') else kind.split('-')[0])
+            provider_usage.reserve(usage_provider)
+            result, source_url = await check_public_record(kind, label)
     except Exception as exc:
         # Do not leak queried identifiers or third-party response bodies into errors.
         error = f'{type(exc).__name__}: public provider check unsuccessful'[:200]
@@ -356,6 +402,12 @@ async def run_check(monitor_id: str, *, scheduled: bool = False) -> dict | None:
             except ValueError:
                 result = None
                 error = 'CT cumulative history limit or snapshot validation; manual review required'
+        if result is not None and kind == financial_monitoring.SANCTIONS:
+            try:
+                result = financial_monitoring.merge_designations(previous, result)
+            except ValueError:
+                result = None
+                error = 'Designation observation limit reached; manual review required'
         # Optional bounded backoff on consecutive provider failures; inspect only
         # prior immutable checks, before inserting this run's new history row.
         consecutive_failures = 1

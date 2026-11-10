@@ -255,6 +255,7 @@ async def opensanctions_designation_history(label: str) -> dict:
             'type': 'Dataset', 'label': f'OpenSanctions designation {record_id}',
             'relation': 'provider-reported designation for the candidate record',
             'externalId': record_id,
+            'sourceDatasets': datasets,
             'sourceUrl': f'{_OS_PUBLIC_ENTITIES}{ident}/',
             'citation': (f'OpenSanctions nested designation {record_id}; candidate {ident}; '
                          f'retrieved {checked}; datasets: {datasets or "unreported"}'),

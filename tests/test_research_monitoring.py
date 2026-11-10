@@ -199,3 +199,141 @@ def test_stale_inflight_check_can_be_recovered(client, monkeypatch):
     assert response.json()['status']=='baseline'
     with local() as db:
         assert db.get(ResearchMonitor,mid).running_since is None
+
+
+def test_financial_monitor_cap_cooldown_pause_and_change_alert(client, monkeypatch):
+    c, local = client
+    pid = new_project(c)
+    graph = c.get(f'/api/projects/{pid}').json()
+    graph['nodes'].append({'id': 'btc', 'type': 'Dataset',
+                           'label': 'BTC 1BoatSLRHtKNngkdXEeobR76b53LETtpyT'})
+    revision = c.put(f'/api/projects/{pid}', json=graph).json()['version']
+    create = {'kind': 'bitcoin-confirmed-address', 'entityId': 'btc',
+              'intervalMinutes': 1440, 'projectVersion': revision}
+    url = f'/api/projects/{pid}/monitors'
+    monkeypatch.delenv('ATLAS_PROVIDER_DAILY_LIMITS', raising=False)
+    assert c.post(url, json=create).status_code == 503
+    monkeypatch.setenv('ATLAS_PROVIDER_DAILY_LIMITS', 'bitcoin_esplora=5')
+    monkeypatch.setattr(monitoring.provider_usage, 'SessionLocal', local)
+    assert c.post(url, json={**create, 'intervalMinutes': 60}).status_code == 422
+    response = c.post(url, json=create)
+    assert response.status_code == 201, response.text
+    mid = response.json()['id']
+    path = f'{url}/{mid}'
+    assert c.post(f'/api/projects/{new_project(c)}/monitors/{mid}/run').status_code == 404
+    snapshots = iter([{'confirmedBalanceSats': 100}, {'confirmedBalanceSats': 120},
+                      {'confirmedBalanceSats': 120}])
+
+    async def fake(kind, label):
+        assert kind == 'bitcoin-confirmed-address' and label == graph['nodes'][-1]['label']
+        return next(snapshots), 'https://blockstream.info/address/fixture'
+
+    monkeypatch.setattr(monitoring.financial_monitoring, 'lookup', fake)
+    response = c.post(f'{path}/run')
+    assert response.status_code == 200, response.text
+    assert response.json()['status'] == 'baseline'
+    assert c.post(f'{path}/run').status_code == 429
+    assert c.post(f'{path}/state', json={'enabled': False}).json()['enabled'] is False
+    assert c.post(f'{path}/run').status_code == 409
+    assert c.post(f'{path}/state', json={'enabled': True}).json()['enabled'] is True
+
+    for status in ('changed', 'unchanged'):
+        with local() as db:
+            db.get(ResearchMonitor, mid).last_checked_at = monitoring.now() - timedelta(days=1, seconds=1)
+            db.commit()
+        response = c.post(f'{path}/run')
+        assert response.status_code == 200, response.text
+        assert response.json()['status'] == status
+
+    with local() as db:
+        usage = db.scalars(select(monitoring.provider_usage.ProviderUsageDay)).one()
+        assert usage.provider == 'bitcoin_esplora' and usage.attempts == 3
+    notices = c.get(f'/api/projects/{pid}/monitor-notifications').json()
+    assert len(notices) == 1
+    assert c.get(f'{path}/history').json()[1]['change']['modified']['confirmedBalanceSats'] == {
+        'previous': 100, 'current': 120}
+    assert c.get(f'/api/projects/{pid}').json()['version'] == revision
+
+
+def test_sanctions_monitor_requires_deployment_and_analyst_consent(client, monkeypatch):
+    c, local = client
+    pid = new_project(c)
+    graph = c.get(f'/api/projects/{pid}').json()
+    graph['nodes'].append({'id': 'candidate', 'type': 'Dataset',
+                           'label': 'OpenSanctions candidate NK-test000001'})
+    revision = c.put(f'/api/projects/{pid}', json=graph).json()['version']
+    create = {'kind': 'opensanctions-designations', 'entityId': 'candidate',
+              'intervalMinutes': 1440, 'projectVersion': revision}
+    url = f'/api/projects/{pid}/monitors'
+    monkeypatch.setenv('ATLAS_ALLOW_BILLABLE_LOOKUPS', '1')
+    monkeypatch.setenv('ATLAS_OPENSANCTIONS_API_KEY', 'offline-fixture')
+    monkeypatch.setenv('ATLAS_PROVIDER_DAILY_LIMITS', 'opensanctions=3')
+    monkeypatch.setenv('ATLAS_ALLOW_RECURRING_SANCTIONS_LOOKUPS', '0')
+    monkeypatch.setattr(monitoring.provider_usage, 'SessionLocal', local)
+    assert c.post(url, json=create).status_code == 422
+    assert c.post(url, json={**create, 'allowRecurringPaid': True}).status_code == 503
+    monkeypatch.setenv('ATLAS_ALLOW_RECURRING_SANCTIONS_LOOKUPS', '1')
+    response = c.post(url, json={**create, 'allowRecurringPaid': True})
+    assert response.status_code == 201, response.text
+    path = f'{url}/{response.json()["id"]}'
+
+    async def forbidden(*args):
+        pytest.fail('A disabled provider was contacted')
+
+    monkeypatch.setattr(monitoring.financial_monitoring, 'lookup', forbidden)
+    monkeypatch.setenv('ATLAS_ALLOW_RECURRING_SANCTIONS_LOOKUPS', '0')
+    response = c.post(f'{path}/run')
+    assert response.status_code == 200, response.text
+    assert response.json()['status'] == 'error'
+    with local() as db:
+        assert db.scalars(select(monitoring.provider_usage.ProviderUsageDay)).first() is None
+
+
+@pytest.mark.asyncio
+async def test_financial_snapshots_use_confirmed_state_and_stable_designation_fields(monkeypatch):
+    finance = monitoring.financial_monitoring
+    address = '1BoatSLRHtKNngkdXEeobR76b53LETtpyT'
+    calls = []
+
+    async def get_json(url):
+        calls.append(url)
+        return {'address': address, 'chain_stats': {'tx_count': 4, 'funded_txo_sum': 9, 'spent_txo_sum': 7},
+                'mempool_stats': {'tx_count': 20}}
+
+    monkeypatch.setattr(finance.blockchain_intelligence, '_get_json', get_json)
+    snapshot, url = await finance.lookup(finance.BITCOIN, f'BTC {address}')
+    assert calls == [f'https://blockstream.info/api/address/{address}']
+    assert snapshot == {'confirmedBalanceSats': 2, 'confirmedTransactionCount': 4}
+    assert url == f'https://blockstream.info/address/{address}'
+
+    async def sanctions(_):
+        return {'findings': [{'externalId': 'test-record', 'notes': 'Listed: 2020-01-01',
+                              'sourceDatasets': 'example-list', 'citation': 'retrieved at changing time'}]}
+
+    monkeypatch.setattr(finance.corporate_compliance, 'opensanctions_designation_history', sanctions)
+    current, url = await finance.lookup(finance.SANCTIONS, 'OpenSanctions candidate NK-test000001')
+    assert current == {'test-record': {'details': 'Listed: 2020-01-01', 'datasets': 'example-list'}}
+    assert finance.merge_designations(current, {}) == current
+    assert url == 'https://www.opensanctions.org/entities/NK-test000001/'
+    with pytest.raises(ValueError):
+        finance.merge_designations({}, {str(i): {} for i in range(finance.MAX_DESIGNATIONS + 1)})
+
+
+@pytest.mark.asyncio
+async def test_gleif_monitor_keeps_source_provenance_and_ignores_retrieval_time(monkeypatch):
+    finance = monitoring.financial_monitoring
+    lei = '5493004QI6E3PJNCEB09'
+
+    async def inspect(value):
+        assert value == lei
+        return {'metadata': {'subjectVerified': True}, 'notice': 'Provider-reported coverage',
+                'findings': [{'relation': 'direct parent observation', 'externalId': 'lei:parent',
+                              'sourceRecordId': 'record-1', 'sourceUrl': 'https://example.org/record-1',
+                              'notes': 'Reported registration status: PUBLISHED', 'citation': 'Retrieved at changing time'}]}
+
+    monkeypatch.setattr(finance.corporate_ownership, 'inspect', inspect)
+    snapshot, source = await finance.lookup(finance.GLEIF, f'LEI: {lei}')
+    assert source == f'{finance.intelligence_sources.GLEIF}/{lei}'
+    assert snapshot['direct parent observation']['recordId'] == 'record-1'
+    assert snapshot['coverage'] == 'Provider-reported coverage'
+    assert 'changing time' not in str(snapshot)

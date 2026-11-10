@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, expect
 from browser_runtime import chromium_launch_kwargs, screenshot_target
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -49,7 +49,8 @@ async def run():
                     p=client.post('/api/projects',headers=headers,json={'title':'Monitoring research demo'}).json()
                     pid=p['id']
                     graph={'version':1,'title':'Monitoring research demo','nodes':[
-                        {'id':'d1','label':'wikipedia.org','type':'Domain','x':0,'y':0}],
+                        {'id':'d1','label':'wikipedia.org','type':'Domain','x':0,'y':0},
+                        {'id':'btc','label':'BTC 1BoatSLRHtKNngkdXEeobR76b53LETtpyT','type':'Dataset','x':50,'y':0}],
                         'edges':[],'history':[]}
                     assert client.put(f'/api/projects/{pid}',json=graph,headers=headers).status_code==200
                     async with async_playwright() as pw:
@@ -127,6 +128,24 @@ async def run():
                         await page.get_by_text('Recurring changes · seven-day sample').wait_for(timeout=7000)
                         assert '1 configured' in await page.locator('#monBody').inner_text()
                         assert client.get(f'/api/projects/{pid}/monitoring/operations',headers=headers).json()['monitorCount']==1
+                        await page.get_by_role('tab', name='Monitors').click()
+                        labels = page.locator('#monBody .atlas-mon-toolbar label')
+
+                        def monitor_field(text):
+                            return labels.filter(has=page.get_by_text(text, exact=True)).locator('select')
+
+                        entity = monitor_field('Saved entity')
+                        provider = monitor_field('Public provider')
+                        interval = monitor_field('Check interval')
+                        await entity.select_option('d1')
+                        await interval.select_option('60')
+                        await entity.select_option('btc')
+                        await provider.select_option('bitcoin-confirmed-address')
+                        await expect(page.get_by_text('Use a Dataset labeled BTC', exact=False)).to_be_visible()
+                        await expect(interval).to_have_value('1440')
+                        await expect(interval.locator('option[value="60"]')).to_have_js_property('disabled', True)
+                        await expect(interval.locator('option[value="360"]')).to_have_js_property('disabled', True)
+                        await expect(interval.locator('option[value="1440"]')).to_have_js_property('disabled', False)
                         assert not errors,errors
                         await browser.close()
                         print('PASS Monitoring dashboard: high-priority change, review note, reopen, history, graph unchanged')

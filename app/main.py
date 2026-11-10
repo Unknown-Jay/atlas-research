@@ -1526,8 +1526,7 @@ def compare_temporal_snapshot(project_id: str, snapshot_id: str, db: Session = D
 @app.get('/api/monitoring/catalog')
 def monitor_catalog():
     return {'scheduledEnabled': os.getenv('ATLAS_MONITORING_ENABLED', '0') == '1',
-            'providers': [{'id': k, 'entityType': v[0], 'label': v[1]}
-                          for k, v in monitoring.KINDS.items()],
+            'providers': monitoring.catalog_providers(),
             'minIntervalMinutes': 60, 'maxMonitorsPerProject': monitoring.MAX_MONITORS,
             'notice': 'Provider checks are passive public-data requests. Provider may log the identifier queried.'}
 
@@ -1553,11 +1552,19 @@ def set_monitor_state(project_id: str, monitor_id: str, data: monitoring.Monitor
     m = monitoring.get_monitor(db, project_id, monitor_id)
     if m.status == 'running':
         raise HTTPException(409, 'Wait until the current provider check finishes')
-    m.enabled = data.enabled
+    values = {'enabled': data.enabled}
     if data.enabled:
         if access_mode() == 'users':
-            m.actor_user_id = request.state.access_user_id
-        m.next_due_at = monitoring.now()
+            values['actor_user_id'] = request.state.access_user_id
+        due = monitoring.now()
+        cooldown = monitoring.cooldown_seconds(m.kind)
+        if cooldown > 60 and m.last_checked_at:
+            due = max(due, monitoring.aware(m.last_checked_at) + __import__('datetime').timedelta(seconds=cooldown))
+        values['next_due_at'] = due
+    updated = db.execute(update(ResearchMonitor).where(ResearchMonitor.id == m.id,
+                         ResearchMonitor.status != 'running').values(**values))
+    if updated.rowcount != 1:
+        raise HTTPException(409, 'Wait until the current provider check finishes')
     db.add(AuditEvent(operation='monitor_state', project_id=project_id, details='enabled' if data.enabled else 'paused'))
     db.commit()
     return monitoring.monitor_dict(m)
@@ -1569,8 +1576,11 @@ async def run_monitor_manually(project_id: str, monitor_id: str, request: Reques
     m = monitoring.get_monitor(db, project_id, monitor_id)
     if m.status == 'running' and (m.running_since is None or monitoring.now() - monitoring.aware(m.running_since) < __import__('datetime').timedelta(minutes=5)):
         raise HTTPException(409, 'Monitor is already running')
-    if m.last_checked_at and monitoring.now() - monitoring.aware(m.last_checked_at) < __import__('datetime').timedelta(seconds=60):
-        raise HTTPException(429, 'Wait at least 60 seconds between manual checks')
+    cooldown = monitoring.cooldown_seconds(m.kind)
+    if cooldown > 60 and not m.enabled:
+        raise HTTPException(409, 'Resume the financial monitor before running a check')
+    if m.last_checked_at and monitoring.now() - monitoring.aware(m.last_checked_at) < __import__('datetime').timedelta(seconds=cooldown):
+        raise HTTPException(429, f'Wait at least {cooldown} seconds between checks')
     if access_mode() == 'users':
         m.actor_user_id = request.state.access_user_id
         db.commit()  # Persist the new actor before any worker can claim the monitor.

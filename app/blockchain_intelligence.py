@@ -1,7 +1,7 @@
 """Atlas v0.36.4: read-only, analyst-initiated Bitcoin/Ethereum chain observations.
 
 No keys or wallets are accepted; no POST/broadcast, tracing, ownership attribution,
-market-value estimates, background polling, or direct graph writes. Input comes from
+market-value estimates or direct graph writes. Input comes from
 an explicitly labelled saved Dataset node in the Transform Hub.
 """
 from __future__ import annotations
@@ -372,26 +372,45 @@ def _btc_tx_record(row: object, address: str, checked: str) -> dict | None:
                     'or a particular counterpart. This is a bounded recent sample.')
 
 
+async def _bitcoin_details(address: str) -> dict | None:
+    details = await _get_json(f'{_BTC_API}/address/{address}')
+    if details is not None and (not isinstance(details, dict) or details.get('address') != address):
+        raise HTTPException(502, 'Bitcoin provider returned a different address')
+    return details
+
+
+def _confirmed_bitcoin_state(details: dict) -> dict:
+    confirmed = _stats(details.get('chain_stats'))
+    balance = confirmed['funded_txo_sum'] - confirmed['spent_txo_sum']
+    if balance < 0:
+        raise HTTPException(502, 'Inconsistent confirmed Bitcoin address statistics')
+    return {'confirmedBalanceSats': balance, 'confirmedTransactionCount': confirmed['tx_count']}
+
+
+async def bitcoin_confirmed_snapshot(value: str) -> tuple[dict, str]:
+    address = btc_address(value)
+    details = await _bitcoin_details(address)
+    if details is None:
+        raise HTTPException(502, 'No confirmed Bitcoin address record returned')
+    return _confirmed_bitcoin_state(details), f'{_BTC_PAGE}/address/{address}'
+
+
 async def bitcoin_address(value: str) -> dict:
     address = btc_address(value)
     checked = _utc()
-    details = await _get_json(f'{_BTC_API}/address/{address}')
+    details = await _bitcoin_details(address)
     if details is None:
         return _result('Bitcoin Esplora', value, [], 'No address record found on Bitcoin mainnet.')
-    if not isinstance(details, dict) or details.get('address') != address:
-        raise HTTPException(502, 'Bitcoin provider returned a different address')
-    confirmed = _stats(details.get('chain_stats'))
+    confirmed = _confirmed_bitcoin_state(details)
     pending = _stats(details.get('mempool_stats'))
-    confirmed_sats = confirmed['funded_txo_sum'] - confirmed['spent_txo_sum']
-    if confirmed_sats < 0:
-        raise HTTPException(502, 'Inconsistent confirmed Bitcoin address statistics')
+    confirmed_sats = confirmed['confirmedBalanceSats']
     # An address balance is the sum of outputs attributed to the *address*, not a wallet balance.
     findings = [_finding('BTC address snapshot ' + address[:20] + '…',
         'has observed Bitcoin address statistics (not a wallet identity)',
         f'{_BTC_PAGE}/address/{address}', f'Bitcoin mainnet Esplora address API; observed {checked}',
         'bitcoin:1:address:' + hashlib.sha256(address.encode()).hexdigest()[:28],
         f'Confirmed address balance {_amount(confirmed_sats, 100_000_000)} BTC ({confirmed_sats} sat); '
-        f'confirmed tx count {confirmed["tx_count"]}; mempool tx count {pending["tx_count"]}. '
+        f'confirmed tx count {confirmed["confirmedTransactionCount"]}; mempool tx count {pending["tx_count"]}. '
         'Current address-level state; not a historical balance or ownership claim.')]
     rows = await _get_json(f'{_BTC_API}/address/{address}/txs/chain')
     if not isinstance(rows, list):

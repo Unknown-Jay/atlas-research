@@ -91,16 +91,17 @@ def _parent_finding(response: object, lei: str, role: str, url: str,
             dates.append(f"{_PERIODS[period_type]}: "
                          f"{_text(period.get('startDate'), 30) or 'unreported'} to "
                          f"{_text(period.get('endDate'), 30) or 'unreported'}")
-    return sources.finding(
+    finding = sources.finding(
         'Organization', f'LEI: {parent}', f'GLEIF reported {role} accounting consolidating parent', url,
         f'GLEIF Level 2 · retrieved {checked} · record {record_id}',
         f"Child LEI {lei} · child jurisdiction {jurisdiction or 'unreported'}. "
         f"Relationship status: {_text(relationship.get('status'), 30) or 'unreported'}. "
         f"Registration: {_text(registration.get('status'), 30) or 'unreported'}. "
         f"Updated: {_text(registration.get('lastUpdateDate'), 30) or 'unreported'}. "
-        f"{'; '.join(dates) or 'No relationship, accounting or filing dates supplied'}.",
+        f"{'; '.join(sorted(dates)) or 'No relationship, accounting or filing dates supplied'}.",
         'lei:' + parent,
     )
+    return {**finding, 'sourceRecordId': record_id}
 
 
 async def inspect(lei: str) -> dict:
@@ -148,4 +149,4 @@ async def inspect(lei: str) -> dict:
                     notice.append(f'{role.title()} parent: GLEIF supplied no usable relationship or reporting exception.')
     except TimeoutError as exc:
         raise HTTPException(504, 'GLEIF corporate structure lookup timed out') from exc
-    return sources.result('GLEIF', lei, findings, ' '.join(notice))
+    return sources.result('GLEIF', lei, findings, ' '.join(notice), {'subjectVerified': True})
