@@ -14,6 +14,8 @@ hubOverlay.innerHTML=`<section class="atlas-transform-hub-dialog" role="dialog" 
  <div id="atlasHubAvailable" class="atlas-transform-hub-list" aria-live="polite"></div>
  <div id="atlasHubChoice" class="atlas-transform-hub-choice" hidden>
   <div id="atlasHubDetails" class="fineprint"></div>
+  <p id="atlasHubDiagnostics" class="fineprint" aria-live="polite"></p>
+  <button type="button" class="button quiet" id="atlasHubRefreshDiagnostics">Refresh diagnostics</button>
   <label class="formlabel" for="atlasHubNode">Compatible investigation data points</label>
   <select class="input" id="atlasHubNode"></select>
   <p id="atlasHubMatches" class="fineprint"></p>
@@ -26,7 +28,7 @@ document.body.append(hubOverlay);
 const hubNode=$('atlasHubNode'),hubFilter=$('atlasHubFilter'),hubList=$('atlasHubAvailable'),hubCategory=$('atlasHubCategory');
 const hubStatus=$('atlasHubStatus'),hubRun=$('atlasHubRun'),hubChoice=$('atlasHubChoice');
 const hubPaid=$('atlasHubPaid'),hubPaidRow=$('atlasHubPaidRow');
-let hubManifests=[],hubSelectedId=null,hubBusy=false,hubEpoch=0,hubPreferredNode=null,hubApplicability={};
+let hubManifests=[],hubSelectedId=null,hubBusy=false,hubEpoch=0,hubPreferredNode=null,hubApplicability={},hubUsage={},hubOutcomes={};
 function hubMessage(message){hubStatus.textContent=message||''}
 function hubClose(){hubOverlay.hidden=true;hubEpoch++;hubBusy=false;hubRun.disabled=true}
 $('atlasHubClose').onclick=hubClose;$('atlasHubCancel').onclick=hubClose;
@@ -45,9 +47,30 @@ function hubSelectableNodes(spec){
   'hdx_humanitarian_needs','unhcr_refugee_population'
  ].includes(spec?.id))];
 }
+function hubQuota(spec){return (hubUsage.providers||[]).find(row=>row.provider===spec?.provider)}
+function hubBlocked(spec){return hubUsage.unavailable||hubQuota(spec)?.blocked}
+function hubDiagnosticText(spec){
+ const quota=hubQuota(spec),recent=hubOutcomes[spec.id];
+ const readiness=!spec.enabled?'Disabled by administrator':!spec.configured?'Credentials required':
+  spec.available?'Configured for lookup':spec.unavailableReason;
+ const usage=hubUsage.unavailable?'Atlas quota status unavailable':
+  !hubUsage.enabled?'Atlas usage accounting off':!quota?'Atlas quota status unknown':
+  quota.limit===null?`${quota.attempts} Atlas attempts today · no cap set`:
+  `${quota.attempts} / ${quota.limit} Atlas attempts · ${quota.blocked?'daily cap reached':'cap available'} · ${hubUsage.dayUtc} UTC`;
+ const outcomeLabels={
+  completed:'Lookup completed',
+  atlas_quota_exhausted:'Atlas daily cap reached',
+  atlas_accounting_unavailable:'Atlas usage accounting unavailable',
+  provider_rate_limited:'Provider rate-limited the request',
+  provider_timeout:'Provider lookup timed out',
+  provider_error:'Provider lookup or response failed'
+ };
+ const last=recent?`${outcomeLabels[recent.outcome]||'Unknown outcome'} · ${recent.at}`:'No recorded outcome in the recent investigation history';
+ return `Configuration: ${readiness}. Quota: ${usage}. Last observed lookup: ${last}.`;
+}
 function hubUpdateRun(){
  const spec=hubManifests.find(m=>m.id===hubSelectedId);
- hubRun.disabled=hubBusy||!spec||!spec.available||!hubSelectableNodes(spec).some(n=>n.id===hubNode.value)||(spec.cost==='billable'&&!hubPaid.checked);
+ hubRun.disabled=hubBusy||!spec||!spec.available||hubBlocked(spec)||!hubSelectableNodes(spec).some(n=>n.id===hubNode.value)||(spec.cost==='billable'&&!hubPaid.checked);
 }
 function hubRenderMatches(){
  const spec=hubManifests.find(m=>m.id===hubSelectedId);
@@ -69,6 +92,7 @@ function hubRenderMatches(){
   $('atlasHubMatches').textContent+=' Rejected examples: '+rejected;
  }
  $('atlasHubDetails').textContent=`${spec.provider} · inputs: ${spec.inputTypes.join(', ')} · outputs: ${spec.outputTypes.join(', ')} · ${spec.description}`;
+ $('atlasHubDiagnostics').textContent=hubDiagnosticText(spec);
  hubPaidRow.hidden=!['billable','optional-paid'].includes(spec.cost);
  hubPaid.checked=false;
  hubUpdateRun();
@@ -84,8 +108,10 @@ function hubRender(){
   const description=make('span','atlas-transform-hub-item-body');
   description.append(make('strong','',spec.name),make('small','',spec.description));
   const eligible=hubEligible(spec);
-  const readiness=spec.available?'Provider configured':(spec.unavailableReason||'Provider unavailable');
-  const chip=make('span','atlas-transform-hub-cost',`${eligible.readyCount} valid · ${eligible.reviewCount} review · ${eligible.runnableCount} runnable · ${readiness}`);
+  const blocked=hubBlocked(spec);
+  const readiness=hubUsage.unavailable?'Quota status unavailable':hubQuota(spec)?.blocked?'Atlas quota exhausted':
+   spec.available?'Provider configured':(spec.unavailableReason||'Provider unavailable');
+  const chip=make('span','atlas-transform-hub-cost',`${eligible.readyCount} valid · ${eligible.reviewCount} review · ${blocked?0:eligible.runnableCount} runnable · ${readiness}`);
   button.append(description,chip);
   button.classList.toggle('chosen',hubSelectedId===spec.id);
   // Unavailable transforms must remain selectable for discovery.
@@ -104,12 +130,14 @@ async function hubOpen(entityId=null){
  hubPreferredNode=entityId||(selected?.kind==='node'?selected.id:null);
  hubMessage('Loading server-installed transform catalogue…');
  hubCategory.replaceChildren();hubCategory.add(new Option('All use cases',''));
- hubNode.replaceChildren();hubList.replaceChildren();hubChoice.hidden=true;hubRun.disabled=true;hubApplicability={};
+ hubNode.replaceChildren();hubList.replaceChildren();hubChoice.hidden=true;hubRun.disabled=true;hubApplicability={};hubUsage={};hubOutcomes={};
  try{
   const response=await api('/api/transforms/hub');
   const applicability=await api(`/api/projects/${encodeURIComponent(pid)}/transforms/hub/applicability`);
   if(epoch!==hubEpoch||hubOverlay.hidden||pid!==activeProjectId)return;
   hubManifests=response.transforms||[];
+  hubUsage=response.usage||{};
+  hubOutcomes=applicability.recentOutcomes||{};
   if(applicability.projectVersion!==serverVersion){hubMessage('Investigation changed. Reload the saved investigation and reopen the catalogue.');return}
   hubApplicability=applicability.transforms||{};
   for(const category of response.categories||[])hubCategory.add(new Option(category.name,category.id));
@@ -117,9 +145,26 @@ async function hubOpen(entityId=null){
   hubRender();
  }catch(err){if(epoch===hubEpoch)hubMessage('Unable to load transform catalogue: '+err.message)}
 }
+$('atlasHubRefreshDiagnostics').onclick=async()=>{
+ if(hubBusy||!activeProjectId)return;
+ const pid=activeProjectId,epoch=++hubEpoch;
+ hubBusy=true;hubUpdateRun();
+ try{
+  const [catalog,applicability]=await Promise.all([
+   api('/api/transforms/hub'),
+   api(`/api/projects/${encodeURIComponent(pid)}/transforms/hub/applicability`)
+  ]);
+  if(epoch!==hubEpoch||hubOverlay.hidden||pid!==activeProjectId)return;
+  if(applicability.projectVersion!==serverVersion){hubMessage('Investigation changed. Reopen Transform Hub.');return}
+  hubManifests=catalog.transforms||[];hubUsage=catalog.usage||{};
+  hubApplicability=applicability.transforms||{};hubOutcomes=applicability.recentOutcomes||{};
+  hubRender();hubRenderMatches();hubMessage('Diagnostics refreshed without contacting providers.');
+ }catch(err){if(epoch===hubEpoch)hubMessage('Unable to refresh diagnostics: '+err.message)}
+ finally{if(epoch===hubEpoch){hubBusy=false;hubUpdateRun()}}
+};
 hubRun.onclick=async()=>{
  const manifest=hubManifests.find(m=>m.id===hubSelectedId),node=hubSelectedNode();
- if(hubBusy||!manifest||!node||!manifest.available||!activeProjectId||!hubSelectableNodes(manifest).some(n=>n.id===node.id))return;
+ if(hubBusy||!manifest||!node||!manifest.available||hubBlocked(manifest)||!activeProjectId||!hubSelectableNodes(manifest).some(n=>n.id===node.id))return;
  if(manifest.cost==='billable'&&!hubPaid.checked){hubMessage('Confirm the credit-using lookup first.');return}
  const reviewNode=hubEligible(manifest).reviewNodes.find(n=>n.id===node.id);
  if(reviewNode&&!window.confirm(`This country identity has not been validated for ${manifest.provider}. ${reviewNode.reason} Continue with an explicit provider lookup for ${node.label}?`))return;

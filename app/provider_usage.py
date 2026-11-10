@@ -89,6 +89,11 @@ def _insert_empty(db, provider: str, day: date, now: datetime) -> None:
     db.execute(stmt)
 
 
+class QuotaExhausted(HTTPException):
+    def __init__(self, provider: str):
+        super().__init__(429, f'Atlas daily request limit reached for {provider}')
+
+
 def reserve(provider: str, *, moment: datetime | None = None) -> dict:
     """Atomically reserve one *attempt*, before a provider is contacted.
 
@@ -105,7 +110,7 @@ def reserve(provider: str, *, moment: datetime | None = None) -> dict:
     now = (moment if moment is not None else _utc()).astimezone(timezone.utc)
     day = now.date()
     if limit == 0:
-        raise HTTPException(429, f'Atlas daily request limit reached for {provider}')
+        raise QuotaExhausted(provider)
     try:
         with SessionLocal() as db:
             with db.begin():
@@ -120,7 +125,7 @@ def reserve(provider: str, *, moment: datetime | None = None) -> dict:
                                    updated_at=now)
                 changed = db.execute(stmt)
                 if changed.rowcount != 1:
-                    raise HTTPException(429, f'Atlas daily request limit reached for {provider}')
+                    raise QuotaExhausted(provider)
                 current = db.scalar(select(ProviderUsageDay.attempts).where(
                     ProviderUsageDay.provider == provider, ProviderUsageDay.day_utc == day,
                 ))

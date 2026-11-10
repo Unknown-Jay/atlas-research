@@ -308,3 +308,56 @@ async def test_gleif_structure_never_follows_provider_supplied_urls(monkeypatch)
     data = await corporate_ownership.inspect(lei)
     assert calls == [f'{intelligence_sources.GLEIF}/{lei}']
     assert not data['findings'] and 'no usable relationship' in data['notice']
+
+
+def test_project_diagnostics_distinguish_provider_failure_quota_and_completion(ctx):
+    from fastapi import HTTPException
+
+    client, factory, monkeypatch, pid = ctx
+    monkeypatch.setattr(transform_hub.provider_usage, 'SessionLocal', factory)
+    monkeypatch.setenv('ATLAS_PROVIDER_DAILY_LIMITS', 'gleif=1')
+    calls = []
+
+    async def limited(value, context):
+        calls.append(value)
+        raise HTTPException(429, 'private-provider-detail')
+
+    install_stub(monkeypatch, handler=limited)
+    other = client.post('/api/projects', json={'title': 'Separate investigation'}).json()['id']
+    diagnostics = f'/api/projects/{pid}/transforms/hub/applicability'
+    assert client.get(diagnostics).json()['recentOutcomes'] == {}
+    assert calls == []
+    response = client.post(endpoint(pid), json=payload())
+    assert response.status_code == 429 and 'private-provider-detail' not in response.text
+    outcomes = client.get(diagnostics).json()['recentOutcomes']
+    assert outcomes['gleif']['outcome'] == 'provider_rate_limited'
+    assert outcomes['gleif']['at'].endswith('Z')
+    assert client.get(f'/api/projects/{other}/transforms/hub/applicability').json()['recentOutcomes'] == {}
+
+    quota = next(row for row in client.get('/api/transforms/hub').json()['usage']['providers']
+                 if row['provider'] == 'gleif')
+    assert quota['blocked'] is True and quota['attempts'] == 1
+    assert client.post(endpoint(pid), json=payload()).status_code == 429
+    assert client.get(diagnostics).json()['recentOutcomes']['gleif']['outcome'] == 'atlas_quota_exhausted'
+    assert calls == ['Example Holdings']
+
+    monkeypatch.setenv('ATLAS_PROVIDER_DAILY_LIMITS', 'gleif=2')
+    install_stub(monkeypatch)
+    assert client.post(endpoint(pid), json=payload()).status_code == 200
+    assert client.get(diagnostics).json()['recentOutcomes']['gleif']['outcome'] == 'completed'
+    with factory() as db:
+        failed = db.scalars(select(AuditEvent).where(AuditEvent.operation == 'transform_hub_attempt_failed')).all()
+        assert {event.details for event in failed} == {
+            'transform=gleif outcome=provider_rate_limited',
+            'transform=gleif outcome=atlas_quota_exhausted',
+        }
+
+
+def test_catalog_remains_browsable_when_quota_configuration_is_invalid(ctx):
+    client, _, monkeypatch, _ = ctx
+    monkeypatch.setenv('ATLAS_PROVIDER_DAILY_LIMITS', 'private-invalid-config')
+    response = client.get('/api/transforms/hub')
+    assert response.status_code == 200
+    assert response.json()['usage']['unavailable'] is True
+    assert response.json()['transforms']
+    assert 'private-invalid-config' not in response.text
