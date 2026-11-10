@@ -229,7 +229,7 @@ function importReviewed(){const s=transformState;if(!s||!Array.isArray(s.rows))r
   if(project.edges.some(e=>e.source===parent.id&&e.target===node.id&&e.label===r.relation&&e.url===r.sourceUrl))continue;
   project.edges.push({id:generateId('e'),source:parent.id,target:node.id,label:r.relation,confidence:['Documented','Probable','Unverified'].includes(r.confidence)?r.confidence:'Documented',citation:r.citation,url:r.sourceUrl,notes:`Observed ${when}. ${r.notes}`,provider:s.provider,observedAt:when});added++
  }
- if(!project.history)project.history=[];project.history.push({provider:s.provider,subject:parent.label,count:added,at:when});project.history=project.history.slice(-80);closeTransform();refresh();if(added)fit();toast(`Imported ${added} evidence-backed connection(s)`)
+ if(!project.history)project.history=[];project.history.push({provider:s.provider,subject:parent.label,count:added,at:when});project.history=project.history.slice(-80);closeTransform();refresh();if(added)fit();toast(`Imported ${added} evidence-backed connection(s)`);s.afterImport?.(chosen)
 }
 async function runWikidata(node){
  transformState={provider:'Wikidata',nodeId:node.id,rows:[],phase:'search'};showTransform('Wikidata research','Search results must be disambiguated before any relationship is imported.');

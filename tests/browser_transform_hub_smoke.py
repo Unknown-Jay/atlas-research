@@ -103,6 +103,11 @@ async def run(*, corporate_structure=False, sanctions_history=False):
                             'transformId':transform_id,'provider':'Simulated provider result',
                             'subject':'Example Research Company','status':'found',
                             'findings':[finding], 'findingCount':1,
+                            'followUpPreviews': ([{'findingIndex': 0, 'transformId': transform_id,
+                                                   'name': transform_name, 'provider': 'gleif',
+                                                   'cost': 'public', 'maxRequests': 3,
+                                                   'reason': 'Inspect the reported parent LEI.'}]
+                                                 if corporate_structure else []),
                             'checkedAt':'2026-11-07T12:00:00+00:00','graphModified':False,
                             'notice':'Mock source for browser UI test','reviewRequired':True}}
                     def call():
@@ -150,6 +155,10 @@ async def run(*, corporate_structure=False, sanctions_history=False):
                 await page.locator('#atlasHubRun').click()
                 await page.locator('#transformTitle').get_by_text('Transform Hub',exact=False).wait_for(timeout=9000)
                 assert citation in await page.locator('#transformBody').inner_text()
+                if corporate_structure:
+                    await page.get_by_text('Suggested follow-ups', exact=True).wait_for()
+                    assert 'up to 3 provider request(s)' in await page.locator('#transformBody').inner_text()
+                    assert await page.get_by_role('button', name='Open follow-up in Transform Hub').count() == 0
                 saved=request(base,f'/api/projects/{pid}')
                 assert saved['version']==2 and len(saved['nodes'])==2 and not saved['edges']
                 if corporate_structure or sanctions_history:
@@ -165,7 +174,14 @@ async def run(*, corporate_structure=False, sanctions_history=False):
                 if corporate_structure or sanctions_history:
                     assert result['edges'][0]['label'] == finding['relation']
                     assert any(node['externalId'] == finding['externalId'] for node in result['nodes'])
-                assert lookups and not errors,errors
+                if corporate_structure:
+                    target = next(node for node in result['nodes'] if node['externalId'] == finding['externalId'])
+                    await page.get_by_role('button', name='Open follow-up in Transform Hub').click()
+                    await page.get_by_text('Review the selected follow-up before running it.').wait_for()
+                    assert await page.locator('#atlasHubNode').input_value() == target['id']
+                    assert not await page.locator('#atlasHubRun').is_disabled()
+                    assert request(base,f'/api/projects/{pid}') == result
+                assert len(lookups) == 1 and not errors,errors
                 await browser.close()
             print('PASS Transform Hub: catalog, typed selection, reviewed import, original citation, no automatic graph writes')
         finally:

@@ -123,7 +123,7 @@ function hubRender(){
 }
 hubPaid.onchange=hubUpdateRun;hubNode.onchange=()=>{hubPreferredNode=hubNode.value;hubUpdateRun()};
 hubFilter.oninput=hubRender;hubCategory.onchange=hubRender;
-async function hubOpen(entityId=null){
+async function hubOpen(entityId=null,transformId=null){
  if(!activeProjectId||!serverReady){toast('Open a saved investigation first');return}
  const epoch=++hubEpoch,pid=activeProjectId;
  hubOverlay.hidden=false;hubFilter.value='';hubPaid.checked=false;hubSelectedId=null;
@@ -141,8 +141,13 @@ async function hubOpen(entityId=null){
   if(applicability.projectVersion!==serverVersion){hubMessage('Investigation changed. Reload the saved investigation and reopen the catalogue.');return}
   hubApplicability=applicability.transforms||{};
   for(const category of response.categories||[])hubCategory.add(new Option(category.name,category.id));
-  hubMessage(`${hubManifests.length} installed transforms. Counts validate input formats, not the existence of provider results.`);
+  const followUp=hubManifests.find(item=>item.id===transformId);
+  if(followUp&&hubEligible(followUp).readyNodes.some(item=>item.id===entityId))hubSelectedId=transformId;
+  hubMessage(hubSelectedId?'Review the selected follow-up before running it.':
+   transformId?'The saved finding no longer qualifies for the suggested follow-up.':
+   `${hubManifests.length} installed transforms. Counts validate input formats, not the existence of provider results.`);
   hubRender();
+  if(hubSelectedId)hubRenderMatches();
  }catch(err){if(epoch===hubEpoch)hubMessage('Unable to load transform catalogue: '+err.message)}
 }
 $('atlasHubRefreshDiagnostics').onclick=async()=>{
@@ -179,14 +184,72 @@ hubRun.onclick=async()=>{
   if(epoch!==hubEpoch||pid!==activeProjectId||hubOverlay.hidden)return;
   hubClose();
   transformState={provider:result.provider,nodeId:entityId,rows:[],kind:'transform-hub',transformId:manifest.id,sourceResult:result,
-   requireSelection:['gleif_corporate_structure','opensanctions_company_screen','opensanctions_designation_history'].includes(manifest.id)};
+   requireSelection:!!result.followUpPreviews?.length||
+    ['gleif_corporate_structure','opensanctions_company_screen','opensanctions_designation_history'].includes(manifest.id)};
   showTransform('Transform Hub · '+manifest.name,
    `Read-only result captured ${result.checkedAt}. Review source citations and individual findings before importing anything.`);
   showTransformRows(result.findings||[],result.notice||'Provider results are candidate leads, not attribution.');
+  if(result.followUpPreviews?.length)hubAttachFollowUps(transformState);
   if(['bitcoin_address_snapshot','bitcoin_transaction_detail','ethereum_address_snapshot'].includes(manifest.id))hubAttachBlockchainReview();
  }catch(err){if(epoch===hubEpoch)hubMessage('Lookup was not completed: '+err.message)}
  finally{if(epoch===hubEpoch){hubBusy=false;hubPaid.onchange()}}
 };
+function hubFollowUpNode(state,row){
+ const node=project.nodes.find(item=>item.type===row.type&&item.label===row.label&&item.externalId===row.externalId);
+ if(!node)return null;
+ return project.edges.some(edge=>edge.source===state.nodeId&&edge.target===node.id&&
+  edge.label===row.relation&&edge.url===row.sourceUrl&&edge.citation===row.citation)?node:null;
+}
+function hubFollowUpPanel(state,previews,saved){
+ const panel=make('section','atlas-blockchain-handoff');
+ panel.append(make('strong','','Suggested follow-ups'),make('p','fineprint',saved?
+  'Open a follow-up to review its current availability. Run it separately when you are ready.':
+  'Review and import a finding to unlock its follow-up. Importing does not run a lookup.'));
+ for(const preview of previews){
+  const row=state.rows[preview.findingIndex];
+  const entry=make('div','atlas-transform-evidence');
+  entry.append(make('strong','',preview.name+' · '+row.label+' · '+row.externalId));
+  const cost=preview.cost==='billable'?'Credit-using lookup':'Public lookup';
+  entry.append(make('p','fineprint',`${preview.reason} ${cost} via ${preview.provider} · up to ${preview.maxRequests} provider request(s). No graph changes during lookup.`));
+  entry.append(make('small','',`Based on: ${row.citation}`));
+  if(saved){
+   const button=make('button','button quiet','Open follow-up in Transform Hub');
+   button.type='button';
+   button.onclick=async()=>{
+    const review=transformState,pid=state.projectId;
+    if(pid!==activeProjectId)return;
+    button.disabled=true;
+    try{
+     await settleWrites();
+     if(transformState!==review||pid!==activeProjectId)return;
+     const node=hubFollowUpNode(state,row);
+     if(!node){toast('The reviewed finding has changed. Reopen Transform Hub from a saved entity.');return}
+     closeTransform();
+     void hubOpen(node.id,preview.transformId);
+    }catch(err){toast('Unable to confirm the saved finding: '+err.message)}
+    finally{button.disabled=false}
+   };
+   entry.append(button);
+  }
+  panel.append(entry);
+ }
+ return panel;
+}
+function hubAttachFollowUps(state){
+ const previews=state.sourceResult.followUpPreviews.filter(preview=>state.rows[preview.findingIndex]);
+ if(!previews.length)return;
+ $('transformBody').append(hubFollowUpPanel(state,previews,false));
+ state.afterImport=chosen=>{
+  const saved=previews.filter(preview=>{
+   const row=state.rows[preview.findingIndex];
+   return chosen.includes(row)&&hubFollowUpNode(state,row);
+  });
+  if(!saved.length)return;
+  transformState={rows:[]};
+  showTransform('Reviewed follow-up preview','The selected findings are now in the investigation graph.');
+  $('transformBody').append(hubFollowUpPanel(state,saved,true));
+ };
+}
 const hubResearchMenu=opsMenuRefs.find(v=>v.button.textContent==='Research');
 if(hubResearchMenu){const entry=make('button','atlas-menu-item','Transform Hub · installed adapters');entry.type='button';entry.setAttribute('role','menuitem');entry.onclick=()=>{opsCloseMenus();void hubOpen()};hubResearchMenu.popup.append(entry)}
 const hubPreviousRenderDetails=renderDetails;

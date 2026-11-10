@@ -284,6 +284,9 @@ def test_gleif_structure_uses_saved_lei_and_returns_reviewable_evidence(ctx):
     row = data['findings'][0]
     assert row['externalId'] == f'lei:{parent}' and row['sourceUrl'] == direct
     assert row['confidence'] == 'Unverified' and 'record-42' in row['citation']
+    preview, = data['followUpPreviews']
+    assert preview['findingIndex'] == 0 and preview['transformId'] == transform
+    assert preview['cost'] == 'public' and preview['maxRequests'] == 3
     assert 'child jurisdiction CL' in row['notes'] and 'Document filing period: 2020-02-01' in row['notes']
     assert 'parent has no LEI' in data['notice'] and exception in data['notice']
     assert calls == [root, direct, exception] and attempts == ['gleif'] * 3
@@ -361,3 +364,25 @@ def test_catalog_remains_browsable_when_quota_configuration_is_invalid(ctx):
     assert response.json()['usage']['unavailable'] is True
     assert response.json()['transforms']
     assert 'private-invalid-config' not in response.text
+
+
+def test_follow_up_preview_requires_cited_valid_provider_record_and_is_bounded():
+    manifest = transform_hub.ADAPTERS['opensanctions_company_screen'].manifest
+
+    def candidate(ident):
+        return {'type': 'Dataset', 'label': f'OpenSanctions candidate {ident}',
+                'externalId': ident, 'citation': 'Provider evidence fixture',
+                'sourceUrl': f'https://www.opensanctions.org/entities/{ident}/',
+                'relation': 'possible match'}
+
+    wrong_host = {**candidate('test-wrong-host'), 'sourceUrl': 'https://example.org/entities/test-wrong-host/'}
+    wrong_record = {**candidate('test-wrong-record'), 'sourceUrl': 'https://www.opensanctions.org/entities/different/'}
+    missing_citation = {**candidate('test-missing-citation'), 'citation': ''}
+    good = [candidate(f'test-candidate-{i}') for i in range(9)]
+    rows = [wrong_host, wrong_record, missing_citation, good[0], good[0], *good[1:]]
+    result = transform_hub.normalize_result(manifest, {'findings': rows}, 'Example company')
+    previews = result['followUpPreviews']
+    assert [item['findingIndex'] for item in previews] == [3, 5, 6, 7, 8]
+    assert all(item['transformId'] == 'opensanctions_designation_history' and
+               item['cost'] == 'billable' and item['maxRequests'] == 1 for item in previews)
+    assert result['reviewRequired'] is True and result['graphModified'] is False
