@@ -24,3 +24,6 @@
 .atlas-blockchain-handoff{border:1px solid #527b83;border-radius:9px;padding:12px;margin-top:12px;display:flex;flex-direction:column;gap:8px}
 .atlas-blockchain-acks{display:flex;flex-direction:column;gap:7px;max-height:220px;overflow:auto}
 .atlas-blockchain-ack{display:flex;gap:9px;align-items:flex-start;font-size:12px}
+
+/* v0.36.6: status badges remain readable for large applicability counts. */
+.atlas-transform-hub-cost{min-width:150px;line-height:1.5;overflow-wrap:anywhere}

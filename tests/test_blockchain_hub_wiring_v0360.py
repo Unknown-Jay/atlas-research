@@ -18,7 +18,7 @@ def test_blockchain_module_only_passive_network_requests():
 def test_transform_hub_registers_three_review_only_adapters():
     hub = (ROOT / 'app' / 'transform_hub.py').read_text(encoding='utf-8')
     tree = ast.parse(hub)
-    ids = set()
+    ids = []
     for statement in tree.body:
         if not isinstance(statement, ast.Expr) or not isinstance(statement.value, ast.Call):
             continue
@@ -27,12 +27,12 @@ def test_transform_hub_registers_three_review_only_adapters():
             continue
         manifest = call.args[0]
         if isinstance(manifest, ast.Call) and manifest.args and isinstance(manifest.args[0], ast.Constant):
-            ids.add(manifest.args[0].value)
-    assert IDS.issubset(ids)
+            ids.append(manifest.args[0].value)
+    assert IDS.issubset(set(ids))
     assert hub.count('from . import blockchain_intelligence') == 1
-    assert hub.count("'bitcoin_address_snapshot'") == 1
-    assert hub.count("'bitcoin_transaction_detail'") == 1
-    assert hub.count("'ethereum_address_snapshot'") == 1
+    assert ids.count('bitcoin_address_snapshot') == 1
+    assert ids.count('bitcoin_transaction_detail') == 1
+    assert ids.count('ethereum_address_snapshot') == 1
     assert "secrets=('ATLAS_ETHERSCAN_API_KEY',)" in hub
     assert "('Dataset',), ('Dataset',)" in hub
     # All execution still uses existing central Transform Hub authorization and review.
