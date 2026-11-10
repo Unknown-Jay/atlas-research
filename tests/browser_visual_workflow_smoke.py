@@ -112,12 +112,29 @@ async def run():
                 await page.locator('#atlasVisualWorkflow').wait_for(state='visible',timeout=8000)
                 await page.locator('#atlasFlowName').fill('Example registry chain')
                 await page.locator('#atlasFlowAdd').click()
-                first=page.locator('.atlas-flow-card').nth(0)
+                first = page.locator('.atlas-flow-card').nth(0)
                 await first.locator('select').nth(1).select_option('rdap')
+
                 await page.locator('#atlasFlowAdd').click()
-                second=page.locator('.atlas-flow-card').nth(1)
+                second = page.locator('.atlas-flow-card').nth(1)
                 await second.locator('select').nth(0).select_option('s1')
                 await second.locator('select').nth(1).select_option('gleif')
+
+                # Ensure the workflow has a name before validation.
+                await page.locator('#atlasFlowName').fill(
+                    'Visual Workflow Browser Smoke Test'
+                )
+
+                assert await page.locator('#atlasFlowName').input_value() == (
+                    'Visual Workflow Browser Smoke Test'
+                )
+
+                # Validate the two-stage workflow.
+                await page.locator('#atlasFlowPreview').click()
+
+                # Await either the actual validation result or an explicit failure.
+                # A fixed text-only wait hides useful HTTP/validation diagnostics.                
+
                 await page.locator('#atlasFlowPreview').click()
                 # Await either the actual validation result or an explicit failure.
                 # A fixed text-only wait hides useful HTTP/validation diagnostics.
