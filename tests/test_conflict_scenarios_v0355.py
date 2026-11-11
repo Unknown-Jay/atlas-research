@@ -217,3 +217,77 @@ def test_source_label_and_direction_do_not_become_certainty():
     assert result['drivers'][0]['direction']=='uncertain'
     assert result['alternatives'][0]['indicators'][0]['expectedDirection']=='unknown'
     assert 'mechanism' in result['alternatives'][0]
+
+
+def fusion_plan():
+    return proposal(
+        evidenceDomains=[
+            {'edgeId': 'e1', 'domain': 'corporate', 'rationale': 'Filing describes the reported corporate structure.',
+             'effectiveFrom': '2025-01-01'},
+            {'edgeId': 'e2', 'domain': 'humanitarian', 'rationale': 'Report describes the humanitarian operating context.'},
+        ],
+        evidenceLinks=[{'alternativeId': 'baseline', 'fromEdgeId': 'e1', 'toEdgeId': 'e2',
+                        'relationship': 'possible_influence',
+                        'rationale': 'Corporate restructuring could affect assistance delivery; this needs independent corroboration.'}],
+    )
+
+
+def test_cross_domain_hypothesis_preserves_sources_dates_and_export_without_changing_graph():
+    plan = fusion_plan()
+    edges = {'e1': edge('e1'), 'e2': edge('e2', confidence='Documented')}
+    before = copy.deepcopy(edges)
+    result = s.evaluate('p1', 5, plan, edges, nodes())
+    link, = result['crossDomainLinks']
+    assert link['assessment'] == 'analyst_hypothesis'
+    assert link['fromEvidence']['citation'] == edges['e1'].citation
+    assert link['fromEvidence']['observedAt'] == '2025-12-01'
+    assert link['fromEvidence']['analystDomain']['effectiveFrom'] == '2025-01-01'
+    assert link['toEvidence']['analystDomain']['effectiveFrom'] is None
+    assert result['alternatives'][0]['domainCoverage']['corporate']['supporting'] == 1
+    assert result['alternatives'][0]['domainCoverage']['humanitarian']['challenging'] == 1
+    assert result['alternatives'][1]['crossDomainLinks'] == []
+    assert s.PreviewRequest(**result['export']['plan']) == plan
+    assert edges == before
+    assert any('do not establish independence or confidence' in notice for notice in result['notices'])
+    changed = plan.model_copy(deep=True)
+    changed.evidenceLinks[0].rationale = 'A different explicit mechanism with separate uncertainty.'
+    assert s.evaluate('p1', 5, changed, edges, nodes())['previewSha256'] != result['previewSha256']
+
+
+@pytest.mark.parametrize('mutation', ['same-domain', 'missing-domain', 'foreign-edge', 'bad-date', 'unknown-alternative', 'duplicate'])
+def test_cross_domain_plan_rejects_invalid_assignments_and_hypotheses(mutation):
+    data = fusion_plan().model_dump(mode='json')
+    if mutation == 'same-domain':
+        data['evidenceDomains'][1]['domain'] = 'corporate'
+    elif mutation == 'missing-domain':
+        data['evidenceDomains'].pop()
+    elif mutation == 'foreign-edge':
+        data['evidenceLinks'][0]['toEdgeId'] = 'foreign'
+    elif mutation == 'bad-date':
+        data['evidenceDomains'][0]['effectiveTo'] = '2024-01-01'
+    elif mutation == 'unknown-alternative':
+        data['evidenceLinks'][0]['alternativeId'] = 'unknown'
+    else:
+        data['evidenceLinks'].append(data['evidenceLinks'][0])
+    with pytest.raises(ValidationError):
+        s.PreviewRequest(**data)
+
+
+def test_cross_domain_preview_rejects_missing_saved_evidence():
+    with pytest.raises(HTTPException) as exc:
+        s.evaluate('p1', 5, fusion_plan(), {'e1': edge('e1')}, nodes())
+    assert exc.value.status_code == 422
+
+
+def test_cross_domain_api_rejects_foreign_assignment_and_preserves_annotated_dates(db):
+    before = db.get(Project, 'p1').version
+    plan = fusion_plan()
+    result = s.scenario_preview('p1', plan, db)
+    assert result['crossDomainLinks'][0]['fromEvidence']['analystDomain']['effectiveFrom'] == '2025-01-01'
+    data = plan.model_dump(mode='json')
+    data['evidenceDomains'][1]['edgeId'] = 'secret'
+    data['evidenceLinks'][0]['toEdgeId'] = 'secret'
+    with pytest.raises(HTTPException) as exc:
+        s.scenario_preview('p1', s.PreviewRequest(**data), db)
+    assert exc.value.status_code == 422
+    assert db.get(Project, 'p1').version == before and not db.dirty

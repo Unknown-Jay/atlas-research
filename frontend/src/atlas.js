@@ -3762,7 +3762,7 @@ function atlasScenarioTemplate(version){
   title:'Regional security outlook', scope:'Specify the actors, geography and time period under assessment',
   horizon:'Next 90 days', expectedProjectVersion:version,
   drivers:[{id:'driver_security',title:'Security environment',mechanism:'Describe how the observed security environment could affect the alternatives; this is an analyst hypothesis.',direction:'uncertain',evidenceEdgeIds:[]}],
-  causalLinks:[],
+  causalLinks:[], evidenceDomains:[], evidenceLinks:[],
   alternatives:[
    {id:'baseline',title:'Baseline continuation',mechanism:'Describe conditions under which the current situation could continue and explain alternative mechanisms.',supportingEdgeIds:[],challengingEdgeIds:[],indicators:[{title:'Baseline warning indicator',observableSignal:'Specify what observable change would challenge this scenario.',expectedDirection:'change',evidenceEdgeIds:[]}]},
    {id:'change',title:'Material change',mechanism:'Describe a distinct plausible pathway and explain what developments could enable it.',supportingEdgeIds:[],challengingEdgeIds:[],indicators:[{title:'Change warning indicator',observableSignal:'Specify a measurable development that would increase the plausibility of this scenario.',expectedDirection:'increase',evidenceEdgeIds:[]}]}
@@ -3771,6 +3771,11 @@ function atlasScenarioTemplate(version){
 }
 function atlasScenarioLink(parent, edge){
  const block=make('div','fineprint',`${edge.sourceNode?.label||'Entity'} → ${edge.targetNode?.label||'Entity'} · ${edge.relationship||'Relationship'} · ${edge.provider||'source unspecified'} · ${edge.confidence||'confidence unstated'}`);
+ if(edge.observedAt)block.append(make('small','', 'Observed: '+edge.observedAt));
+ if(edge.analystDomain){
+  const domain=edge.analystDomain;
+  block.append(make('p','fineprint',`Analyst domain: ${domain.domain} · effective ${domain.effectiveFrom||'unspecified'} to ${domain.effectiveTo||'unspecified'} · ${domain.rationale}`));
+ }
  if(edge.hasReference && edge.sourceUrl){const link=make('a','',' Source ↗');link.href=atlasScenarioSafeUrl(edge.sourceUrl);link.rel='noopener noreferrer';link.target='_blank';block.append(link);}
  const nav=make('button','button','View edge');nav.type='button';nav.onclick=()=>{atlasScenarioClose();select('edge',edge.edgeId);};block.append(nav);
  parent.append(block);
@@ -3789,7 +3794,7 @@ async function atlasScenarioOpen(){
   const message=make('p','fineprint',`Investigation revision ${evidence.projectVersion} · ${evidence.edges.length} available saved assertions. Links and causal mechanisms are hypotheses, not verified conclusions.`);
   const editor=make('textarea','');editor.rows=17;editor.spellcheck=false;editor.style.width='100%';editor.style.fontFamily='ui-monospace, monospace';editor.setAttribute('aria-label','Scenario plan JSON');
   editor.value=JSON.stringify(atlasScenarioTemplate(evidence.projectVersion),null,2);
-  editor.addEventListener('input',()=>{atlasScenarioLastPreview=null;exportBtn.disabled=true;});
+  editor.addEventListener('input',()=>{invalidate();renderCrossDomainDraft();});
   const actions=make('div','atlas-mon-toolbar');
   const status=make('p','fineprint','Edit the scenario plan, attach saved edge IDs, and preview. You can export the assessment as JSON.');
   const previewBtn=make('button','button primary','Preview alternatives');previewBtn.type='button';
@@ -3800,6 +3805,92 @@ async function atlasScenarioOpen(){
   const evidenceList=make('div','');evidenceList.style.maxHeight='26vh';evidenceList.style.overflowY='auto';
   const explain=make('p','fineprint','Select an assertion to attach to one of the first two alternatives. Each reference remains attributed to the saved source; support does not mean the claim is verified.');
   atlasScenarioContent.append(explain,evidenceList);
+  const crossDomain=make('section','');
+  crossDomain.append(make('h3','','Cross-domain evidence hypotheses'),
+   make('p','fineprint','Assign research domains to saved assertions, then explain a possible relationship between two domains for a named alternative. Changes apply to this draft.'));
+  const domainForm=make('div','atlas-mon-toolbar');
+  const edgeOptions=evidence.edges.map(edge=>[edge.edgeId,edge.edgeId+' · '+edge.relationship]);
+  const [domainEdgeWrap,domainEdge]=monSelect('Assertion to classify',edgeOptions);
+  const [domainWrap,domain]=monSelect('Research domain',Object.entries(evidence.researchDomains||{}));
+  const domainReason=make('textarea','input');domainReason.setAttribute('aria-label','Domain rationale');domainReason.placeholder='Explain this research domain assignment';domainReason.maxLength=500;
+  const fromDate=make('input','input');fromDate.type='date';fromDate.setAttribute('aria-label','Effective from');
+  const toDate=make('input','input');toDate.type='date';toDate.setAttribute('aria-label','Effective to');
+  const domainReasonWrap=make('label','');domainReasonWrap.append(make('span','','Domain rationale'),domainReason);
+  const fromDateWrap=make('label','');fromDateWrap.append(make('span','','Effective from'),fromDate);
+  const toDateWrap=make('label','');toDateWrap.append(make('span','','Effective to'),toDate);
+  domainForm.append(domainEdgeWrap,domainWrap,domainReasonWrap,fromDateWrap,toDateWrap);
+  const linkForm=make('div','atlas-mon-toolbar');
+  const [fromWrap,fromEdge]=monSelect('From assertion',edgeOptions);
+  const [toWrap,toEdge]=monSelect('To assertion',edgeOptions);
+  const [altWrap,linkAlternative]=monSelect('Hypothesis alternative',[]);
+  const [relationshipWrap,relationship]=monSelect('Evidence relationship',[
+   ['context','Context'],['possible_influence','Possible influence'],['tension','Tension']]);
+  const linkReason=make('textarea','input');linkReason.setAttribute('aria-label','Link rationale');linkReason.placeholder='Explain the relationship and its uncertainty';linkReason.maxLength=800;
+  const linkReasonWrap=make('label','');linkReasonWrap.append(make('span','','Link rationale'),linkReason);
+  linkForm.append(fromWrap,toWrap,altWrap,relationshipWrap,linkReasonWrap);
+  const draftLinks=make('div','');
+  let previousDraft=null;
+  const undo=make('button','button','Undo draft change');undo.type='button';undo.disabled=true;
+  function invalidate(){atlasScenarioLastPreview=null;exportBtn.disabled=true;output.replaceChildren();}
+  function updateDraft(change){
+   try{
+    const draft=JSON.parse(editor.value);
+    change(draft);
+    previousDraft=editor.value;undo.disabled=false;
+    editor.value=JSON.stringify(draft,null,2);invalidate();renderCrossDomainDraft();
+    status.textContent='Scenario draft updated. Preview to review evidence and hypotheses.';
+   }catch(err){status.textContent='Draft update failed: '+err.message;}
+  }
+  undo.onclick=()=>{
+   if(previousDraft===null)return;
+   editor.value=previousDraft;previousDraft=null;undo.disabled=true;
+   invalidate();renderCrossDomainDraft();status.textContent='Draft change undone.';
+  };
+  const assign=make('button','button','Assign research domain');assign.type='button';
+  assign.onclick=()=>updateDraft(draft=>{
+   if(!domainEdge.value||domainReason.value.trim().length<10)throw Error('Select an assertion and explain its domain in at least 10 characters.');
+   if(fromDate.value&&toDate.value&&toDate.value<fromDate.value)throw Error('Effective end date precedes the start date.');
+   draft.evidenceDomains=(draft.evidenceDomains||[]).filter(item=>item.edgeId!==domainEdge.value);
+   draft.evidenceDomains.push({edgeId:domainEdge.value,domain:domain.value,rationale:domainReason.value.trim(),
+    effectiveFrom:fromDate.value||null,effectiveTo:toDate.value||null});
+  });
+  const addLink=make('button','button','Add evidence hypothesis');addLink.type='button';
+  addLink.onclick=()=>updateDraft(draft=>{
+   const assignments=draft.evidenceDomains||[];
+   const source=assignments.find(item=>item.edgeId===fromEdge.value),target=assignments.find(item=>item.edgeId===toEdge.value);
+   if(!source||!target||source.domain===target.domain)throw Error('Assign the two assertions to different research domains first.');
+   if(!linkAlternative.value||linkReason.value.trim().length<12)throw Error('Choose an alternative and explain the hypothesis in at least 12 characters.');
+   draft.evidenceLinks=draft.evidenceLinks||[];
+   draft.evidenceLinks.push({alternativeId:linkAlternative.value,fromEdgeId:fromEdge.value,toEdgeId:toEdge.value,
+    relationship:relationship.value,rationale:linkReason.value.trim()});
+  });
+  function renderCrossDomainDraft(){
+   draftLinks.replaceChildren();
+   try{
+    const draft=JSON.parse(editor.value),selectedAlternative=linkAlternative.value;
+    linkAlternative.replaceChildren();
+    for(const alternative of draft.alternatives||[])linkAlternative.add(new Option(alternative.title,alternative.id));
+    if([...linkAlternative.options].some(item=>item.value===selectedAlternative))linkAlternative.value=selectedAlternative;
+    for(const item of draft.evidenceDomains||[]){
+     const row=make('p','fineprint',item.edgeId+' · '+item.domain+' · '+item.rationale);
+     const remove=make('button','button','Remove assignment and linked hypotheses');remove.type='button';
+     remove.onclick=()=>updateDraft(plan=>{
+      plan.evidenceDomains=plan.evidenceDomains.filter(value=>value.edgeId!==item.edgeId);
+      plan.evidenceLinks=(plan.evidenceLinks||[]).filter(value=>value.fromEdgeId!==item.edgeId&&value.toEdgeId!==item.edgeId);
+     });
+     row.append(remove);draftLinks.append(row);
+    }
+    for(const [index,item] of (draft.evidenceLinks||[]).entries()){
+     const row=make('p','fineprint',`${item.alternativeId}: ${item.fromEdgeId} → ${item.toEdgeId} · ${item.relationship} · ${item.rationale}`);
+     const remove=make('button','button','Remove evidence hypothesis');remove.type='button';
+     remove.onclick=()=>updateDraft(plan=>{plan.evidenceLinks.splice(index,1);});
+     row.append(remove);draftLinks.append(row);
+    }
+   }catch{draftLinks.append(make('p','fineprint','Fix the scenario plan JSON to update the domain controls.'));}
+  }
+  domainForm.append(assign);linkForm.append(addLink);
+  crossDomain.append(domainForm,linkForm,undo,draftLinks);
+  atlasScenarioContent.append(crossDomain);renderCrossDomainDraft();
   function attach(edgeId,index,field){
    try{
     const draft=JSON.parse(editor.value);
@@ -3809,7 +3900,8 @@ async function atlasScenarioOpen(){
     if(!alternative[field].includes(edgeId))alternative[field].push(edgeId);
     const opposite=field==='supportingEdgeIds'?'challengingEdgeIds':'supportingEdgeIds';
     if(Array.isArray(alternative[opposite]))alternative[opposite]=alternative[opposite].filter(id=>id!==edgeId);
-    editor.value=JSON.stringify(draft,null,2);atlasScenarioLastPreview=null;exportBtn.disabled=true;
+    previousDraft=editor.value;undo.disabled=false;
+    editor.value=JSON.stringify(draft,null,2);invalidate();renderCrossDomainDraft();
     status.textContent='Attached saved assertion to '+alternative.title+'. Review the hypothesis text before preview.';
    }catch(e){status.textContent='Cannot attach: '+e.message;}
   }
@@ -3842,6 +3934,16 @@ async function atlasScenarioOpen(){
      row.append(make('p','fineprint',`${alt.coverage.supporting} supporting · ${alt.coverage.challenging} challenging · ${alt.coverage.citedWithSource} cited-with-reference`));
      for(const edge of alt.supportingEvidence||[]){row.append(make('strong','','Supporting claim:'));atlasScenarioLink(row,edge);}
      for(const edge of alt.challengingEvidence||[]){row.append(make('strong','','Challenging claim:'));atlasScenarioLink(row,edge);}
+     for(const [domain,coverage] of Object.entries(alt.domainCoverage||{})){
+      if(coverage.supporting||coverage.challenging)row.append(make('p','fineprint',
+       `${domain}: ${coverage.supporting} supporting · ${coverage.challenging} challenging assertions`));
+     }
+     for(const link of alt.crossDomainLinks||[]){
+      const block=make('div','atlas-mon-row');
+      block.append(make('strong','',`Analyst hypothesis · ${link.relationship}`),make('p','',link.rationale));
+      atlasScenarioLink(block,link.fromEvidence);atlasScenarioLink(block,link.toEvidence);
+      row.append(block);
+     }
      for(const indicator of alt.indicators||[])row.append(make('p','fineprint',`Watch for: ${indicator.title} · ${indicator.observableSignal} · not evaluated`));
      output.append(row);
     }

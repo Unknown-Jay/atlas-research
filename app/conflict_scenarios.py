@@ -6,6 +6,7 @@ be cited as observations. Preview JSON can be exported; it is not a signed editi
 """
 from __future__ import annotations
 
+from datetime import date
 import hashlib
 from ipaddress import ip_address
 import json
@@ -64,6 +65,38 @@ class CausalLink(StrictModel):
     evidenceEdgeIds: list[str] = Field(default_factory=list, max_length=12)
 
 
+DOMAIN_LABELS = {
+    'corporate': 'Corporate',
+    'financial': 'Financial',
+    'conflict': 'Conflict',
+    'humanitarian': 'Humanitarian',
+    'geopolitical': 'Geopolitical',
+    'infrastructure': 'Infrastructure',
+}
+
+
+class EvidenceDomain(StrictModel):
+    edgeId: str = Field(min_length=1, max_length=100)
+    domain: Literal['corporate', 'financial', 'conflict', 'humanitarian', 'geopolitical', 'infrastructure']
+    rationale: str = Field(min_length=10, max_length=500)
+    effectiveFrom: date | None = None
+    effectiveTo: date | None = None
+
+    @model_validator(mode='after')
+    def validate_dates(self):
+        if self.effectiveFrom and self.effectiveTo and self.effectiveTo < self.effectiveFrom:
+            raise ValueError('Effective end date precedes the start date')
+        return self
+
+
+class EvidenceLink(StrictModel):
+    alternativeId: str = Field(min_length=1, max_length=40)
+    fromEdgeId: str = Field(min_length=1, max_length=100)
+    toEdgeId: str = Field(min_length=1, max_length=100)
+    relationship: Literal['context', 'possible_influence', 'tension'] = 'context'
+    rationale: str = Field(min_length=12, max_length=800)
+
+
 class PreviewRequest(StrictModel):
     title: str = Field(min_length=5, max_length=140)
     scope: str = Field(min_length=5, max_length=400)
@@ -72,6 +105,9 @@ class PreviewRequest(StrictModel):
     drivers: list[Driver] = Field(min_length=1, max_length=8)
     causalLinks: list[CausalLink] = Field(default_factory=list, max_length=16)
     alternatives: list[Alternative] = Field(min_length=2, max_length=5)
+
+    evidenceDomains: list[EvidenceDomain] = Field(default_factory=list, max_length=100)
+    evidenceLinks: list[EvidenceLink] = Field(default_factory=list, max_length=24)
 
     @model_validator(mode='after')
     def validate_structure(self):
@@ -89,6 +125,20 @@ class PreviewRequest(StrictModel):
         for alt in self.alternatives:
             if set(alt.supportingEdgeIds) & set(alt.challengingEdgeIds):
                 raise ValueError('A saved edge cannot be both supporting and challenging the same alternative')
+        domains = {item.edgeId: item.domain for item in self.evidenceDomains}
+        if len(domains) != len(self.evidenceDomains):
+            raise ValueError('Assign each saved assertion to one research domain')
+        seen = set()
+        for link in self.evidenceLinks:
+            if link.alternativeId not in alternatives:
+                raise ValueError('Evidence links must refer to a named alternative')
+            if (link.fromEdgeId == link.toEdgeId or link.fromEdgeId not in domains
+                    or link.toEdgeId not in domains or domains[link.fromEdgeId] == domains[link.toEdgeId]):
+                raise ValueError('Evidence links require two distinct assertions assigned to different domains')
+            key = (link.alternativeId, link.fromEdgeId, link.toEdgeId, link.relationship)
+            if key in seen:
+                raise ValueError('Duplicate evidence link')
+            seen.add(key)
         references = referenced_ids(self)
         if len(references) > MAX_REFERENCED_EDGES:
             raise ValueError('Too many saved evidence references in one preview')
@@ -96,7 +146,9 @@ class PreviewRequest(StrictModel):
 
 
 def referenced_ids(plan: PreviewRequest) -> set[str]:
-    values = set()
+    values = {item.edgeId for item in plan.evidenceDomains}
+    for link in plan.evidenceLinks:
+        values.update((link.fromEdgeId, link.toEdgeId))
     for driver in plan.drivers:
         values.update(driver.evidenceEdgeIds)
     for link in plan.causalLinks:
@@ -162,7 +214,21 @@ def evaluate(project_id: str, project_version: int, plan: PreviewRequest, edges:
     if missing:
         raise HTTPException(422, 'Scenario references unavailable graph evidence; refresh the investigation')
     sources = {edge_id: evidence_view(edges[edge_id], nodes) for edge_id in sorted(ids)}
+    domains = {item.edgeId: item for item in plan.evidenceDomains}
+    for edge_id, assignment in domains.items():
+        sources[edge_id]['analystDomain'] = assignment.model_dump(mode='json', exclude={'edgeId'})
+    evidence_links = [
+        {'alternativeId': link.alternativeId, 'relationship': link.relationship,
+         'rationale': link.rationale, 'assessment': 'analyst_hypothesis',
+         'fromEvidence': sources[link.fromEdgeId], 'toEvidence': sources[link.toEdgeId]}
+        for link in plan.evidenceLinks
+    ]
     notices = []
+    if evidence_links:
+        notices.append('Cross-domain links are analyst hypotheses. Source counts and domain coverage do not establish independence or confidence.')
+        undated = sum(not item.effectiveFrom and not item.effectiveTo for item in plan.evidenceDomains)
+        if undated:
+            notices.append(f'{undated} domain assignment(s) have no analyst-specified effective dates; observation time is separate.')
     if not ids:
         notices.append('No saved graph assertions cited; all alternatives are unsupported analyst hypotheses')
     no_source = [i for i, row in sources.items() if not row['hasReference']]
@@ -195,6 +261,13 @@ def evaluate(project_id: str, project_version: int, plan: PreviewRequest, edges:
                  'status': 'not_evaluated'} for i in alt.indicators
             ],
             'assessment': 'analyst_review_required',
+            'crossDomainLinks': [link for link in evidence_links if link['alternativeId'] == alt.id],
+            'domainCoverage': {
+                name: {
+                    'supporting': len(set(alt.supportingEdgeIds) & {eid for eid, item in domains.items() if item.domain == name}),
+                    'challenging': len(set(alt.challengingEdgeIds) & {eid for eid, item in domains.items() if item.domain == name}),
+                } for name in DOMAIN_LABELS
+            },
             'coverage': {'supporting': len(supporting), 'challenging': len(challenging),
                          'citedWithSource': sum(e['hasReference'] for e in supporting + challenging)},
         })
@@ -213,11 +286,13 @@ def evaluate(project_id: str, project_version: int, plan: PreviewRequest, edges:
                             direction=c.direction, rationale=c.rationale,
                             evidence=[sources[i] for i in c.evidenceEdgeIds])
                         for c in plan.causalLinks],
-        'alternatives': alternatives, 'evidence': sources,
+        'alternatives': alternatives, 'evidence': sources, 'crossDomainLinks': evidence_links,
         'summary': {'alternativeCount': len(plan.alternatives), 'driverCount': len(plan.drivers),
                     'indicatorCount': sum(len(a.indicators) for a in plan.alternatives),
                     'distinctSavedAssertions': len(ids), 'missingSources': len(no_source),
-                    'unverifiedAssertions': len(uncertain)},
+                    'unverifiedAssertions': len(uncertain),
+                    'assignedDomains': len({item.domain for item in domains.values()}),
+                    'crossDomainLinks': len(evidence_links)},
         'notices': notices,
         'previewSha256': digest,
         'export': {'plan': plan_dict},
@@ -245,7 +320,7 @@ def scenario_evidence(project_id: str, db: Session = Depends(get_db)):
     dictionary = {node.id: node for node in nodes}
     return {'projectId': project.id, 'projectVersion': project.version,
             'edges': [evidence_view(edge, dictionary) for edge in edges[:MAX_EDGE_CHOICES]],
-            'truncated': len(edges) > MAX_EDGE_CHOICES,
+            'truncated': len(edges) > MAX_EDGE_CHOICES, 'researchDomains': DOMAIN_LABELS,
             'notice': 'Read-only saved investigation assertions. Select specific edge IDs for competing hypotheses.'}
 
 
