@@ -58,8 +58,14 @@ async def run():
                 errors = []
                 page.on('pageerror', lambda exc: errors.append(str(exc)))
 
+                reject_next_save = True
+
                 async def bridge(path, options):
+                    nonlocal reject_next_save
                     assert path.startswith('/api/')
+                    if reject_next_save and path.endswith('/scenarios/drafts') and options.get('method') == 'POST':
+                        reject_next_save = False
+                        return {'status': 409, 'payload': {'detail': 'Draft save conflict in fixture'}}
                     def call():
                         body = options.get('body')
                         req = Request(base + path, method=options.get('method', 'GET'),
@@ -81,6 +87,8 @@ async def run():
                 await page.locator('#atlasTokenField').fill(TOKEN)
                 await page.locator('#atlasConnect').click()
                 await page.wait_for_function("document.querySelector('#nodeCount')?.textContent==='2'")
+                await page.locator('#search').fill('Fixture company')
+                await page.locator('.entitybutton').filter(has_text='Fixture company').click()
                 await page.locator('.atlas-menu-button').filter(has_text='Scenarios').click()
                 await page.get_by_role('menuitem', name='Conflict scenario workbench').click()
                 dialog = page.get_by_role('dialog', name='Conflict scenario workbench')
@@ -110,14 +118,27 @@ async def run():
                 assert json.loads(await editor.input_value())['evidenceLinks'] == []
                 await dialog.get_by_role('button', name='Undo draft change').click()
                 assert len(json.loads(await editor.input_value())['evidenceLinks']) == 1
+                page.once('dialog', lambda prompt: asyncio.create_task(prompt.dismiss()))
+                await dialog.get_by_role('button', name='Back to graph', exact=True).click()
+                await expect(dialog).to_be_visible()
+                assert len(json.loads(await editor.input_value())['evidenceLinks']) == 1
+                await dialog.get_by_role('button', name='Save draft', exact=True).click()
+                await expect(dialog.get_by_text('Draft save conflict in fixture', exact=True)).to_be_visible()
+                assert len(json.loads(await editor.input_value())['evidenceLinks']) == 1
                 await dialog.get_by_role('button', name='Save draft', exact=True).click()
                 await expect(dialog.get_by_text('Saved Regional security outlook · revision 1.', exact=True)).to_be_visible()
-                await dialog.get_by_role('button', name='Close', exact=True).click()
+                await dialog.get_by_role('button', name='Back to graph', exact=True).click()
+                await expect(dialog).to_be_hidden()
+                await expect(page.locator('#search')).to_have_value('Fixture company')
+                await expect(page.locator('.entitybutton.active')).to_contain_text('Fixture company')
                 await page.locator('.atlas-menu-button').filter(has_text='Scenarios').click()
                 await page.get_by_role('menuitem', name='Conflict scenario workbench').click()
                 await dialog.get_by_role('button', name='Open draft', exact=True).click()
                 await expect(dialog.get_by_text('Opened Regional security outlook · revision 1.', exact=True)).to_be_visible()
                 assert len(json.loads(await editor.input_value())['evidenceLinks']) == 1
+                await page.evaluate('history.back()')
+                await expect(dialog).to_be_hidden()
+                await expect(page.locator('#search')).to_have_value('Fixture company')
                 assert request(base, f'/api/projects/{pid}') == before
                 assert not errors, errors
                 await browser.close()

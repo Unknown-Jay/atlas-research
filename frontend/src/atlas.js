@@ -1161,7 +1161,14 @@ function opsEndGesture(ev){
 canvas.addEventListener('pointerup',opsEndGesture,true);
 canvas.addEventListener('pointercancel',opsEndGesture,true);
 const opsOriginalActivate=activateServerProject;
-activateServerProject=async function(id){opsSelected.clear();opsUndo.length=0;opsRedo.length=0;atlasPerfPinnedFocus=null;await opsOriginalActivate(id);opsSyncSelection()};
+activateServerProject=async function(id,beforeApply){
+ await opsOriginalActivate(id,async()=>{
+  if(beforeApply)await beforeApply();
+  if(id!==activeProjectId&&!atlasScenarioLeaveForCase())throw Error('Scenario has unsaved changes');
+  opsSelected.clear();opsUndo.length=0;opsRedo.length=0;atlasPerfPinnedFocus=null;
+ });
+ opsSyncSelection();
+};
 
 // Native menu bar, made from real actions rather than decorative menu labels.
 const opsMenubar=document.createElement('nav');opsMenubar.className='atlas-menu-bar';opsMenubar.setAttribute('aria-label','Application menu');
@@ -1327,7 +1334,7 @@ opsInput.addEventListener('keydown',ev=>{
  else if(ev.key==='Tab'){const input=opsInput.value.toLowerCase();const found=opsCompletions.filter(v=>v.startsWith(input));if(found.length===1){ev.preventDefault();opsInput.value=found[0]}}
 });
 document.addEventListener('keydown',ev=>{
- if(ev.target?.closest?.('.atlas-case-chooser'))return;
+ if(ev.target?.closest?.('.atlas-case-chooser, .atlas-scenario-workspace'))return;
  if((ev.ctrlKey||ev.metaKey)&&ev.key==='`'){ev.preventDefault();ev.stopImmediatePropagation();opsConsole.hidden?opsOpenConsole('dock'):opsCloseConsole();return}
  if(ev.key==='Escape'){
   if(!opsShortcuts.hidden){ev.preventDefault();ev.stopImmediatePropagation();opsShortcuts.hidden=true;return}
@@ -3789,19 +3796,15 @@ renderDetails=function(){
 // BEGIN Atlas v0.35.5 scenario workbench
 // v0.35.5: analyst-authored, evidence-bound conflict scenario workbench.
 // Pure preview: never fetches providers, creates monitors, or writes the graph.
-const atlasScenarioBackdrop = make('div', 'atlas-social-backdrop');
+const atlasScenarioBackdrop = make('div', 'atlas-scenario-workspace');
 atlasScenarioBackdrop.hidden = true;
 const atlasScenarioDialog = make('section', 'atlas-social-dialog');
 atlasScenarioDialog.setAttribute('role', 'dialog');
 atlasScenarioDialog.setAttribute('aria-modal', 'true');
 atlasScenarioDialog.setAttribute('aria-label', 'Conflict scenario workbench');
-atlasScenarioDialog.style.width = 'min(1020px, 96vw)';
-atlasScenarioDialog.style.maxWidth = '96vw';
-atlasScenarioDialog.style.maxHeight = '88vh';
-atlasScenarioDialog.style.overflowY = 'auto';
 const atlasScenarioHeading = make('h2', '', 'Conflict systems & scenarios');
 const atlasScenarioInfo = make('p', 'fineprint', 'Build competing hypotheses from saved graph assertions. These are analyst scenarios, not forecasts. The preview is read-only and is not automatically saved.');
-const atlasScenarioCloseButton = make('button', 'button', 'Close');
+const atlasScenarioCloseButton = make('button', 'button', 'Back to graph');
 atlasScenarioCloseButton.type = 'button';
 const atlasScenarioContent = make('div', '');
 atlasScenarioDialog.append(atlasScenarioHeading, atlasScenarioInfo, atlasScenarioCloseButton, atlasScenarioContent);
@@ -3810,10 +3813,65 @@ document.body.append(atlasScenarioBackdrop);
 let atlasScenarioRequestSeq = 0;
 let atlasScenarioCase = '';
 let atlasScenarioLastPreview = null;
-function atlasScenarioClose(){ atlasScenarioRequestSeq++; atlasScenarioBackdrop.hidden = true; atlasScenarioContent.replaceChildren(); }
-atlasScenarioCloseButton.onclick = atlasScenarioClose;
-atlasScenarioBackdrop.addEventListener('pointerdown', event => { if(event.target===atlasScenarioBackdrop) atlasScenarioClose(); });
-document.addEventListener('keydown', event => { if(event.key==='Escape' && !atlasScenarioBackdrop.hidden){atlasScenarioClose();event.stopImmediatePropagation();} }, true);
+const atlasScenarioApp=document.querySelector('.app');
+let atlasScenarioReturnFocus=null;
+let atlasScenarioDirty=()=>false;
+let atlasScenarioAfterBack=null;
+let atlasScenarioReturning=false;
+function atlasScenarioHistoryState(caseId){
+ return {...history.state, atlasScenarioCaseId:caseId};
+}
+function atlasScenarioMayLeave(){
+ return !atlasScenarioDirty()||window.confirm('Discard unsaved scenario edits and return to the graph?');
+}
+function atlasScenarioBeforeUnload(event){
+ if(atlasScenarioDirty()){event.preventDefault();event.returnValue='';}
+}
+function atlasScenarioDismiss(){
+ atlasScenarioRequestSeq++;
+ atlasScenarioBackdrop.hidden=true;
+ atlasScenarioContent.replaceChildren();
+ atlasScenarioApp.inert=false;
+ window.removeEventListener('beforeunload',atlasScenarioBeforeUnload);
+ atlasScenarioDirty=()=>false;
+ atlasScenarioReturnFocus?.focus();
+ atlasScenarioReturnFocus=null;
+}
+function atlasScenarioClose(afterBack=null){
+ if(atlasScenarioReturning||!atlasScenarioMayLeave())return;
+ if(history.state?.atlasScenarioCaseId===activeProjectId){
+  atlasScenarioReturning=true;atlasScenarioAfterBack=afterBack;history.back();
+ }else{
+  atlasScenarioDismiss();afterBack?.();
+ }
+}
+function atlasScenarioLeaveForCase(){
+ if(atlasScenarioBackdrop.hidden)return true;
+ if(!atlasScenarioMayLeave())return false;
+ history.replaceState(atlasScenarioHistoryState(null),'');
+ atlasScenarioDismiss();
+ return true;
+}
+atlasScenarioCloseButton.onclick=()=>atlasScenarioClose();
+if(history.state?.atlasScenarioCaseId)history.replaceState(atlasScenarioHistoryState(null),'');
+window.addEventListener('popstate',event=>{
+ const target=event.state?.atlasScenarioCaseId;
+ if(!atlasScenarioBackdrop.hidden){
+  if(target===activeProjectId)return;
+  if(!atlasScenarioReturning&&!atlasScenarioMayLeave()){
+   history.pushState(atlasScenarioHistoryState(activeProjectId),'');
+   return;
+  }
+  const afterBack=atlasScenarioAfterBack;
+  atlasScenarioAfterBack=null;atlasScenarioReturning=false;
+  atlasScenarioDismiss();afterBack?.();
+ }else if(target&&target===activeProjectId&&serverReady){
+  void atlasScenarioOpen(true);
+ }
+});
+atlasScenarioBackdrop.addEventListener('keydown',event=>{
+ if(event.key==='Escape'){event.preventDefault();event.stopPropagation();atlasScenarioClose();}
+});
 function atlasScenarioSafeUrl(candidate){
  try {const u=new URL(candidate);return u.protocol==='https:' && u.hostname && !u.username && !u.password ? u.href : '';}catch{return '';}
 }
@@ -3837,17 +3895,24 @@ function atlasScenarioLink(parent, edge){
   block.append(make('p','fineprint',`Analyst domain: ${domain.domain} · effective ${domain.effectiveFrom||'unspecified'} to ${domain.effectiveTo||'unspecified'} · ${domain.rationale}`));
  }
  if(edge.hasReference && edge.sourceUrl){const link=make('a','',' Source ↗');link.href=atlasScenarioSafeUrl(edge.sourceUrl);link.rel='noopener noreferrer';link.target='_blank';block.append(link);}
- const nav=make('button','button','View edge');nav.type='button';nav.onclick=()=>{atlasScenarioClose();select('edge',edge.edgeId);};block.append(nav);
+ const nav=make('button','button','View edge');nav.type='button';nav.onclick=()=>atlasScenarioClose(()=>select('edge',edge.edgeId));block.append(nav);
  parent.append(block);
 }
-async function atlasScenarioOpen(){
- const current=++atlasScenarioRequestSeq;
+async function atlasScenarioOpen(fromHistory=false){
+ if(!atlasScenarioBackdrop.hidden)return;
  const id=activeProjectId;
+ if(!id||!serverReady){toast('Open a saved investigation first.');return;}
+ const current=++atlasScenarioRequestSeq;
+ atlasScenarioReturnFocus=document.activeElement;
+ if(!fromHistory)history.pushState(atlasScenarioHistoryState(id),'');
+ atlasScenarioApp.inert=true;
+ window.addEventListener('beforeunload',atlasScenarioBeforeUnload);
  atlasScenarioBackdrop.hidden=false;
  atlasScenarioContent.replaceChildren(make('p','fineprint','Loading saved investigation evidence…'));
  atlasScenarioCloseButton.focus();
- if(!id){atlasScenarioContent.replaceChildren(make('p','fineprint','Open a saved investigation first.'));return;}
  try {
+  await settleWrites();
+  if(atlasScenarioBackdrop.hidden||current!==atlasScenarioRequestSeq||activeProjectId!==id)return;
   const evidence=await api('/api/projects/'+encodeURIComponent(id)+'/scenarios/evidence');
   if(atlasScenarioBackdrop.hidden || current!==atlasScenarioRequestSeq || activeProjectId!==id)return;
   atlasScenarioCase=id;atlasScenarioLastPreview=null;
@@ -3865,6 +3930,7 @@ async function atlasScenarioOpen(){
   for(const button of [openDraft,saveDraft,saveCopy,reviewRevision])button.type='button';
   const draftStatus=make('p','fineprint');draftStatus.setAttribute('role','status');
   let loadedDraft=null,cleanDraft=editor.value,draftBusy=false;
+  atlasScenarioDirty=()=>editor.value!==cleanDraft;
   const isCurrent=()=>!atlasScenarioBackdrop.hidden&&current===atlasScenarioRequestSeq&&activeProjectId===id;
   const draftToolbar=make('div','atlas-mon-toolbar');
   draftToolbar.append(draftWrap,openDraft,saveDraft,saveCopy,reviewRevision);
