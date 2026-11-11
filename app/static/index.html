@@ -7097,7 +7097,7 @@ ev('atlasVaultManifest').onclick=async()=>{try{
  evDownloadBlob(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),`atlas-evidence-manifest-${activeProjectId}.json`);
  evMsg(`Exported ${data.count} capture references · manifest SHA-256 ${data.manifestSha256}`);
  }catch(err){evMsg(err.message)}};
-const evCasesMenu=opsMenuRefs.find(item=>item.button.textContent==='Cases');
+const evCasesMenu=opsMenuRefs.find(item=>item.button.textContent==='Case');
 if(evCasesMenu){const button=make('button','atlas-menu-item','Evidence Vault · preserved sources');button.type='button';
  button.setAttribute('role','menuitem');button.onclick=()=>{evCasesMenu.popup.hidden=true;void evOpen()};
  evCasesMenu.popup.append(button)}
