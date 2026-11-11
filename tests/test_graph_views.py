@@ -163,6 +163,9 @@ def test_viewer_can_search_but_cannot_mutate_saved_views_and_revocation(setup):
         assert result.status_code==200,result.text
         assert c.get(base(pid)+'/graph-views').json()[0]['id']==record['id']
         assert c.get(base(pid)+'/graph-views/'+record['id']+'/results?projectVersion=2').status_code==200
+        hubs = base(pid) + '/graph-views/' + record['id'] + '/hubs'
+        assert c.get(hubs).status_code == 200
+        assert c.post(hubs, json={'name':'Viewer hub','nodeIds':['domain']}, headers=user_csrf).status_code == 403
         assert c.post(base(pid)+'/graph-views',json=definition(),headers=user_csrf).status_code==403
         assert c.put(base(pid)+'/graph-views/'+record['id'],json={**definition(),'expectedVersion':1},headers=user_csrf).status_code==403
         assert c.delete(base(pid)+'/graph-views/'+record['id']+'?expectedVersion=1',headers=user_csrf).status_code==403
@@ -201,3 +204,31 @@ def test_saved_filters_reapply_after_graph_change_and_cleanup_with_project(setup
     assert deleted.status_code==200,deleted.text
     with factory() as db:
         assert db.get(SavedGraphView,row['id']) is None
+
+
+def test_named_hub_appearance_membership_and_revision(setup):
+    client, _, _ = setup
+    pid, other = case(client), case(client, 'Other')
+    view = client.post(base(pid) + '/graph-views', json=definition()).json()
+    suffix = '/graph-views/' + view['id'] + '/hubs'
+    url = base(pid) + suffix
+    assert client.get(url).json() == []
+    before = client.get(base(pid)).json()
+    payload = {'name': 'Infrastructure', 'nodeIds': ['domain', 'ip'], 'labelSize': 22}
+    assert client.post(url, json={**payload, 'nodeIds': ['foreign']}).status_code == 422
+    assert client.post(url, json={**payload, 'labelSize': 80}).status_code == 422
+    response = client.post(url, json=payload)
+    assert response.status_code == 201, response.text
+    hub = response.json()
+    assert client.get(url).json() == [hub]
+    assert client.get(base(other) + suffix).status_code == 404
+    item = url + '/' + hub['id']
+    update = {'name': 'Hosting', 'labelSize': 28, 'expectedRevision': 1}
+    updated = client.put(item, json=update).json()
+    assert updated['labelSize'] == 28 and updated['revision'] == 2
+    assert updated['nodeIds'] == ['domain', 'ip']
+    assert client.put(item, json=update).status_code == 409
+    assert client.delete(item + '?expectedRevision=1').status_code == 409
+    assert client.delete(item + '?expectedRevision=2').status_code == 200
+    assert client.get(url).json() == []
+    assert client.get(base(pid)).json() == before

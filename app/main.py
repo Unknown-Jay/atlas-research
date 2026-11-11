@@ -86,6 +86,8 @@ app.include_router(conflict_scenarios.router)
 # END Atlas v0.35.5 scenario router
 from . import scenario_drafts
 app.include_router(scenario_drafts.router)
+from . import graph_hubs
+app.include_router(graph_hubs.router)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"] +
                    [h.strip() for h in os.environ.get("ATLAS_ALLOWED_HOSTS", "").split(",") if h.strip()])
 

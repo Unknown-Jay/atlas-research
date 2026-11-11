@@ -13,7 +13,7 @@ import tempfile
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, expect
 from browser_runtime import chromium_launch_kwargs
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -115,6 +115,26 @@ async def run():
                     await page.locator('#atlasViewsResults .atlas-views-node').first.click()
                     assert (await page.locator('#atlasViewsStatus').inner_text()).startswith('Selected ')
                     assert call(base,f'/api/projects/{pid}')['version']==2
+                    await page.locator('#atlasViewsClose').click()
+                    graph_menu = page.get_by_role('button', name='Graph', exact=True)
+                    await graph_menu.click()
+                    await page.get_by_role('menuitem', name='Name group…').click()
+                    await expect(page.locator('#atlasHubSave')).to_be_enabled(timeout=12000)
+                    await page.locator('#atlasHubName').fill('Hosting infrastructure')
+                    await page.locator('#atlasHubSave').click()
+                    await expect(page.locator('#atlasHubAnnotationStatus')).to_have_text('Hub saved.', timeout=12000)
+                    await page.locator('#atlasHubSize').fill('26')
+                    await page.locator('#atlasHubSave').click()
+                    await expect(page.locator('#atlasHubAnnotationStatus')).to_have_text('Hub saved.', timeout=12000)
+                    hubs = call(base, f'/api/projects/{pid}/graph-views/{saved[0]["id"]}/hubs')
+                    assert len(hubs) == 1 and hubs[0]['labelSize'] == 26
+                    await page.locator('#atlasHubDone').click()
+                    await graph_menu.click()
+                    await page.get_by_role('menuitem', name='Advanced Search · Saved Views').click()
+                    status = page.locator('#atlasViewsStatus')
+                    await expect(status).to_have_text('Choose filters and search.', timeout=12000)
+                    await page.locator('#atlasViewsSaved').select_option(saved[0]['id'])
+                    await expect(status).to_have_text('2 entities, 1 relationships. No graph changes.', timeout=12000)
                     page.on('dialog',lambda dlg:asyncio.create_task(dlg.accept()))
                     await page.locator('#atlasViewsDelete').click()
                     await page.wait_for_function("document.querySelector('#atlasViewsStatus')?.textContent?.includes('deleted')",timeout=12000)

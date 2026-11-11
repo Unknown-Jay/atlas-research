@@ -121,6 +121,8 @@ function atlasPerfDrawFrame(){const frameStarted=performance.now();atlasPerfFram
  // Grid density is capped in screen space at low zoom; node and edge details are adaptive.
  const dotStep=Math.max(42,42*Math.ceil(.65/scale));ctx.fillStyle='#3b4c6030';
  for(let x=Math.floor(box.minX/dotStep)*dotStep;x<box.maxX;x+=dotStep)for(let y=Math.floor(box.minY/dotStep)*dotStep;y<box.maxY;y+=dotStep){ctx.fillRect(x,y,1.3/scale,1.3/scale)}
+ const graphHubs=graphHubGeometry(lookup,focus?visible.filter(node=>neighborhood.has(node.id)):visible);
+ drawGraphHubBubbles(graphHubs,scale);
  const keyed=new Map();for(const e of edges){if(!lookup.has(e.source)||!lookup.has(e.target))continue;const pair=[e.source,e.target].sort().join('\u0000');let v=keyed.get(pair);if(!v)keyed.set(pair,v=[]);v.push(e.id)}
  const offsets=new Map();for(const ids of keyed.values()){for(let i=0;i<ids.length;i++)offsets.set(ids[i],Math.max(-70,Math.min(70,(i-(ids.length-1)/2)*27)))}
  const eligible=[];
@@ -195,6 +197,7 @@ function atlasPerfDrawFrame(){const frameStarted=performance.now();atlasPerfFram
   if(!atlasPerfClaimRect(rect,occupied)&&!chosen)continue;
   roundRect(p.x-tw/2,p.y-11,tw,22,3);ctx.fillStyle=chosen?'#12343c':'#091219';ctx.fill();ctx.strokeStyle=chosen?'#a5f6fa':'#344b57';ctx.lineWidth=.8/scale;ctx.stroke();ctx.fillStyle=chosen?'#fff':'#b2cbd0';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(txt,p.x,p.y);
  }
+ drawGraphHubLabels(graphHubs,scale);
  ctx.restore();
  // Existing group-selection and rectangle-selection overlays remain compatible.
  if(opsSelected.size){ctx.save();ctx.translate(view.x,view.y);ctx.scale(scale,scale);
