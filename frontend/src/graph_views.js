@@ -120,16 +120,21 @@ async function gvSave(mode){
   if(epoch!==gvEpoch||pid!==activeProjectId)return;
   await gvLoadSaved();
   if(mode!=='delete'&&response){gvRefreshChoices(response.id);gv('atlasViewsName').value=response.name}
-  if(mode==='delete')gv('atlasViewsName').value='';
+  if(mode==='delete'){
+   gv('atlasViewsName').value='';
+   if(graphHubState.projectId===pid&&graphHubState.viewId===record.id){
+    graphHubState={projectId:pid,viewId:'',rows:[]};draw();
+   }
+  }
   gvStatus(mode==='delete'?'Saved filter deleted; graph unchanged.':`Saved view ${response.name} v${response.version}. Graph unchanged.`);
  }catch(err){if(epoch===gvEpoch)gvStatus('Saved-view action failed: '+err.message)}
  finally{gvBusy=false}
 }
 async function gvOpen(){
  if(!activeProjectId){toast('Connect to an investigation first');return}
- gvEpoch++;gvDefinitions=[];gv('atlasViewsName').value='';gvFill({});gv('atlasViewsResults').replaceChildren();
+ const epoch=++gvEpoch;gvDefinitions=[];gvRefreshChoices();gv('atlasViewsName').value='';gvFill({});gv('atlasViewsResults').replaceChildren();
  atlasViewsOverlay.hidden=false;gvStatus('Loading saved search definitions…');
- try{await gvLoadSaved();gvStatus('Choose filters and search.')}catch(err){gvStatus('Could not load saved views: '+err.message)}
+ try{await gvLoadSaved();if(epoch===gvEpoch)gvStatus('Choose filters and search.')}catch(err){if(epoch===gvEpoch)gvStatus('Could not load saved views: '+err.message)}
 }
 gv('atlasViewsSearch').onclick=()=>void gvSearch();
 gv('atlasViewsReset').onclick=()=>{gvFill({});gv('atlasViewsSaved').value='';gv('atlasViewsName').value='';gv('atlasViewsResults').replaceChildren();gvStatus('Filters reset.');};
@@ -141,3 +146,178 @@ gv('atlasViewsUpdate').onclick=()=>void gvSave('update');
 gv('atlasViewsDelete').onclick=()=>void gvSave('delete');
 const gvMenu=opsMenuRefs.find(item=>item.button.textContent==='Graph');
 if(gvMenu){const button=make('button','atlas-menu-item','Advanced Search · Saved Views');button.type='button';button.setAttribute('role','menuitem');button.onclick=()=>{opsCloseMenus();void gvOpen()};gvMenu.popup.append(button)}
+
+
+// Named hubs belong to a saved view and are drawn over the case graph.
+const hubAnnotationsDialog=make('dialog','atlas-case-chooser');
+hubAnnotationsDialog.setAttribute('aria-labelledby','atlasHubAnnotationsTitle');
+hubAnnotationsDialog.innerHTML=`<form id="atlasHubAnnotationsForm">
+ <h2 id="atlasHubAnnotationsTitle">Graph hubs</h2>
+ <label>Saved view<select class="input" id="atlasHubView"></select></label>
+ <label>Hub<select class="input" id="atlasHubAnnotation"></select></label>
+ <p id="atlasHubMembers" class="fineprint"></p>
+ <label>Hub name<input class="input" id="atlasHubName" maxlength="60" required></label>
+ <label>Label size <output id="atlasHubSizeValue">18 px</output><input id="atlasHubSize" type="range" min="12" max="32" value="18"></label>
+ <p id="atlasHubAnnotationStatus" class="fineprint" role="status"></p>
+ <div class="atlas-mon-toolbar">
+  <button class="button primary" id="atlasHubSave" type="submit">Save hub</button>
+  <button class="button" id="atlasHubRemove" type="button">Remove hub label</button>
+  <button class="button" id="atlasHubDone" type="button">Done</button>
+ </div></form>`;
+document.body.append(hubAnnotationsDialog);
+const hubView=gv('atlasHubView'),hubPicker=gv('atlasHubAnnotation'),hubName=gv('atlasHubName'),hubSize=gv('atlasHubSize');
+let graphHubState={projectId:null,viewId:'',rows:[]};
+let graphHubLabels=true,hubEditorMembers=[],hubCanWrite=false,hubEditorBusy=false;
+const graphHubMessage=message=>gv('atlasHubAnnotationStatus').textContent=message;
+function hubFormSync(){
+ const row=graphHubState.rows.find(item=>item.id===hubPicker.value);
+ hubName.value=row?.name||'';hubSize.value=row?.labelSize||18;
+ gv('atlasHubSizeValue').value=hubSize.value+' px';
+ gv('atlasHubMembers').textContent=(row?.nodeIds.length??hubEditorMembers.length)+' selected members';
+ hubName.disabled=hubSize.disabled=!hubCanWrite;
+ gv('atlasHubSave').disabled=!hubCanWrite||!graphHubState.viewId||(!row&&!hubEditorMembers.length);
+ gv('atlasHubRemove').disabled=!hubCanWrite||!row;
+}
+hubSize.oninput=()=>gv('atlasHubSizeValue').value=hubSize.value+' px';
+hubPicker.onchange=hubFormSync;
+async function hubEditorAction(action){
+ if(hubEditorBusy)return;
+ hubEditorBusy=true;hubView.disabled=hubPicker.disabled=hubName.disabled=hubSize.disabled=true;
+ gv('atlasHubSave').disabled=gv('atlasHubRemove').disabled=gv('atlasHubDone').disabled=true;
+ try{await action();hubFormSync()}
+ catch(err){
+  graphHubMessage(err.message);
+  if(graphHubState.projectId===activeProjectId)hubView.value=graphHubState.viewId;
+ }finally{
+  hubEditorBusy=false;hubView.disabled=hubPicker.disabled=gv('atlasHubDone').disabled=false;
+  hubName.disabled=hubSize.disabled=!hubCanWrite;
+  const row=graphHubState.rows.some(item=>item.id===hubPicker.value);
+  const current=graphHubState.projectId===activeProjectId&&!!graphHubState.viewId;
+  gv('atlasHubSave').disabled=!hubCanWrite||!current||(!row&&!hubEditorMembers.length);
+  gv('atlasHubRemove').disabled=!hubCanWrite||!current||!row;
+ }
+}
+async function loadGraphHubs(pid,viewId,selectedId=''){
+ const rows=viewId?await api(`/api/projects/${encodeURIComponent(pid)}/graph-views/${encodeURIComponent(viewId)}/hubs`):[];
+ if(pid!==activeProjectId||!hubAnnotationsDialog.open)return;
+ graphHubState={projectId:pid,viewId,rows};
+ hubPicker.replaceChildren(new Option('New hub',''));
+ for(const row of rows)hubPicker.add(new Option(row.name,row.id));
+ hubPicker.value=selectedId;
+ draw();
+}
+hubView.onchange=()=>void hubEditorAction(async()=>{
+ const pid=activeProjectId;
+ await loadGraphHubs(pid,hubView.value);
+ graphHubMessage('');
+});
+async function openGraphHubs(create=false){
+ if(!activeProjectId||!serverReady||hubAnnotationsDialog.open)return;
+ const pid=activeProjectId;
+ hubEditorMembers=[...opsSelected];
+ if(!hubEditorMembers.length&&selected?.kind==='node')hubEditorMembers=[selected.id];
+ if(create&&!hubEditorMembers.length){toast('Select graph entities to name a group');return}
+ hubCanWrite=atlasAccessMode!=='users'||(atlasAccessRole!=='viewer'&&projectPicker.selectedOptions[0]?.dataset.access!=='viewer');
+ hubView.replaceChildren();hubPicker.replaceChildren();graphHubMessage('Loading saved views…');
+ hubAnnotationsDialog.showModal();
+ await hubEditorAction(async()=>{
+  const views=await api(`/api/projects/${encodeURIComponent(pid)}/graph-views`);
+  if(pid!==activeProjectId||!hubAnnotationsDialog.open)return;
+  for(const saved of views)hubView.add(new Option(saved.name,saved.id));
+  if(graphHubState.projectId===pid&&views.some(row=>row.id===graphHubState.viewId))hubView.value=graphHubState.viewId;
+  await loadGraphHubs(pid,hubView.value);
+  if(!create&&graphHubState.rows.length)hubPicker.value=graphHubState.rows[0].id;
+  graphHubMessage(views.length?'':'Save a graph view in Advanced Search before naming a hub.');
+ });
+}
+gv('atlasHubDone').onclick=()=>hubAnnotationsDialog.close();
+hubAnnotationsDialog.addEventListener('cancel',event=>{if(hubEditorBusy)event.preventDefault()});
+hubAnnotationsDialog.addEventListener('keydown',event=>{if(event.key==='Escape')event.stopPropagation()});
+async function writeGraphHub(remove=false){
+ const {projectId:pid,viewId,rows}=graphHubState;
+ if(!hubCanWrite||pid!==activeProjectId||!viewId||viewId!==hubView.value)return;
+ const row=rows.find(item=>item.id===hubPicker.value);
+ if(remove&&!row)return;
+ const name=hubName.value.trim(),labelSize=Number(hubSize.value);
+ const base=`/api/projects/${encodeURIComponent(pid)}/graph-views/${encodeURIComponent(viewId)}/hubs`;
+ graphHubMessage(remove?'Removing hub label…':'Saving hub…');
+ await hubEditorAction(async()=>{
+  if(!row)await settleWrites();
+  if(pid!==activeProjectId||!hubAnnotationsDialog.open)return;
+  const itemPath=row?base+'/'+encodeURIComponent(row.id):base;
+  if(remove){
+   await api(itemPath+'?expectedRevision='+row.revision,{method:'DELETE'});
+   await loadGraphHubs(pid,viewId);
+  }else{
+   const details={name,labelSize};
+   const payload=row?{...details,expectedRevision:row.revision}:{...details,nodeIds:hubEditorMembers};
+   const saved=await api(itemPath,{method:row?'PUT':'POST',body:JSON.stringify(payload)});
+   await loadGraphHubs(pid,viewId,saved.id);
+  }
+  if(pid===activeProjectId&&hubAnnotationsDialog.open)graphHubMessage(remove?'Hub label removed.':'Hub saved.');
+ });
+}
+gv('atlasHubAnnotationsForm').onsubmit=event=>{event.preventDefault();void writeGraphHub()};
+gv('atlasHubRemove').onclick=()=>void writeGraphHub(true);
+function addGraphHubMenuItem(menuName,label,action){
+ const menu=opsMenuRefs.find(item=>item.button.textContent===menuName);
+ if(!menu)return;
+ const button=make('button','atlas-menu-item',label);
+ button.type='button';button.setAttribute('role','menuitem');
+ button.onclick=()=>{opsCloseMenus(true);action(button)};
+ menu.popup.append(button);
+}
+addGraphHubMenuItem('Graph','Name group…',()=>void openGraphHubs(true));
+addGraphHubMenuItem('Display','Manage hub labels…',()=>void openGraphHubs());
+addGraphHubMenuItem('Display','Show hub labels',button=>{
+ graphHubLabels=!graphHubLabels;
+ button.textContent=graphHubLabels?'Hide hub labels':'Show hub labels';
+ draw();
+});
+const hubVisibilityItem=opsMenuRefs.find(item=>item.button.textContent==='Display')?.popup.lastElementChild;
+if(hubVisibilityItem)hubVisibilityItem.textContent='Hide hub labels';
+
+function graphHubGeometry(lookup,visible){
+ if(!graphHubLabels||graphHubState.projectId!==activeProjectId||!graphHubState.rows.length)return [];
+ const visibleIds=new Set(visible.map(node=>node.id));
+ const geometry=[];
+ for(const hub of graphHubState.rows){
+  if(!hub.nodeIds.some(id=>visibleIds.has(id)))continue;
+  const members=hub.nodeIds.map(id=>lookup.get(id)).filter(Boolean);
+  const x=(Math.min(...members.map(n=>n.x))+Math.max(...members.map(n=>n.x)))/2;
+  const y=(Math.min(...members.map(n=>n.y))+Math.max(...members.map(n=>n.y)))/2-12;
+  const radius=Math.max(...members.map(n=>Math.hypot(n.x-x,n.y-12-y)))+58;
+  geometry.push({hub,x,y,radius});
+ }
+ return geometry;
+}
+function drawGraphHubBubbles(geometry,scale){
+ ctx.save();
+ for(const {x,y,radius} of geometry){
+  ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);
+  ctx.strokeStyle='#57c5ff25';ctx.lineWidth=5/scale;ctx.stroke();
+  ctx.strokeStyle='#77d5ff95';ctx.lineWidth=1.25/scale;ctx.stroke();
+ }
+ ctx.restore();
+}
+function drawGraphHubLabels(geometry,scale){
+ const occupied=new Map();
+ ctx.save();
+ ctx.textAlign='center';ctx.textBaseline='middle';
+ for(const {hub,x,y,radius} of geometry){
+  const size=hub.labelSize/scale;
+  ctx.font=`700 ${size}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  let label=hub.name;
+  const availableWidth=Math.max(80,stage.w*.65)/scale;
+  while(label.length>1&&ctx.measureText(label).width>availableWidth)label=label.slice(0,-2)+'…';
+  const width=ctx.measureText(label).width+16/scale,height=size+10/scale;
+  const top=y-radius-height-6/scale;
+  const rect={x:(x-width/2)*scale+view.x,y:top*scale+view.y,w:width*scale,h:height*scale};
+  if(rect.y<0||rect.y+rect.h>stage.h||rect.x<0||rect.x+rect.w>stage.w||!atlasPerfClaimRect(rect,occupied))continue;
+  roundRect(x-width/2,top,width,height,4/scale);
+  ctx.fillStyle='#102430';ctx.fill();
+  ctx.strokeStyle='#4784a6';ctx.lineWidth=1/scale;ctx.stroke();
+  ctx.fillStyle='#caedff';ctx.fillText(label,x,top+height/2);
+ }
+ ctx.restore();
+}

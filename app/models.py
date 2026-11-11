@@ -84,6 +84,16 @@ class SavedGraphView(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class SavedGraphHub(Base):
+    __tablename__ = "saved_graph_hubs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    view_id: Mapped[str] = mapped_column(ForeignKey("saved_graph_views.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(60), nullable=False)
+    node_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    label_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
 class TransformRun(Base):
     __tablename__ = "transform_runs"
     __table_args__ = (Index("ix_transform_runs_project_ordinal_id", "project_id", "ordinal", "id"),)
