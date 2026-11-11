@@ -64,6 +64,7 @@ jobs:
           timeout 120s python tests/browser_mfa_security_smoke.py
           timeout 120s python tests/browser_owner_admin_smoke.py
           timeout 120s python tests/browser_user_access_smoke.py
+          timeout 120s python tests/browser_case_smoke.py
           timeout 120s python tests/browser_cross_investigation_smoke.py
           timeout 120s python tests/browser_graph_intelligence_smoke.py
           timeout 120s python tests/browser_entity_resolution_smoke.py

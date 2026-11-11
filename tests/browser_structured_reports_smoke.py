@@ -117,7 +117,7 @@ async def main():
                     await page.wait_for_function(
                         "document.querySelector('#syncState').textContent.includes('Saved to database')", timeout=15000)
                     assert await page.locator('#edgeCount').inner_text() == '1'
-                    await page.locator('.atlas-menu-button').filter(has_text='Cases').click()
+                    await page.get_by_role('button', name='Case', exact=True).click()
                     await page.get_by_role('menuitem', name='Generate report').click()
                     await page.get_by_text('Structured report builder').wait_for(timeout=12000)
                     assert await page.get_by_role('button', name='Download printable HTML report').count() == 1

@@ -71,25 +71,21 @@ async def main():
                             await page.set_content(html,wait_until='load')
                             await page.locator('#atlasTokenField').fill(token)
                             await page.locator('#atlasConnect').click()
-                            await page.wait_for_function("() => document.querySelector('#syncState')?.textContent.includes('Saved to database') && document.querySelector('#atlasPerfCounts') && document.querySelector('.atlas-project-picker-text')?.textContent===document.querySelector('#serverProjects')?.selectedOptions[0]?.textContent && window.atlasGraphPerformance?.stats().frames>0")
+                            await page.wait_for_function("() => document.querySelector('#syncState')?.textContent.includes('Saved to database') && document.querySelector('#atlasPerfCounts') && document.querySelector('#projectTitle')?.textContent===document.querySelector('#serverProjects')?.selectedOptions[0]?.textContent && window.atlasGraphPerformance?.stats().frames>0")
                             print('READY',width, flush=True)
                             # Geometry checks: no collision among graph controls.
                             boxes=await page.evaluate('''() => Object.fromEntries(['.atlas-intel-trigger','.atlas-perf-toolbar','.atlas-group-controls','#serverProjects','#syncState','#atlasTypeFilter','#atlasEntityTypesHeading'].map(s=>{let b=document.querySelector(s).getBoundingClientRect();return [s,{x:b.left,y:b.top,w:b.width,h:b.height}]}))''')
                             assert not overlaps(boxes['.atlas-intel-trigger'], boxes['.atlas-perf-toolbar']),('Analysis/performance overlap',width,boxes)
                             assert not overlaps(boxes['.atlas-intel-trigger'], boxes['.atlas-group-controls']),('Analysis/selection overlap',width,boxes)
-                            assert boxes['#serverProjects']['y']+boxes['#serverProjects']['h']+5<=boxes['#syncState']['y'],('Project/status overlap',width,boxes)
                             assert boxes['#atlasTypeFilter']['y']+boxes['#atlasTypeFilter']['h']+8<=boxes['#atlasEntityTypesHeading']['y'],('Entity types overlap',width,boxes)
-                            rail=await page.evaluate("""() => {const scroll=document.querySelector('.atlas-sidebar-scroll');const select=document.querySelector('#serverProjects');const status=document.querySelector('#syncState');const note=status.nextElementSibling;const box=e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right,width:r.width}};return {scrollWidth:scroll.scrollWidth,clientWidth:scroll.clientWidth,scrollLeft:scroll.scrollLeft,container:box(scroll),select:box(select),status:box(status),note:box(note)}}""")
+                            rail=await page.locator('.atlas-sidebar-scroll').evaluate("el => ({scrollWidth:el.scrollWidth,clientWidth:el.clientWidth})")
+                            assert not await page.locator('#serverProjects').is_visible()
+                            assert await page.locator('.brand #syncState').is_visible()
                             assert rail['scrollWidth']<=rail['clientWidth']+2,('Sidebar horizontal overflow',width,rail)
-                            assert rail['select']['left']>=rail['container']['left'] and rail['select']['right']<=rail['container']['right'],('Project selector clipped',width,rail)
-                            assert rail['status']['left']>=rail['container']['left'] and rail['note']['left']>=rail['container']['left'],('Project help/status clipped',width,rail)
                             # Native select remains usable but selected title is fully wrapped.
-                            title=await page.locator('.atlas-project-picker-text').text_content()
+                            title=await page.locator('#projectTitle').text_content()
                             assert title==await page.locator('#serverProjects').evaluate('(el)=>el.selectedOptions[0]?.textContent'),('Project title truncated',width,title)
                             if width==1440: assert title=='Iran–Israel–US Cyber Conflict'
-                            labelbox=await page.locator('.atlas-project-picker-text').bounding_box()
-                            shellbox=await page.locator('.atlas-project-picker-shell').bounding_box()
-                            assert labelbox['x']>=shellbox['x'] and labelbox['x']+labelbox['width']<=shellbox['x']+shellbox['width'],('Visible project label escapes selector',width,labelbox,shellbox)
                             # Focus must survive blank clicks and panning, exiting only on explicit controls.
                             if width==1440:
                                 await page.wait_for_function("() => document.querySelector('#syncState')?.textContent.includes('Saved to database')")

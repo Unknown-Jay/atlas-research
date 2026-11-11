@@ -121,6 +121,12 @@ return {ok:r.status<400,status:r.status,json:async()=>r.payload};};'''
                     await page.locator('#atlasTokenField').fill(VIEWER_PASSWORD)
                     await page.locator('#atlasConnect').click()
                     await page.get_by_text('Read-only investigation · viewer01').wait_for(timeout=20000)
+                    account = page.get_by_role('button', name='Account · viewer01', exact=True)
+                    await account.click()
+                    await page.get_by_role('menuitem', name='Account security / MFA').wait_for()
+                    await page.get_by_role('menuitem', name='Sign out').wait_for()
+                    await page.keyboard.press('Escape')
+                    assert await account.evaluate("el => el === document.activeElement")
                     options=await page.locator('#serverProjects option').all_text_contents()
                     assert options==['Visible investigation'],options
                     assert await page.locator('#addEntity').is_disabled()

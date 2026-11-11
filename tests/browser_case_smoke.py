@@ -49,7 +49,13 @@ async def run():
                         browser=await pw.chromium.launch(headless=True,**chromium_launch_kwargs(),args=['--no-sandbox','--disable-dev-shm-usage'])
                         page=await browser.new_page(viewport={'width':1600,'height':990},device_scale_factor=1)
                         errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+                        reject_next_switch = True
+
                         async def bridged(path,opts):
+                            nonlocal reject_next_switch
+                            if reject_next_switch and path == '/api/projects/' + stay and opts.get('method', 'GET') == 'GET':
+                                reject_next_switch = False
+                                return {'status': 403, 'payload': {'detail': 'Case unavailable in this fixture'}}
                             def fetch():
                                 resp=client.request(opts.get('method','GET'),path,headers=opts.get('headers',{}),content=opts.get('body'))
                                 try:data=resp.json()
@@ -64,7 +70,25 @@ async def run():
                         await page.locator('#atlasTokenField').fill(token)
                         await page.locator('#atlasConnect').click()
                         await page.wait_for_function("document.querySelector('#nodeCount')?.textContent==='4'",timeout=9000)
-                        await page.locator('.atlas-menu-button').filter(has_text='Cases').click()
+                        case_menu = page.get_by_role('button', name='Case', exact=True)
+                        await case_menu.focus()
+                        await page.keyboard.press('Enter')
+                        await page.get_by_role('menuitem', name='Change case…').wait_for()
+                        await page.keyboard.press('ArrowDown')
+                        assert await page.evaluate("document.activeElement.textContent") == 'Browse cases'
+                        await page.keyboard.press('Escape')
+                        assert await case_menu.evaluate("el => el === document.activeElement")
+                        await case_menu.click()
+                        await page.get_by_role('menuitem', name='Change case…').click()
+                        chooser = page.get_by_role('dialog', name='Change case')
+                        await chooser.get_by_label('Available cases').select_option(stay)
+                        await chooser.get_by_role('button', name='Open selected case').click()
+                        await chooser.get_by_text('Case unavailable in this fixture', exact=True).wait_for()
+                        assert await page.locator('#serverProjects').input_value() == pid
+                        await page.keyboard.press('Escape')
+                        await chooser.wait_for(state='hidden')
+                        assert await case_menu.evaluate("el => el === document.activeElement")
+                        await case_menu.click()
                         await page.get_by_role('menuitem',name='Manage case').click()
                         assert await page.locator('#atlasCaseTitle').is_visible()
                         await page.get_by_role('tab',name='Snapshots').click()
@@ -73,7 +97,7 @@ async def run():
                         await page.get_by_text('Initial case state',exact=True).first.wait_for(timeout=10000)
                         await page.locator('#atlasCaseClose').click()
                         await page.get_by_role('button',name='Select all',exact=True).click()
-                        await page.locator('.atlas-menu-button').filter(has_text='Cases').click()
+                        await page.get_by_role('button', name='Case', exact=True).click()
                         await page.get_by_role('menuitem',name='Collections').click()
                         await page.get_by_placeholder('Infrastructure cluster').fill('Domain footprint')
                         await page.get_by_role('button',name='Save selected nodes as collection').click()
@@ -113,7 +137,7 @@ async def run():
                         await page.get_by_role('button',name='Delete selected').click()
                         await page.wait_for_function("document.querySelector('#nodeCount')?.textContent==='0'",timeout=8000)
                         assert len(client.get(f'/api/projects/{pid}',headers=auth).json()['edges'])==0
-                        await page.locator('.atlas-menu-button').filter(has_text='Cases').click()
+                        await page.get_by_role('button', name='Case', exact=True).click()
                         await page.get_by_role('menuitem',name='Snapshots').click()
                         await page.get_by_text('Before deleting 4 nodes',exact=True).first.wait_for(timeout=10000)
                         await page.get_by_role('button',name='Restore…').first.click()

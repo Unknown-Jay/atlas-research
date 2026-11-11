@@ -30,12 +30,11 @@ def test_zoom_floor_and_persistent_focus_are_present_in_maintained_sources():
     assert 'atlasPerfPinnedFocus=null;' in js
     assert 'atlasPerfPinnedFocus' in perf
     assert 'atlasPerfFocusCheck.onchange' in perf
-    assert 'atlasProjectPickerShell' in js
+    assert 'projectPicker.hidden=true' in js
     assert 'labelHit' in perf and 'circleHit' in perf
 
 
 def test_sidebar_stays_horizontally_contained():
     css=(ROOT/'frontend/src/atlas.css').read_text()
     assert 'overflow-x:hidden;overflow-y:auto' in css
-    assert '.atlas-sidebar-scroll .serverpanel #serverProjects' in css
     assert 'overflow-wrap:anywhere' in css

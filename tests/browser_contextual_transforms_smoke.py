@@ -153,7 +153,16 @@ async def main():
                     await page.wait_for_function(
                         "document.querySelector('#syncState').textContent.includes('Saved to database')",
                         timeout=12000)
-                    await page.locator('#serverProjects').select_option(domain_id)
+                    await page.get_by_role('button', name='Case', exact=True).click()
+                    await page.get_by_role('menuitem', name='Change case…').click()
+                    chooser = page.get_by_role('dialog', name='Change case')
+                    await chooser.get_by_label('Available cases').select_option(domain_id)
+                    open_case = chooser.get_by_role('button', name='Open selected case')
+                    if await open_case.is_enabled():
+                        await open_case.click()
+                    else:
+                        await chooser.get_by_role('button', name='Cancel').click()
+                    await chooser.wait_for(state='hidden')
                     await page.wait_for_function(
                         "document.querySelector('#projectTitle').textContent==='Context domain case'",
                         timeout=10000)
@@ -191,7 +200,16 @@ async def main():
                     assert await page.locator('#edgeCount').inner_text() == '0'
                     # Change investigation while provider findings are unapproved:
                     # review panel must close; there must be no import to the new case.
-                    await page.locator('#serverProjects').select_option(mixed_id)
+                    await page.get_by_role('button', name='Case', exact=True).click()
+                    await page.get_by_role('menuitem', name='Change case…').click()
+                    chooser = page.get_by_role('dialog', name='Change case')
+                    await chooser.get_by_label('Available cases').select_option(mixed_id)
+                    open_case = chooser.get_by_role('button', name='Open selected case')
+                    if await open_case.is_enabled():
+                        await open_case.click()
+                    else:
+                        await chooser.get_by_role('button', name='Cancel').click()
+                    await chooser.wait_for(state='hidden')
                     await page.wait_for_function(
                         "document.querySelector('#projectTitle').textContent==='Context mixed case'",
                         timeout=10000)

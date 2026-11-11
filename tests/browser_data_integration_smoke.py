@@ -81,7 +81,16 @@ async def run():
       assert update.status_code==200,update.text
       await page.locator('#newBlank').click()
       await page.wait_for_function("document.querySelector('#nodeCount')?.textContent==='0'",timeout=9000)
-      await page.locator('#serverProjects').select_option(pid)
+      await page.get_by_role('button', name='Case', exact=True).click()
+      await page.get_by_role('menuitem', name='Change case…').click()
+      chooser = page.get_by_role('dialog', name='Change case')
+      await chooser.get_by_label('Available cases').select_option(pid)
+      open_case = chooser.get_by_role('button', name='Open selected case')
+      if await open_case.is_enabled():
+          await open_case.click()
+      else:
+          await chooser.get_by_role('button', name='Cancel').click()
+      await chooser.wait_for(state='hidden')
       await page.wait_for_function("document.querySelector('#nodeCount')?.textContent==='79'",timeout=9000)
       await page.locator('#atlasLayout').select_option('web')
       await page.wait_for_function("document.querySelector('#nodeCount')?.textContent==='79'",timeout=10000)

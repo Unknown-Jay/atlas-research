@@ -108,9 +108,18 @@ async def main():
                         "document.querySelector('#syncState').textContent.includes('Saved to database')",
                         timeout=16000)
                     # Atlas opens the most-recent project; explicitly activate Alpha.
-                    await page.locator('#serverProjects').select_option(a)
+                    await page.get_by_role('button', name='Case', exact=True).click()
+                    await page.get_by_role('menuitem', name='Change case…').click()
+                    chooser = page.get_by_role('dialog', name='Change case')
+                    await chooser.get_by_label('Available cases').select_option(a)
+                    open_case = chooser.get_by_role('button', name='Open selected case')
+                    if await open_case.is_enabled():
+                        await open_case.click()
+                    else:
+                        await chooser.get_by_role('button', name='Cancel').click()
+                    await chooser.wait_for(state='hidden')
                     await page.wait_for_function("document.querySelector('#projectTitle').textContent.includes('Alpha')")
-                    await page.locator('.atlas-menu-button').filter(has_text='Cases').click()
+                    await page.get_by_role('button', name='Case', exact=True).click()
                     await page.get_by_role('menuitem', name='Compare investigations').click()
                     panel = page.locator('#atlasCaseBody')
                     await panel.get_by_text('Cross-investigation identifier comparison').wait_for()

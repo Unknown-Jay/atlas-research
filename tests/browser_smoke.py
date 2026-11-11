@@ -174,7 +174,16 @@ async def main():
                 await page.locator("#newBlank").click()
                 await page.wait_for_function("document.querySelector('#nodeCount').textContent==='0'")
                 await page.wait_for_function("document.querySelector('#serverProjects').options.length===2")
-                await page.locator("#serverProjects").select_option(record["id"])
+                await page.get_by_role('button', name='Case', exact=True).click()
+                await page.get_by_role('menuitem', name='Change case…').click()
+                chooser = page.get_by_role('dialog', name='Change case')
+                await chooser.get_by_label('Available cases').select_option(record["id"])
+                open_case = chooser.get_by_role('button', name='Open selected case')
+                if await open_case.is_enabled():
+                    await open_case.click()
+                else:
+                    await chooser.get_by_role('button', name='Cancel').click()
+                await chooser.wait_for(state='hidden')
                 await page.wait_for_function("document.querySelector('#edgeCount').textContent==='1'")
                 assert await page.locator("#nodeCount").inner_text()=="2"
                 await page.screenshot(path=str(ROOT / "atlas_phase4_preview.png"), full_page=True)
