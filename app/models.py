@@ -23,6 +23,17 @@ class Project(Base):
     saved_views: Mapped[list["SavedGraphView"]] = relationship(back_populates="project", cascade="all, delete-orphan")
 
 
+class ScenarioDraft(Base):
+    __tablename__ = "scenario_drafts"
+    __table_args__ = (Index("ix_scenario_drafts_project_updated", "project_id", "updated_at", "id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    plan: Mapped[dict] = mapped_column(JSON, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+
 class Node(Base):
     __tablename__ = "nodes"
     __table_args__ = (Index("ix_nodes_project_ordinal_id", "project_id", "ordinal", "id"),)

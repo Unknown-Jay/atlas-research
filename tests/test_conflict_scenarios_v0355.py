@@ -291,3 +291,34 @@ def test_cross_domain_api_rejects_foreign_assignment_and_preserves_annotated_dat
         s.scenario_preview('p1', s.PreviewRequest(**data), db)
     assert exc.value.status_code == 422
     assert db.get(Project, 'p1').version == before and not db.dirty
+
+
+def test_scenario_draft_round_trip_revision_conflict_and_stale_graph(db):
+    from app import scenario_drafts as drafts
+
+    before = db.get(Project, 'p1').version
+    plan = fusion_plan()
+    created = drafts.create_scenario_draft('p1', plan, db)
+    draft_id = created['id']
+    assert created['revision'] == 1
+    reopened = drafts.get_scenario_draft('p1', draft_id, db)
+    assert s.PreviewRequest(**reopened['plan']) == plan
+    assert drafts.list_scenario_drafts('p2', db)['drafts'] == []
+    with pytest.raises(HTTPException) as exc:
+        drafts.get_scenario_draft('p2', draft_id, db)
+    assert exc.value.status_code == 404
+
+    change = drafts.DraftUpdate(expectedRevision=1, plan=plan.model_copy(update={'title': 'Revised scenario'}))
+    updated = drafts.update_scenario_draft('p1', draft_id, change, db)
+    assert updated['revision'] == 2 and updated['title'] == 'Revised scenario'
+    with pytest.raises(HTTPException) as exc:
+        drafts.update_scenario_draft('p1', draft_id, change, db)
+    assert exc.value.status_code == 409
+    assert db.get(Project, 'p1').version == before
+
+    db.get(Project, 'p1').version += 1
+    db.commit()
+    assert drafts.get_scenario_draft('p1', draft_id, db)['projectVersion'] == before
+    with pytest.raises(HTTPException) as exc:
+        drafts.update_scenario_draft('p1', draft_id, drafts.DraftUpdate(expectedRevision=2, plan=plan), db)
+    assert exc.value.status_code == 409

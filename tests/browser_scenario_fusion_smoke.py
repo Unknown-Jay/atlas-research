@@ -110,6 +110,14 @@ async def run():
                 assert json.loads(await editor.input_value())['evidenceLinks'] == []
                 await dialog.get_by_role('button', name='Undo draft change').click()
                 assert len(json.loads(await editor.input_value())['evidenceLinks']) == 1
+                await dialog.get_by_role('button', name='Save draft', exact=True).click()
+                await expect(dialog.get_by_text('Saved Regional security outlook · revision 1.', exact=True)).to_be_visible()
+                await dialog.get_by_role('button', name='Close', exact=True).click()
+                await page.locator('.atlas-menu-button').filter(has_text='Scenarios').click()
+                await page.get_by_role('menuitem', name='Conflict scenario workbench').click()
+                await dialog.get_by_role('button', name='Open draft', exact=True).click()
+                await expect(dialog.get_by_text('Opened Regional security outlook · revision 1.', exact=True)).to_be_visible()
+                assert len(json.loads(await editor.input_value())['evidenceLinks']) == 1
                 assert request(base, f'/api/projects/{pid}') == before
                 assert not errors, errors
                 await browser.close()
