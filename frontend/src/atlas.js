@@ -319,20 +319,16 @@ $('search').addEventListener('input',()=>{renderUI();draw()});$('closeModal').on
 
 // ============ Phase 3: durable server projects and provider adapters ============
 const panel=document.createElement('section');panel.className='serverpanel';
-panel.innerHTML='<div class="sectionhead">Database project</div><select id="serverProjects" class="input" aria-label="Choose a saved project"><option>Connecting…</option></select><div id="syncState" class="fineprint" style="margin-top:7px" role="status">Connecting to local API…</div><div class="fineprint" style="margin-top:5px">Projects are stored in the Atlas database on this computer or your Docker host. Export JSON for portable backups.</div>';
 $('projectTitle').closest('.project').insertAdjacentElement('afterend',panel);
-const projectPicker=$('serverProjects'), syncLabel=$('syncState');
-// Native select captions truncate long case names. Render the selected title in a
-// wrapping display layer while retaining the accessible native select on top.
-const atlasProjectPickerShell=document.createElement('div');atlasProjectPickerShell.className='atlas-project-picker-shell';
-const atlasProjectPickerText=document.createElement('span');atlasProjectPickerText.className='atlas-project-picker-text';atlasProjectPickerText.setAttribute('aria-hidden','true');
-const atlasProjectPickerArrow=document.createElement('span');atlasProjectPickerArrow.className='atlas-project-picker-arrow';atlasProjectPickerArrow.textContent='⌄';atlasProjectPickerArrow.setAttribute('aria-hidden','true');
-projectPicker.before(atlasProjectPickerShell);atlasProjectPickerShell.append(atlasProjectPickerText,atlasProjectPickerArrow,projectPicker);
-function atlasSyncProjectPickerText(){
- const label=projectPicker.selectedOptions[0]?.textContent||'Choose an investigation';
- atlasProjectPickerText.textContent=label;atlasProjectPickerShell.title=label;
-}
-atlasSyncProjectPickerText();
+// Keep the case catalogue available to the chooser and project permission checks.
+const projectPicker=make('select','');
+projectPicker.id='serverProjects';
+projectPicker.hidden=true;
+document.body.append(projectPicker);
+const syncLabel=make('div','fineprint','Connecting to local API…');
+syncLabel.id='syncState';
+syncLabel.setAttribute('role','status');
+document.querySelector('.brandsub').after(syncLabel);
 
 let atlasToken='';
 try { atlasToken=sessionStorage.getItem('atlas-api-token')||'' } catch {}
@@ -340,12 +336,6 @@ let atlasAccessCsrf='', atlasAccessRole='', atlasAccessName='';
 const loginBox=document.createElement('div');loginBox.className='atlas-login';loginBox.hidden=true;
 loginBox.innerHTML='<label id="atlasLoginLabel" for="atlasTokenField" class="fineprint">This server requires an API access token</label><input id="atlasUsername" class="input" autocomplete="username" placeholder="Your username" style="margin:8px 0;width:100%" hidden><input id="atlasTokenField" class="input" type="password" autocomplete="current-password" placeholder="Paste ATLAS_API_TOKEN" style="margin:8px 0;width:100%"><input id="atlasLoginMfaCode" class="input" autocomplete="one-time-code" maxlength="64" placeholder="Authenticator or recovery code (if enabled)" style="margin:8px 0;width:100%" hidden><button class="button" type="button" id="atlasConnect">Connect</button> <button class="button quiet" type="button" id="atlasLogout" aria-label="Sign out">Sign out</button>';
 panel.append(loginBox);
-// Signed-in users can end their session without exposing the login form inside Atlas.
-const atlasPortalLogout=document.createElement('button');
-atlasPortalLogout.type='button';atlasPortalLogout.className='button quiet';
-atlasPortalLogout.textContent='Sign out';atlasPortalLogout.hidden=true;
-panel.append(atlasPortalLogout);
-const atlasAccountSecurity=document.createElement('a');atlasAccountSecurity.href='/account';atlasAccountSecurity.className='button quiet';atlasAccountSecurity.textContent='Account security / MFA';atlasAccountSecurity.hidden=true;panel.append(atlasAccountSecurity);
 const atlasTokenField=$('atlasTokenField');
 function showAtlasLogin(){
  // User-mode authentication is now a separate server-gated page. The
@@ -386,9 +376,8 @@ $('atlasLogout').onclick=async()=>{
  }
  atlasAccessCsrf='';atlasAccessRole='';atlasAccessName='';atlasToken='';atlasTokenField.value='';$('atlasLoginMfaCode').value='';
  try{sessionStorage.removeItem('atlas-api-token')}catch{}
- serverReady=false;atlasPortalLogout.hidden=true;project=demo();selected=null;renderUI();draw();showAtlasLogin();
+ serverReady=false;syncAccountMenu();project=demo();selected=null;renderUI();draw();showAtlasLogin();
 };
-atlasPortalLogout.onclick=()=>$('atlasLogout').click();
 atlasTokenField.addEventListener('keydown',e=>{if(e.key==='Enter')$('atlasConnect').click()});
 
 let activeProjectId=null,serverVersion=null,serverReady=false,serverConflict=false;
@@ -446,30 +435,30 @@ async function settleWrites(){
  if(desiredSnapshot&&!serverConflict)await flushServerSave();
  if(serverConflict||desiredSnapshot)throw Error('Unsaved changes remain. Export JSON before switching projects.');
 }
-async function projectOptions(){
- const projects=await api('/api/projects');
+async function projectOptions(projects){
+ projects=projects||await api('/api/projects');
  projectPicker.replaceChildren();
  for(const p of projects){const o=document.createElement('option');o.value=p.id;o.textContent=p.title;o.dataset.access=p.access||'';projectPicker.append(o)}
  projectPicker.value=activeProjectId;
- atlasSyncProjectPickerText();
 }
-async function activateServerProject(id){
- serverReady=false;syncStatus('Loading project…');
- const record=await api(`/api/projects/${encodeURIComponent(id)}`);
- project=decodeProject(record);selected=null;activeProjectId=record.id;serverVersion=record.version;
+async function activateServerProject(id,beforeApply){
+ const [record,accessible]=await Promise.all([api(`/api/projects/${encodeURIComponent(id)}`),api('/api/projects')]);
+ const nextProject=decodeProject(record);
+ if(beforeApply)await beforeApply();
+ serverReady=false;
+ project=nextProject;selected=null;activeProjectId=record.id;serverVersion=record.version;
  closeTransform(); // Never retain provider findings across investigations.
  serverConflict=false;desiredSnapshot=null;
  if(atlasAccessMode!=='users')try{localStorage.setItem(LOCAL_ACTIVE_KEY,id)}catch{};
  $('search').value='';renderUI();resize();fit();serverReady=true;
  syncStatus('Saved to database · v'+serverVersion+(atlasAccessMode==='users'?' · '+atlasAccessName:''),'#87d9bc');
- const accessible=await api('/api/projects');
  const picked=accessible.find(item=>item.id===id);
  const readonly=atlasAccessMode==='users'&&(atlasAccessRole==='viewer'||picked?.access==='viewer');
  for(const button of ['addEntity','addEdge','quickAdd','rename','newBlank','sample','importButton']){
   $(button).disabled=readonly||(atlasAccessMode==='users'&&atlasAccessRole!=='operator'&&['newBlank','sample'].includes(button));
  }
  if(readonly)syncStatus('Read-only investigation · '+atlasAccessName,'#ffcb8a');
- await projectOptions();
+ await projectOptions(accessible);
 }
 async function newServerProject(makeDemo=false){
  try{
@@ -480,12 +469,28 @@ async function newServerProject(makeDemo=false){
   toast('New saved project created');
  }catch(err){toast('Unable to create project: '+err.message)}
 }
-projectPicker.addEventListener('change',async()=>{
- atlasSyncProjectPickerText();
+let caseSwitchPending=false;
+async function switchAtlasCase(target){
+ if(caseSwitchPending||!target||target===activeProjectId)return false;
+ caseSwitchPending=true;
+ projectPicker.disabled=true;
+ try{
+  await settleWrites();
+  await activateServerProject(target,settleWrites);
+  return true;
+ }catch(err){
+  toast('Project switch blocked: '+err.message);
+  throw err;
+ }finally{
+  projectPicker.disabled=false;
+  projectPicker.value=activeProjectId;
+   caseSwitchPending=false;
+ }
+}
+projectPicker.addEventListener('change',()=>{
  const target=projectPicker.value;
- if(!target||target===activeProjectId)return;
- try{await settleWrites();await activateServerProject(target)}
- catch(err){projectPicker.value=activeProjectId;atlasSyncProjectPickerText();toast('Project switch blocked: '+err.message)}
+ projectPicker.value=activeProjectId;
+ void switchAtlasCase(target).catch(()=>{});
 });
 $('newBlank').onclick=()=>{if(confirm('Create a new empty database project? Your current project will be preserved.'))void newServerProject(false)};
 $('sample').onclick=()=>{if(confirm('Create a new database project with fictional demo data?'))void newServerProject(true)};
@@ -512,8 +517,7 @@ async function initializeBackend(){
    atlasAccessRole=session.role;atlasAccessName=session.username;
    atlasToken='';try{sessionStorage.removeItem('atlas-api-token')}catch{}
   }
-  atlasAccountSecurity.hidden=atlasAccessMode!=='users';
-  atlasPortalLogout.hidden=atlasAccessMode!=='users';
+  syncAccountMenu();
   const list=await api('/api/projects');
   if(!list.length&&atlasAccessMode==='users'&&atlasAccessRole!=='operator'){
    loginBox.hidden=true;syncStatus('No investigations assigned. Ask the owner to grant access.','#ffb47a');return;
@@ -1163,7 +1167,12 @@ activateServerProject=async function(id){opsSelected.clear();opsUndo.length=0;op
 const opsMenubar=document.createElement('nav');opsMenubar.className='atlas-menu-bar';opsMenubar.setAttribute('aria-label','Application menu');
 document.querySelector('.top').insertAdjacentElement('afterend',opsMenubar);
 const opsMenuRefs=[];
-function opsCloseMenus(){for(const {button,popup} of opsMenuRefs){popup.hidden=true;button.setAttribute('aria-expanded','false')}}
+function opsCloseMenus(restoreFocus=false){
+ for(const {button,popup} of opsMenuRefs){
+  if(!popup.hidden&&restoreFocus)button.focus();
+  popup.hidden=true;button.setAttribute('aria-expanded','false');
+ }
+}
 function opsMenu(name,items){
  const wrap=document.createElement('div');wrap.className='atlas-menu-wrapper';
  const button=document.createElement('button');button.type='button';button.className='atlas-menu-button';button.textContent=name;button.setAttribute('aria-haspopup','menu');button.setAttribute('aria-expanded','false');
@@ -1171,10 +1180,18 @@ function opsMenu(name,items){
  for(const item of items){if(item===null){const sep=document.createElement('div');sep.className='atlas-menu-separator';popup.append(sep);continue}
   const el=document.createElement('button');el.type='button';el.className='atlas-menu-item';el.setAttribute('role','menuitem');
   const text=document.createElement('span');text.textContent=item[0];const hint=document.createElement('small');hint.textContent=item[2]||'';el.append(text,hint);
-  el.onclick=()=>{opsCloseMenus();item[1]()};popup.append(el);
+  el.onclick=()=>{opsCloseMenus(true);item[1]()};popup.append(el);
  }
  button.onclick=()=>{const opening=popup.hidden;opsCloseMenus();popup.hidden=!opening;button.setAttribute('aria-expanded',String(opening));if(opening)popup.querySelector('button')?.focus()};
- wrap.append(button,popup);opsMenubar.append(wrap);opsMenuRefs.push({button,popup});
+ popup.addEventListener('keydown',event=>{
+  const items=[...popup.querySelectorAll('button:not([disabled])')].filter(item=>!item.hidden);
+  const index=items.indexOf(document.activeElement);
+  const next={ArrowDown:(index+1)%items.length,ArrowUp:(index+items.length-1)%items.length,Home:0,End:items.length-1};
+  if(items.length&&Object.hasOwn(next,event.key)){event.preventDefault();items[next[event.key]].focus()}
+ });
+ wrap.addEventListener('focusout',event=>{if(event.relatedTarget&&!wrap.contains(event.relatedTarget)){popup.hidden=true;button.setAttribute('aria-expanded','false')}});
+ wrap.append(button,popup);opsMenubar.append(wrap);
+ const menu={button,popup,wrap};opsMenuRefs.push(menu);return menu;
 }
 document.addEventListener('pointerdown',ev=>{if(!opsMenubar.contains(ev.target))opsCloseMenus()},true);
 function opsRunSelectedTransform(provider){
@@ -1195,7 +1212,6 @@ function opsRearrange(kind){const o=[...atlasLayout.options].find(x=>x.value===k
 function opsMenuInit(){
  opsMenu('Investigation',[
   ['New investigation',()=>void newServerProject(false),''],
-  ['Switch investigation',()=>{projectPicker.focus();projectPicker.click()},''],
   ['Save changes',()=>void settleWrites().then(()=>toast('Saved')).catch(e=>toast(e.message)),''],null,
   ['Import JSON',()=>$('importButton').click(),''],['Export JSON',()=>$('exportJson').click(),'']
  ]);
@@ -1265,7 +1281,7 @@ async function opsExecute(raw){
  if(a==='status')return opsPrint(`${project.title}\nProject: ${activeProjectId||'loading'} · revision ${serverVersion||'—'}\nNodes: ${project.nodes.length} · Links: ${project.edges.length} · Selected: ${opsSelected.size}\nBackend: ${serverReady?'connected':'not ready'}`,'success');
  if(a==='project'){
   if(b==='list'){const list=await api('/api/projects');return opsPrint(list.map(x=>`${x.id}  ${x.title}  (v${x.version})`).join('\n')||'No projects')}
-  if(b==='open'){if(!rest)return opsPrint('Usage: project open <id or full title>','error');const list=await api('/api/projects');const matches=list.filter(p=>p.id===rest||p.title.toLowerCase()===rest.toLowerCase());if(matches.length!==1)return opsPrint(matches.length?'Multiple projects match':'Project not found','error');await settleWrites();await activateServerProject(matches[0].id);return opsPrint(`Opened ${matches[0].title}`,'success')}
+  if(b==='open'){if(!rest)return opsPrint('Usage: project open <id or full title>','error');const list=await api('/api/projects');const matches=list.filter(p=>p.id===rest||p.title.toLowerCase()===rest.toLowerCase());if(matches.length!==1)return opsPrint(matches.length?'Multiple projects match':'Project not found','error');await switchAtlasCase(matches[0].id);return opsPrint(`Opened ${matches[0].title}`,'success')}
   if(b==='new'){await newServerProject(false);return opsPrint('New investigation request completed')}
   if(b==='save'){await settleWrites();return opsPrint('All pending changes saved','success')}
  }
@@ -1311,11 +1327,12 @@ opsInput.addEventListener('keydown',ev=>{
  else if(ev.key==='Tab'){const input=opsInput.value.toLowerCase();const found=opsCompletions.filter(v=>v.startsWith(input));if(found.length===1){ev.preventDefault();opsInput.value=found[0]}}
 });
 document.addEventListener('keydown',ev=>{
+ if(ev.target?.closest?.('.atlas-case-chooser'))return;
  if((ev.ctrlKey||ev.metaKey)&&ev.key==='`'){ev.preventDefault();ev.stopImmediatePropagation();opsConsole.hidden?opsOpenConsole('dock'):opsCloseConsole();return}
  if(ev.key==='Escape'){
   if(!opsShortcuts.hidden){ev.preventDefault();ev.stopImmediatePropagation();opsShortcuts.hidden=true;return}
   if(!opsConsole.hidden){ev.preventDefault();ev.stopImmediatePropagation();opsCloseConsole();return}
-  if(opsMenuRefs.some(x=>!x.popup.hidden)){ev.preventDefault();ev.stopImmediatePropagation();opsCloseMenus();return}
+  if(opsMenuRefs.some(x=>!x.popup.hidden)){ev.preventDefault();ev.stopImmediatePropagation();opsCloseMenus(true);return}
   if(opsSelected.size){ev.preventDefault();ev.stopImmediatePropagation();opsClearSelection();return}
  }
  const target=ev.target;if(target?.matches?.('input, textarea, select, [contenteditable]')||ev.ctrlKey||ev.metaKey||ev.altKey)return;
@@ -2697,7 +2714,50 @@ caseInsertMenu('Investigation','Manage case…',()=>caseOpen('overview'));
 caseInsertMenu('Investigation','Delete investigation…',()=>{caseOpen('overview');void caseDeleteProjectDialog()});
 caseInsertMenu('Edit','Delete selected entities…',()=>void caseDeleteSelected());
 caseInsertMenu('Tools','Case management…',()=>caseOpen('overview'));
-opsMenu('Cases', [['Manage case',()=>caseOpen('overview'),''],['Snapshots',()=>caseOpen('snapshots'),''],['Collections',()=>caseOpen('collections'),''],['Source register',()=>caseOpen('sources'),''],['Evidence provenance',()=>caseOpen('provenance'),''],['Compare investigations',()=>caseOpen('compare'),''],['Generate report',()=>caseOpen('report'),'']]);
+const caseChooser=document.createElement('dialog');
+caseChooser.className='atlas-case-chooser';
+caseChooser.setAttribute('aria-labelledby','atlasCaseChooserTitle');
+const caseChooserTitle=make('h2','');caseChooserTitle.id='atlasCaseChooserTitle';
+const caseChooserPicker=make('select','input');caseChooserPicker.setAttribute('aria-label','Available cases');
+const caseChooserStatus=make('p','fineprint');caseChooserStatus.setAttribute('role','status');
+const caseChooserOpen=make('button','button primary','Open selected case');caseChooserOpen.type='button';
+const caseChooserCancel=make('button','button','Cancel');caseChooserCancel.type='button';
+const caseChooserActions=make('div','atlas-mon-toolbar');caseChooserActions.append(caseChooserOpen,caseChooserCancel);
+caseChooser.append(caseChooserTitle,caseChooserPicker,caseChooserActions,caseChooserStatus);
+document.body.append(caseChooser);
+caseChooserCancel.onclick=()=>caseChooser.close();
+caseChooser.addEventListener('keydown',event=>{if(event.key==='Escape')event.stopPropagation()});
+caseChooser.addEventListener('cancel',event=>{if(caseSwitchPending)event.preventDefault()});
+caseChooserPicker.onchange=()=>{caseChooserOpen.disabled=caseChooserPicker.value===activeProjectId};
+caseChooserOpen.onclick=async()=>{
+ caseChooserOpen.disabled=caseChooserCancel.disabled=caseChooserPicker.disabled=true;
+ try{if(await switchAtlasCase(caseChooserPicker.value))caseChooser.close()}
+ catch(err){caseChooserStatus.textContent=err.message}
+ finally{caseChooserCancel.disabled=caseChooserPicker.disabled=false;caseChooserPicker.onchange()}
+};
+function openCaseChooser(title='Change case'){
+ caseChooserTitle.textContent=title;
+ caseChooserStatus.textContent='';
+ caseChooserPicker.replaceChildren(...[...projectPicker.options].map(option=>new Option(option.textContent,option.value)));
+ caseChooserPicker.value=activeProjectId;
+ caseChooserOpen.disabled=!caseChooserPicker.options.length||caseChooserPicker.value===activeProjectId;
+ if(!caseChooserPicker.options.length)caseChooserStatus.textContent='No saved cases are available.';
+ caseChooser.showModal();caseChooserPicker.focus();
+}
+opsMenu('Case', [['Change case…',()=>openCaseChooser(),''],['Browse cases',()=>openCaseChooser('Browse cases'),''],null,['Manage case',()=>caseOpen('overview'),''],['Snapshots',()=>caseOpen('snapshots'),''],['Collections',()=>caseOpen('collections'),''],['Source register',()=>caseOpen('sources'),''],['Evidence provenance',()=>caseOpen('provenance'),''],['Compare investigations',()=>caseOpen('compare'),''],['Generate report',()=>caseOpen('report'),'']]);
+const accountMenu=opsMenu('Account',[
+ ['Account security / MFA',()=>{window.location.href='/account'},''],
+ ['Sign out',()=>$('atlasLogout').click(),'']
+]);
+accountMenu.wrap.classList.add('atlas-account-menu');
+function syncAccountMenu(){
+ const signedIn=atlasAccessMode==='users'&&!!atlasAccessCsrf;
+ accountMenu.wrap.hidden=!signedIn;
+ accountMenu.button.textContent=signedIn?'Account · '+(atlasAccessName||atlasAccessRole):'Account';
+ accountMenu.button.title=accountMenu.button.textContent;
+}
+syncAccountMenu();
+atlasCommands.push({name:'Change case…',help:'Open a saved investigation',action:()=>openCaseChooser()});
 opsControls.append(caseButton('Delete selected',()=>void caseDeleteSelected(),'danger'));
 const caseOldExecute=opsExecute;
 opsExecute=async function(raw){const args=opsTokens(String(raw||'').trim());const first=(args[0]||'').toLowerCase();if(first!=='case'&&!(first==='graph'&&args[1]==='delete'))return caseOldExecute(raw);
@@ -3158,7 +3218,7 @@ async function stDrawHistory(){
   axis.onchange=renderEvents;filter.oninput=renderEvents;renderEvents();
   root.append(stE('h3','','Saved graph-state transitions'));
   root.append(stE('p','','Each interval compares two saved case snapshots or the latest snapshot to the current graph. Layout-only movements do not count. Expanding a change shows the saved field values for analyst inspection.'));
-  if(!result.intervals.length)root.append(stE('p','','No saved snapshots yet. Create snapshots in Cases → Snapshots to build a historical comparison.'));
+  if(!result.intervals.length)root.append(stE('p','','No saved snapshots yet. Create snapshots in Case → Snapshots to build a historical comparison.'));
   for(const interval of result.intervals){
    const details=stE('details','atlas-st-history-interval');
    const title=stE('summary','',`${interval.from.name} (rev ${interval.from.revision}) → ${interval.to.name} (rev ${interval.to.revision}) · ${interval.totalChanges} changes · ${interval.counts.infrastructureRelationships} infrastructure links`);
@@ -3179,7 +3239,7 @@ async function stDrawHistory(){
 async function stDrawComparison(){stBody.append(stE('p','','Compare the graph stored in a Case Management snapshot with the current graph. Coordinate-only node moves are excluded. Manual spacetime records are not part of graph snapshots.'));
  const picker=stE('select'),actions=stE('div','atlas-st-toolbar');actions.append(stE('span','','Baseline snapshot: '),picker);stBody.append(actions);
  try{const snapshots=await api(`/api/projects/${encodeURIComponent(activeProjectId)}/snapshots`);if(stTab!=='compare')return;
-  for(const s of snapshots)picker.append(new Option(`${s.name} · revision ${s.graphVersion}`,s.id));if(!snapshots.length){stBody.append(stE('p','','No saved snapshots. Create one under Cases → Snapshots first.'));return}
+  for(const s of snapshots)picker.append(new Option(`${s.name} · revision ${s.graphVersion}`,s.id));if(!snapshots.length){stBody.append(stE('p','','No saved snapshots. Create one under Case → Snapshots first.'));return}
   const result=stE('div','atlas-st-comparison');stBody.append(stBtn('Compare graph states',async()=>{result.replaceChildren();try{const d=await api(stUrl('/compare/'+encodeURIComponent(picker.value)));for(const [label,part] of [['Entities',d.entities],['Relationships',d.relationships]]){const box=stE('section');box.append(stE('h4','',label));for(const key of ['added','removed','modified'])box.append(stE('div','atlas-st-ids',`${key}: ${part[key].length}${part[key].length?' · '+part[key].slice(0,50).join(', '):''}`));result.append(box)}stMsg(`Compared snapshot revision ${d.snapshotVersion} with revision ${d.currentVersion}`)}catch(err){stMsg(err.message)}},'primary'),result)
  }catch(err){stBody.append(stE('p','atlas-st-warning',err.message))}
 }

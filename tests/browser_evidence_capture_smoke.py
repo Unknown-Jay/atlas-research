@@ -109,7 +109,7 @@ async def run():
                     await page.locator('#atlasTokenField').fill(TOKEN)
                     await page.locator('#atlasConnect').click()
                     await page.wait_for_function("document.querySelector('#nodeCount')?.textContent==='1'", timeout=12000)
-                    await page.locator('.atlas-menu-button').filter(has_text='Cases').click()
+                    await page.get_by_role('button', name='Case', exact=True).click()
                     await page.get_by_role('menuitem', name='Evidence Vault · preserved sources').click()
                     await page.locator('#atlasEvidenceVault').wait_for(state='visible', timeout=7000)
                     await page.locator('#atlasVaultName').fill('Public source excerpt')

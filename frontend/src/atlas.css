@@ -1088,3 +1088,16 @@ button:focus-visible,[tabindex]:focus-visible,.input:focus-visible{outline:2px s
 .atlas-mon-evidence-form textarea{width:min(100%,550px);min-width:260px;background:#101d26;color:#e2eef2;border:1px solid #395363;border-radius:3px;padding:8px;font:12px system-ui;resize:vertical}
 .atlas-mon-evidence-history{margin:9px 0;padding:9px 12px;border-left:2px solid #72936b;background:rgba(14,35,29,.6);display:flex;flex-direction:column;gap:7px;max-width:650px;overflow-wrap:anywhere}
 .atlas-mon-evidence-entry{display:flex;flex-direction:column;gap:3px;padding-top:6px;border-top:1px solid #344f42}
+.atlas-account-menu .atlas-menu-popup{left:auto;right:0}
+.atlas-account-menu .atlas-menu-button{max-width:min(16rem,65vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.atlas-case-chooser{width:min(30rem,calc(100vw - 2rem));box-sizing:border-box;padding:1.25rem;color:#d4dce2;background:#0c1116;border:1px solid #30414a;border-radius:6px}
+.atlas-case-chooser::backdrop{background:#070b0ed9}
+.atlas-case-chooser select{width:100%;margin-bottom:12px}
+@media(max-width:600px){
+ .atlas-menu-bar{overflow:visible;flex-wrap:wrap}
+ .atlas-menu-wrapper{position:static}
+ .atlas-menu-popup{min-width:min(230px,80vw);left:6px}
+ .atlas-account-menu .atlas-menu-popup{right:6px}
+}
+
+.atlas-sidebar-scroll .serverpanel:has(> .atlas-login[hidden]){display:none}

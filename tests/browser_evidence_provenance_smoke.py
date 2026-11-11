@@ -108,7 +108,7 @@ async def main():
                         timeout=16000)
                     # Explicitly open the disposable project; Atlas may remember another.
                     assert 'Provenance browser smoke' in await page.locator('#projectTitle').inner_text()
-                    await page.locator('.atlas-menu-button').filter(has_text='Cases').click()
+                    await page.get_by_role('button', name='Case', exact=True).click()
                     await page.get_by_role('menuitem', name='Evidence provenance').click()
                     await page.get_by_text('Evidence provenance & audit').wait_for()
                     panel = page.locator('#atlasCaseBody')
