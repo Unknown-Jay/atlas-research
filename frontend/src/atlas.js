@@ -449,7 +449,7 @@ async function settleWrites(){
 async function projectOptions(){
  const projects=await api('/api/projects');
  projectPicker.replaceChildren();
- for(const p of projects){const o=document.createElement('option');o.value=p.id;o.textContent=p.title;projectPicker.append(o)}
+ for(const p of projects){const o=document.createElement('option');o.value=p.id;o.textContent=p.title;o.dataset.access=p.access||'';projectPicker.append(o)}
  projectPicker.value=activeProjectId;
  atlasSyncProjectPickerText();
 }
@@ -3796,12 +3796,30 @@ async function atlasScenarioOpen(){
   editor.value=JSON.stringify(atlasScenarioTemplate(evidence.projectVersion),null,2);
   editor.addEventListener('input',()=>{invalidate();renderCrossDomainDraft();});
   const actions=make('div','atlas-mon-toolbar');
+  const draftsPath='/api/projects/'+encodeURIComponent(id)+'/scenarios/drafts';
+  const [draftWrap,draftSelect]=monSelect('Saved scenario',[]);
+  const openDraft=make('button','button','Open draft');
+  const saveDraft=make('button','button','Save draft');
+  const saveCopy=make('button','button','Save as new draft');
+  const reviewRevision=make('button','button','Use current evidence revision');
+  for(const button of [openDraft,saveDraft,saveCopy,reviewRevision])button.type='button';
+  const draftStatus=make('p','fineprint');draftStatus.setAttribute('role','status');
+  let loadedDraft=null,cleanDraft=editor.value,draftBusy=false;
+  const isCurrent=()=>!atlasScenarioBackdrop.hidden&&current===atlasScenarioRequestSeq&&activeProjectId===id;
+  const draftToolbar=make('div','atlas-mon-toolbar');
+  draftToolbar.append(draftWrap,openDraft,saveDraft,saveCopy,reviewRevision);
+  openDraft.disabled=true;
+  saveCopy.disabled=true;
+  reviewRevision.hidden=true;
+  const canWrite=atlasAccessMode!=='users'||(atlasAccessRole!=='viewer'&&
+   projectPicker.selectedOptions[0]?.dataset.access!=='viewer');
+  saveDraft.hidden=saveCopy.hidden=!canWrite;
   const status=make('p','fineprint','Edit the scenario plan, attach saved edge IDs, and preview. You can export the assessment as JSON.');
   const previewBtn=make('button','button primary','Preview alternatives');previewBtn.type='button';
   const exportBtn=make('button','button','Export assessment JSON');exportBtn.type='button';exportBtn.disabled=true;
   const output=make('div','');output.style.maxHeight='40vh';output.style.overflowY='auto';
   actions.append(previewBtn,exportBtn);
-  atlasScenarioContent.replaceChildren(message,make('h3','','Scenario plan (editable JSON)'),editor,actions,status,make('h3','','Saved evidence picker'),output);
+  atlasScenarioContent.replaceChildren(message,make('h3','','Scenario plan (editable JSON)'),draftToolbar,draftStatus,editor,actions,status,make('h3','','Saved evidence picker'),output);
   const evidenceList=make('div','');evidenceList.style.maxHeight='26vh';evidenceList.style.overflowY='auto';
   const explain=make('p','fineprint','Select an assertion to attach to one of the first two alternatives. Each reference remains attributed to the saved source; support does not mean the claim is verified.');
   atlasScenarioContent.append(explain,evidenceList);
@@ -3888,6 +3906,59 @@ async function atlasScenarioOpen(){
     }
    }catch{draftLinks.append(make('p','fineprint','Fix the scenario plan JSON to update the domain controls.'));}
   }
+  function showDraftRevision(){
+   reviewRevision.hidden=!loadedDraft||loadedDraft.projectVersion===evidence.projectVersion;
+  }
+  async function reloadDraftList(selectedId){
+   const result=await api(draftsPath);
+   if(!isCurrent())return;
+   draftSelect.replaceChildren();
+   for(const draft of result.drafts)draftSelect.add(new Option(draft.title+' · revision '+draft.revision,draft.id));
+   if(selectedId)draftSelect.value=selectedId;
+   if(result.truncated)draftStatus.textContent+=' Showing the 100 most recently updated drafts.';
+  }
+  async function withDraftAction(action){
+   if(draftBusy)return;
+   draftBusy=true;openDraft.disabled=saveDraft.disabled=saveCopy.disabled=reviewRevision.disabled=true;
+   try{await action();}
+   catch(err){if(isCurrent())draftStatus.textContent=err.message;}
+   finally{
+    if(isCurrent()){
+     draftBusy=false;openDraft.disabled=!draftSelect.value;
+     saveDraft.disabled=false;saveCopy.disabled=!loadedDraft;reviewRevision.disabled=false;
+    }
+   }
+  }
+  openDraft.onclick=()=>void withDraftAction(async()=>{
+   if(editor.value!==cleanDraft&&!window.confirm('Discard unsaved edits and open the selected draft?'))return;
+   const before=editor.value;
+   const draft=await api(draftsPath+'/'+encodeURIComponent(draftSelect.value));
+   if(!isCurrent())return;
+   if(editor.value!==before)throw Error('The editor changed while opening the draft. Open it again when ready.');
+   loadedDraft=draft;cleanDraft=editor.value=JSON.stringify(draft.plan,null,2);
+   previousDraft=null;undo.disabled=true;invalidate();renderCrossDomainDraft();showDraftRevision();
+   draftStatus.textContent='Opened '+draft.title+' · revision '+draft.revision+'.'+
+    (reviewRevision.hidden?'':' The investigation changed since this draft was saved. Review its cited evidence before updating the revision.');
+  });
+  async function saveScenarioDraft(asCopy){
+   const submitted=editor.value;
+   const plan=JSON.parse(submitted);
+   const target=asCopy?null:loadedDraft;
+   const url=target?draftsPath+'/'+encodeURIComponent(target.id):draftsPath;
+   const body=target?{expectedRevision:target.revision,plan}:plan;
+   const saved=await api(url,{method:target?'PUT':'POST',body:JSON.stringify(body)});
+   if(!isCurrent())return;
+   loadedDraft=saved;cleanDraft=submitted;showDraftRevision();
+   draftStatus.textContent='Saved '+saved.title+' · revision '+saved.revision+'.'+
+    (editor.value===submitted?'':' The editor contains newer unsaved changes.');
+   await reloadDraftList(saved.id);
+  }
+  saveDraft.onclick=()=>void withDraftAction(()=>saveScenarioDraft(false));
+  saveCopy.onclick=()=>void withDraftAction(()=>saveScenarioDraft(true));
+  reviewRevision.onclick=()=>updateDraft(plan=>{
+   plan.expectedProjectVersion=evidence.projectVersion;
+  });
+  void withDraftAction(()=>reloadDraftList(null));
   domainForm.append(assign);linkForm.append(addLink);
   crossDomain.append(domainForm,linkForm,undo,draftLinks);
   atlasScenarioContent.append(crossDomain);renderCrossDomainDraft();
@@ -3921,10 +3992,12 @@ async function atlasScenarioOpen(){
    let plan;
    try{plan=JSON.parse(editor.value);if(!plan||typeof plan!=='object')throw Error('Expected a scenario JSON object');}
    catch(e){status.textContent='Invalid JSON: '+e.message;return;}
+   const submitted=editor.value;
    previewBtn.disabled=true;status.textContent='Reviewing selected saved evidence…';
    try{
     const result=await api('/api/projects/'+encodeURIComponent(id)+'/scenarios/preview', {method:'POST',body:JSON.stringify(plan)});
     if(atlasScenarioBackdrop.hidden||current!==atlasScenarioRequestSeq||activeProjectId!==id)return;
+    if(editor.value!==submitted){status.textContent='The draft changed during preview. Preview it again.';return;}
     atlasScenarioLastPreview=result;exportBtn.disabled=false;
     status.textContent=`Preview ready · SHA-256 ${result.previewSha256.slice(0,18)}… · not a signed or saved report`;
     output.replaceChildren(make('p','fineprint',`${result.summary.alternativeCount} alternatives · ${result.summary.driverCount} drivers · ${result.summary.indicatorCount} signposts · ${result.summary.distinctSavedAssertions} cited assertions`));
