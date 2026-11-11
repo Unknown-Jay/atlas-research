@@ -51,28 +51,29 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install API and browser test dependencies
         run: |
-          python3 -m venv "$RUNNER_TEMP/atlas-browser-venv"
-          "$RUNNER_TEMP/atlas-browser-venv/bin/python" -m pip install -r requirements-dev.txt playwright==1.64.1
-          echo "$RUNNER_TEMP/atlas-browser-venv/bin" >> "$GITHUB_PATH"
+          python3 -m pip install --target "$RUNNER_TEMP/atlas-browser-deps" \
+            -r requirements-dev.txt playwright==1.64.1
+          echo "PYTHONPATH=$RUNNER_TEMP/atlas-browser-deps" >> "$GITHUB_ENV"
+          echo "ATLAS_BROWSER_PYTHON=$(command -v python3)" >> "$GITHUB_ENV"
       - name: Run local-only investigation browser smoke checks
         env:
           ATLAS_MONITORING_ENABLED: '0'
           ATLAS_AI_PROVIDER: off
         run: |
-          timeout 120s python tests/browser_mfa_security_smoke.py
-          timeout 120s python tests/browser_owner_admin_smoke.py
-          timeout 120s python tests/browser_user_access_smoke.py
-          timeout 120s python tests/browser_case_smoke.py
-          timeout 120s python tests/browser_cross_investigation_smoke.py
-          timeout 120s python tests/browser_graph_intelligence_smoke.py
-          timeout 120s python tests/browser_entity_resolution_smoke.py
-          timeout 120s python tests/browser_transform_hub_smoke.py
-          timeout 120s python tests/browser_visual_workflow_smoke.py
-          timeout 120s python tests/browser_evidence_capture_smoke.py
-          timeout 120s python tests/browser_graph_views_smoke.py
-          timeout 120s python tests/browser_monitoring_dashboard_smoke.py
-          timeout 120s python tests/browser_scenario_fusion_smoke.py
-          timeout 120s python tests/browser_spacetime_smoke.py
+          timeout 120s "$ATLAS_BROWSER_PYTHON" tests/browser_mfa_security_smoke.py
+          timeout 120s "$ATLAS_BROWSER_PYTHON" tests/browser_owner_admin_smoke.py
+          timeout 120s "$ATLAS_BROWSER_PYTHON" tests/browser_user_access_smoke.py
+          timeout 120s "$ATLAS_BROWSER_PYTHON" tests/browser_case_smoke.py
+          timeout 120s "$ATLAS_BROWSER_PYTHON" tests/browser_cross_investigation_smoke.py
+          timeout 120s "$ATLAS_BROWSER_PYTHON" tests/browser_graph_intelligence_smoke.py
+          timeout 120s "$ATLAS_BROWSER_PYTHON" tests/browser_entity_resolution_smoke.py
+          timeout 120s "$ATLAS_BROWSER_PYTHON" tests/browser_transform_hub_smoke.py
+          timeout 120s "$ATLAS_BROWSER_PYTHON" tests/browser_visual_workflow_smoke.py
+          timeout 120s "$ATLAS_BROWSER_PYTHON" tests/browser_evidence_capture_smoke.py
+          timeout 120s "$ATLAS_BROWSER_PYTHON" tests/browser_graph_views_smoke.py
+          timeout 120s "$ATLAS_BROWSER_PYTHON" tests/browser_monitoring_dashboard_smoke.py
+          timeout 120s "$ATLAS_BROWSER_PYTHON" tests/browser_scenario_fusion_smoke.py
+          timeout 120s "$ATLAS_BROWSER_PYTHON" tests/browser_spacetime_smoke.py
 
   postgres-integration:
     runs-on: ubuntu-latest
