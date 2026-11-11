@@ -29,7 +29,7 @@ def test_read_only_preview_requires_csrf_but_accepts_viewer_grants():
 def test_scenario_menu_in_generated_source():
     source=(ROOT/'frontend/src/atlas.js').read_text()
     html=(ROOT/'app/static/index.html').read_text()
-    assert source.count('async function atlasScenarioOpen()') == 1
+    assert source.count('async function atlasScenarioOpen(') == 1
     assert "opsMenu('Scenarios'" in source
     assert 'atlasScenarioOpen' in html
     assert 'scenarios/preview' in html

@@ -1101,3 +1101,9 @@ button:focus-visible,[tabindex]:focus-visible,.input:focus-visible{outline:2px s
 }
 
 .atlas-sidebar-scroll .serverpanel:has(> .atlas-login[hidden]){display:none}
+
+
+.atlas-scenario-workspace{position:fixed;inset:0;z-index:1050;overflow:auto;overscroll-behavior:contain;background:#090e12}
+.atlas-scenario-workspace[hidden]{display:none}
+.atlas-scenario-workspace .atlas-social-dialog{width:100%;min-height:100%;box-sizing:border-box;border:0;border-radius:0;box-shadow:none;padding:clamp(12px,2vw,28px)}
+.atlas-scenario-workspace .atlas-mon-toolbar{flex-wrap:wrap}
