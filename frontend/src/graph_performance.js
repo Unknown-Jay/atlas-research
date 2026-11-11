@@ -48,7 +48,23 @@ function atlasPerfClaimRect(b,occupied,cell=88){
  for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++){const key=x+':'+y;let list=occupied.get(key);if(!list)occupied.set(key,list=[]);list.push(b)}return true;
 }
 // --- Browser integration: leave all project data, API calls and existing graph gestures intact. ---
-const atlasPerfSettings={mode:'auto',focus:false};
+const atlasPerfSettings={mode:'auto',focus:false,halos:true};
+const atlasEdgeColors={Documented:'#52c9d6',Probable:'#bd9aed',Unverified:'#9daec0'};
+let atlasHoveredEdge=null;
+let atlasHoverFrame=null;
+function atlasToggleGraphHalos(){
+ atlasPerfSettings.halos=!atlasPerfSettings.halos;
+ draw();
+ toast(atlasPerfSettings.halos?'Graph halos on':'Graph halos off');
+}
+function atlasStrokeEdges(ctx,segments){
+ ctx.beginPath();
+ for(const g of segments){
+  ctx.moveTo(g.from.x,g.from.y);
+  ctx.quadraticCurveTo(g.control.x,g.control.y,g.to.x,g.to.y);
+ }
+ ctx.stroke();
+}
 // Hold the focused entity independently from transient edge/inspector selection.
 // Only unchecking Focus selection, explicit Clear, or switching projects releases it.
 let atlasPerfPinnedFocus=null;
@@ -117,21 +133,45 @@ function atlasPerfDrawFrame(){const frameStarted=performance.now();atlasPerfFram
  const budget=(detail==='dots'&&!focus)?Math.max(200,Math.floor(stage.w*stage.h/1100)):
    (detail==='compact'&&!focus?Math.max(450,Math.floor(stage.w*stage.h/420)):Infinity);
  atlasPerfEdgeHits=Number.isFinite(budget)?atlasPerfSampleEdges(eligible,budget,selectedEdge):eligible;
+ const idle=!selected&&!opsSelected.size;
  const edgeGroups=new Map();
- for(const {edge:e,geom} of atlasPerfEdgeHits){
-  const chosen=e.id===selectedEdge;
-  const muted=focus&&!((e.source===selectedNode)||(e.target===selectedNode));
-  const k=(chosen?'chosen':e.confidence||'Unverified')+(muted?':muted':'');if(!edgeGroups.has(k))edgeGroups.set(k,[]);edgeGroups.get(k).push(geom);
+ for(const {edge,geom} of atlasPerfEdgeHits){
+  const kind=Object.hasOwn(atlasEdgeColors,edge.confidence)?edge.confidence:'Unverified';
+  const emphasis=edge.id===selectedEdge?'selected':edge.id===atlasHoveredEdge?'hover':'base';
+  const key=kind+':'+emphasis;
+  if(!edgeGroups.has(key))edgeGroups.set(key,[]);
+  edgeGroups.get(key).push(geom);
  }
- for(const [key,segments] of edgeGroups){const chosen=key.startsWith('chosen'),muted=key.endsWith(':muted'),kind=key.split(':')[0];
-  ctx.beginPath();ctx.lineWidth=(chosen?2.4:1.15)/Math.max(.53,scale);ctx.globalAlpha=muted?.075:chosen?1:detail==='dots'?.32:.65;
-  ctx.strokeStyle=chosen?'#cefaff':kind==='Documented'?'#3cbcca':kind==='Probable'?'#ae8ee0':'#7f90a3';ctx.setLineDash(kind==='Unverified'?[5/scale,5/scale]:[]);
-  for(const g of segments){ctx.moveTo(g.from.x,g.from.y);ctx.quadraticCurveTo(g.control.x,g.control.y,g.to.x,g.to.y)}ctx.stroke();ctx.setLineDash([])
- }ctx.globalAlpha=1;atlasPerfStats.renderedEdges=atlasPerfEdgeHits.length;
+ for(const [key,segments] of edgeGroups){
+  const [kind,emphasis]=key.split(':');
+  if(!atlasPerfSettings.halos||(!idle&&emphasis==='base'))continue;
+  ctx.setLineDash(kind==='Unverified'?[5/scale,5/scale]:[]);
+  ctx.strokeStyle='#77c5ff';
+  ctx.globalAlpha=emphasis==='selected'?.35:emphasis==='hover'?.26:.13;
+  ctx.lineWidth=(emphasis==='base'?3.5:6)/scale;
+  atlasStrokeEdges(ctx,segments);
+ }
+ for(const emphasis of ['base','hover','selected']){
+  for(const kind of Object.keys(atlasEdgeColors)){
+   const segments=edgeGroups.get(kind+':'+emphasis);
+   if(!segments)continue;
+   ctx.setLineDash(kind==='Unverified'?[5/scale,5/scale]:[]);
+   ctx.lineWidth=(emphasis==='selected'?2.6:emphasis==='hover'?2:1.35)/scale;
+   ctx.globalAlpha=emphasis==='base'?(detail==='dots'?.68:.82):1;
+   ctx.strokeStyle=emphasis==='selected'?'#ddf7ff':atlasEdgeColors[kind];
+   atlasStrokeEdges(ctx,segments);
+  }
+ }
+ ctx.setLineDash([]);ctx.globalAlpha=1;
+ atlasPerfStats.renderedEdges=atlasPerfEdgeHits.length;
  const ordered=visible.slice().sort((a,b)=>((a.id===selectedNode?-1:0)-(b.id===selectedNode?-1:0))||(degrees.get(b.id)-degrees.get(a.id)));
  const occupied=new Map();
  for(const n of ordered){const chosen=n.id===selectedNode,linked=neighborhood.has(n.id),color=TYPES[n.type]||'#95b6c7';
   const muted=focus&&!linked,r=detail==='dots'&&!chosen?Math.max(3.1,5/scale):26+Math.min(16,Math.log2(1+(degrees.get(n.id)||0))*4)+(chosen?6:0);
+  if(atlasPerfSettings.halos&&!muted&&!chosen){
+   ctx.globalAlpha=.27;ctx.strokeStyle=color;ctx.lineWidth=4/scale;
+   ctx.beginPath();ctx.arc(n.x,n.y-12,r+1/scale,0,Math.PI*2);ctx.stroke();
+  }
   ctx.globalAlpha=muted?.15:1;ctx.beginPath();ctx.arc(n.x,n.y-12,r,0,Math.PI*2);ctx.fillStyle=chosen?'#10333e':'#09151c';ctx.fill();ctx.strokeStyle=chosen?'#c3f7fa':color;ctx.lineWidth=(chosen?2:detail==='dots'?1.2:1.3)/Math.max(.65,scale);ctx.stroke();
   if(chosen){ctx.save();ctx.shadowColor=color;ctx.shadowBlur=18/scale;ctx.beginPath();ctx.arc(n.x,n.y-12,r+1,0,Math.PI*2);ctx.stroke();ctx.restore()}
   if(detail!=='dots'||chosen){ctx.strokeStyle=color;ctx.fillStyle=color;atlasDrawIcon(n.type,n.x,n.y-12)}
@@ -189,3 +229,20 @@ edgeAt=function(p){const w=world(p),threshold=12/Math.max(.25,view.scale);let be
  }return min<threshold?best:null;
 };
 window.atlasGraphPerformance=Object.freeze({stats:()=>({...atlasPerfStats}),setMode:mode=>{if(!['auto','detail','performance'].includes(mode))return false;atlasPerfMode.value=mode;atlasPerfMode.dispatchEvent(new Event('change'));return true}});
+
+// Reuse the visible-edge hit test and coalesce pointer events into one redraw.
+canvas.addEventListener('pointermove',event=>{
+ if(event.pointerType==='touch'||event.buttons||atlasHoverFrame!==null)return;
+ atlasHoverFrame=requestAnimationFrame(()=>{
+  atlasHoverFrame=null;
+  const p=point(event);
+  const hit=nodeAt(p)?null:edgeAt(p)?.id||null;
+  if(hit!==atlasHoveredEdge){atlasHoveredEdge=hit;draw()}
+ });
+});
+function atlasClearEdgeHover(){
+ if(atlasHoverFrame!==null){cancelAnimationFrame(atlasHoverFrame);atlasHoverFrame=null}
+ if(atlasHoveredEdge!==null){atlasHoveredEdge=null;draw()}
+}
+canvas.addEventListener('pointerleave',atlasClearEdgeHover);
+canvas.addEventListener('pointerdown',atlasClearEdgeHover);

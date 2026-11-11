@@ -72,6 +72,17 @@ async def main():
                             await page.locator('#atlasTokenField').fill(token)
                             await page.locator('#atlasConnect').click()
                             await page.wait_for_function("() => document.querySelector('#syncState')?.textContent.includes('Saved to database') && document.querySelector('#atlasPerfCounts') && document.querySelector('#projectTitle')?.textContent===document.querySelector('#serverProjects')?.selectedOptions[0]?.textContent && window.atlasGraphPerformance?.stats().frames>0")
+                            counts = page.locator('#atlasPerfCounts')
+                            counts_visible = await counts.is_visible()
+                            assert counts_visible == (width > 1350), width
+                            display = page.get_by_role('button', name='Display', exact=True)
+                            await display.click()
+                            await page.get_by_role('menuitem', name='Toggle graph halos').click()
+                            await page.get_by_text('Graph halos off', exact=True).wait_for()
+                            await display.click()
+                            await page.get_by_role('menuitem', name='Toggle graph halos').click()
+                            await page.get_by_text('Graph halos on', exact=True).wait_for()
+                            assert await counts.is_visible() == counts_visible, width
                             print('READY',width, flush=True)
                             # Geometry checks: no collision among graph controls.
                             boxes=await page.evaluate('''() => Object.fromEntries(['.atlas-intel-trigger','.atlas-perf-toolbar','.atlas-group-controls','#serverProjects','#syncState','#atlasTypeFilter','#atlasEntityTypesHeading'].map(s=>{let b=document.querySelector(s).getBoundingClientRect();return [s,{x:b.left,y:b.top,w:b.width,h:b.height}]}))''')

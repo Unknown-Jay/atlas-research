@@ -598,9 +598,9 @@ button:focus-visible,[tabindex]:focus-visible,.input:focus-visible{outline:2px s
 .atlas-group-count{color:#6ac5d2!important;font-weight:600!important}
 .atlas-hud{background:#080e13f4!important;border:1px solid #24363f!important;border-radius:3px!important;backdrop-filter:blur(3px)!important;box-shadow:none!important}
 .hud-legend,.hud-status{color:#8fa6b2!important}
-.hud-dash{background:#39baca!important;box-shadow:none!important}
-.hud-dash.probable{background:#9d80cb!important;box-shadow:none!important}
-.hud-dash.unverified{box-shadow:none!important}
+.hud-dash{background:#52c9d6!important;box-shadow:none!important}
+.hud-dash.probable{background:#bd9aed!important;box-shadow:none!important}
+.hud-dash.unverified{background:repeating-linear-gradient(90deg,#9daec0 0 5px,transparent 5px 10px)!important;box-shadow:none!important}
 .zoomtools button{background:#0c141a!important;border-color:#2b414b!important;color:#d2e0e6!important;box-shadow:none!important;border-radius:3px!important}
 .zoomtools button:hover{border-color:#45acb8!important;box-shadow:none!important}
 .atlas-inspector-hero{border-bottom-color:#293842!important;margin-bottom:10px!important}
