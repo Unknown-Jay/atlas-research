@@ -1,6 +1,6 @@
 
 (()=>{'use strict';
-const TYPES={Phone:'#6ca9b8',Domain:'#ad85d6',Website:'#86b4dd','IP Address':'#a499cf',Organization:'#4bc7d5',Person:'#c18edb',Email:'#6ec4d0',Username:'#af9bd7',Place:'#86afbc',Document:'#a5b5d4',Event:'#c38dad',Dataset:'#7daacd'};
+const TYPES={Phone:'#79bcca',Domain:'#b78aea',Website:'#83b6f4','IP Address':'#a69bef',Organization:'#4bcbd9',Person:'#de9ad1',Email:'#6bc7ad',Username:'#c0a9ec',Place:'#86c1a5',Document:'#b1bfd9',Event:'#e1a58e',Dataset:'#77abc9'};
 const SYMBOL={Phone:'☎',Domain:'D',Website:'W','IP Address':'IP',Organization:'O',Person:'P',Email:'@',Username:'U',Place:'L',Document:'F',Event:'E',Dataset:'S'};
 const STORAGE='atlas-research-v0.10',LEGACY_STORAGE='atlas-research-v0.2',OLDER_STORAGE='atlas-research-v0.1';
 let atlasAccessMode=null;
@@ -1231,12 +1231,12 @@ function opsMenuInit(){
  ]);
  opsMenu('Tools',[
   ['Command center · Dock',()=>opsOpenConsole('dock'),'⌘`'],['Command center · Floating',()=>opsOpenConsole('float'),''],['Command center · Expanded',()=>opsOpenConsole('max'),''],
-  ['Command palette',atlasOpenCommands,'⌘K'],null,['API documentation',()=>window.open('/docs','_blank','noopener,noreferrer'),'']
+  ['Command palette',atlasOpenCommands,'⌘K'],['Close command center',opsCloseConsole,'Esc'],null,['API documentation',()=>window.open('/docs','_blank','noopener,noreferrer'),'']
  ]);
- opsMenu('View',[
+ opsMenu('Display',[
   ['Toggle minimap',()=>{atlasOverview.hidden=!atlasOverview.hidden;toast(atlasOverview.hidden?'Minimap hidden':'Minimap shown')},''],
   ['Toggle analytics',()=>{document.body.classList.toggle('atlas-stats-hidden');resize();draw()},''],
-  ['Close command center',opsCloseConsole,'Esc']
+  ['Toggle graph halos',()=>atlasToggleGraphHalos(),'']
  ]);
  opsMenu('Help',[['Keyboard shortcuts',()=>{opsShortcuts.hidden=false},''],['Console help',()=>{opsOpenConsole('float');void opsExecute('help')},''],['About Atlas',()=>toast('Atlas Research · Operations Console · v0.11'),'']]);
  const status=document.createElement('span');status.className='atlas-menu-caption';status.textContent='ATLAS / OPERATIONS  ·  LOCAL';opsMenubar.append(status);

@@ -85,6 +85,10 @@ async def run():
           initial=await page.evaluate('window.atlasGraphPerformance.stats()')
           assert initial['totalNodes']==n and initial['totalEdges']==m,initial
           assert initial['renderedNodes']<=n and initial['renderedEdges']<=m,initial
+          if os.getenv('ATLAS_GRAPH_CAPTURE_FIT') == '1':
+           fit_path = SCREEN.with_name(SCREEN.stem + '_fit' + SCREEN.suffix)
+           fit_path.parent.mkdir(parents=True, exist_ok=True)
+           await page.screenshot(path=str(fit_path), full_page=True)
           await page.locator('#atlasPerfMode').select_option('performance')
           await page.wait_for_function("window.atlasGraphPerformance.stats().detail==='dots'",timeout=8000)
           assert await page.locator('#atlasPerfFocus').count()==1
