@@ -159,6 +159,7 @@ _LOGIN_ASSETS = {
     '': ('atlas-login.html', 'text/html'),
     'app.css': ('atlas-login.css', 'text/css'),
     'app.js': ('atlas-login.js', 'application/javascript'),
+    'network.webp': ('atlas-login-network.webp', 'image/webp'),
     'world.svg': ('atlas-login-world.svg', 'image/svg+xml'),
 }
 
@@ -190,6 +191,11 @@ def sign_in_style():
 @app.get('/login/app.js', include_in_schema=False)
 def sign_in_script():
     return _login_asset('app.js')
+
+
+@app.get('/login/network.webp', include_in_schema=False)
+def sign_in_network():
+    return _login_asset('network.webp')
 
 
 @app.get('/login/world.svg', include_in_schema=False)

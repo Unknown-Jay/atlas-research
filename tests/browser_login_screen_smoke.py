@@ -26,6 +26,13 @@ async def run():
             assert await page.locator('#login-form').is_visible()
             assert await page.locator('#atlas-data-zaps').count() == 0
             assert await page.locator('.atlas-map').count() == 1
+            assert await page.locator('.atlas-map').evaluate(
+                '(map) => getComputedStyle(map).backgroundImage.includes("/login/network.webp")')
+            routes = page.locator('.atlas-map-routes path')
+            assert await routes.count() == 16
+            assert await routes.first.evaluate('(path) => getComputedStyle(path).animationName') == 'atlas-route-pulse'
+            await page.emulate_media(reduced_motion='reduce')
+            assert await routes.first.evaluate('(path) => getComputedStyle(path).animationName') == 'none'
             assert await page.locator('#serverProjects').count() == 0
             assert await page.locator('#atlasOwnerAdmin').count() == 0
             initial_transform = await page.locator('.atlas-map').evaluate(
@@ -35,7 +42,18 @@ async def run():
                 '(element) => getComputedStyle(element).transform') == initial_transform
             await page.goto(root + '/admin', wait_until='load')
             assert page.url.rstrip('/').endswith('/login'), page.url
-            await page.set_viewport_size({'width': 390, 'height': 800})
+            for width, height in ((1920, 750), (1440, 900), (768, 1024), (390, 800)):
+                await page.set_viewport_size({'width': width, 'height': height})
+                card = await page.locator('.login-card').bounding_box()
+                art = await page.locator('.atlas-map').bounding_box()
+                overlay = await page.locator('.atlas-map-routes').bounding_box()
+                assert card and art and overlay
+                assert abs(card['x'] + card['width'] / 2 - width / 2) < 2, card
+                assert abs(art['x'] + art['width'] * .415 - width / 2) < 2, art
+                assert art['x'] <= 1 and art['x'] + art['width'] >= width - 1, art
+                assert art['y'] <= 1 and art['y'] + art['height'] >= height - 1, art
+                assert all(abs(art[key] - overlay[key]) < 1 for key in art), (art, overlay)
+            assert not await page.locator('.hud-left').is_visible()
             await page.get_by_label('Username').fill('example-analyst')
             assert await page.get_by_label('Username').input_value() == 'example-analyst'
             assert not errors, errors

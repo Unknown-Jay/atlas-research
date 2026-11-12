@@ -11,12 +11,36 @@
 </head>
 <body>
   <div class="atlas-scene" aria-hidden="true">
-    <div class="atlas-map"></div>
+    <div class="atlas-map">
+      <svg class="atlas-map-routes" viewBox="0 0 1774 887" preserveAspectRatio="xMidYMid slice" focusable="false">
+        <path d="M385 297 Q668 30 1040 257" pathLength="100"/>
+        <path d="M198 312 Q272 244 385 297" pathLength="100"/>
+        <path d="M385 297 Q865 87 1511 306" pathLength="100"/>
+        <path d="M385 297 Q402 430 490 596" pathLength="100"/>
+        <path d="M490 596 Q833 766 1141 621" pathLength="100"/>
+        <path d="M1040 257 Q1137 192 1180 237" pathLength="100"/>
+        <path d="M1180 237 Q1346 190 1511 306" pathLength="100"/>
+        <path d="M1511 306 Q1566 283 1610 318" pathLength="100"/>
+        <path d="M1511 306 Q1547 414 1460 491" pathLength="100"/>
+        <path d="M1460 491 Q1505 591 1668 655" pathLength="100"/>
+        <path d="M1141 621 Q1333 584 1460 491" pathLength="100"/>
+        <path d="M1040 257 Q1036 476 1141 621" pathLength="100"/>
+        <path d="M490 596 Q900 410 1460 491" pathLength="100"/>
+        <path d="M1610 318 Q1761 400 1668 655" pathLength="100"/>
+        <path d="M198 312 Q100 238 24 510" pathLength="100"/>
+        <path d="M385 297 Q330 399 268 391" pathLength="100"/>
+      </svg>
+    </div>
     <div class="atlas-vignette"></div>
     <div class="atlas-grid"></div>
-    <div class="hud hud-left"><span>// ATLAS RESEARCH</span><span>intelligence.workspace()</span><span>graph.connect()</span><span>evidence.verify()</span><span>briefing.compose()</span></div>
-    <div class="hud hud-right"><span>[SECURE ACCESS]</span><span>case_scope: enforced</span><span>session: required</span><span>audit_trail: enabled</span></div>
-    <div class="hud hud-bottom"><span>INVESTIGATE / ANALYZE / VERIFY / REPORT</span><span>ATLAS · INTELLIGENCE WORKBENCH</span></div>
+    <pre class="hud hud-left">$ sha256sum evidence/sample.pdf
+$ jq '.coordinates' source.json</pre>
+    <pre class="hud hud-right">08:42:16 auth[demo]: session opened
+08:42:18 auth[demo]: MFA verified</pre>
+    <pre class="hud hud-bottom-left">for source in case_sources:
+    index.add(source.citation)</pre>
+    <pre class="hud hud-bottom-right">{"coordinates": [24.94, 60.17],
+ "source": "public registry"}</pre>
   </div>
   <main class="login-layout">
     <section class="login-card" aria-labelledby="login-title">
