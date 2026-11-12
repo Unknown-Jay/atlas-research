@@ -18,6 +18,9 @@ compose() {
   # The explicit, validated IMAGE_REF is inherited; only credentials/port come from the private env file.
   env -u POSTGRES_PASSWORD -u ATLAS_API_TOKEN -u ATLAS_STAGING_PORT \
       -u ATLAS_MONITORING_ENABLED -u ATLAS_ALLOW_BILLABLE_LOOKUPS \
+      -u ATLAS_STAGING_ACCESS_MODE -u ATLAS_STAGING_ADMIN_ENABLED \
+      -u ATLAS_STAGING_ADMIN_PASSWORD_HASH -u ATLAS_STAGING_ADMIN_COOKIE_SECURE \
+      -u ATLAS_STAGING_MFA_ENCRYPTION_KEY \
       docker compose -p atlas-staging --env-file .env.staging -f deploy/compose.staging.yaml "$@"
 }
 compose config --quiet
@@ -33,7 +36,7 @@ partial="${FILE}.partial"
 trap 'rm -f "$partial"' EXIT
 compose exec -T db pg_dump -U atlas -d atlas -Fc > "$partial"
 test -s "$partial"
-compose exec -T db pg_restore --list - < "$partial" >/dev/null
+compose exec -T db pg_restore --list < "$partial" >/dev/null
 mv "$partial" "$FILE"
 trap - EXIT
 echo "Pre-deployment staging backup created: $FILE"
