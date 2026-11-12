@@ -18,7 +18,7 @@ compose() {
 # ONLY this disposable project has its volumes removed; this is not atlas-staging.
 trap 'compose down --volumes --remove-orphans >/dev/null 2>&1 || true' EXIT
 compose up -d --wait db
-compose exec -T db pg_restore --list - < "$backup_file" >/dev/null
+compose exec -T db pg_restore --list < "$backup_file" >/dev/null
 compose exec -T db pg_restore --no-owner -U atlas -d atlas < "$backup_file"
 compose exec -T db psql -U atlas -d atlas -v ON_ERROR_STOP=1 -tAc 'SELECT current_database()' | grep -Fxq atlas
 compose exec -T db psql -U atlas -d atlas -v ON_ERROR_STOP=1 -tAc 'SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '\''public'\''' | grep -Eq '^[1-9][0-9]*$'
