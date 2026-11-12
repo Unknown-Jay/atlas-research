@@ -1,10 +1,26 @@
 :root{color-scheme:dark;--ink:#e8f6ff;--muted:#9dbbd0;--electric:#23daf8;--deep:#020b17;--outline:rgba(89,201,244,.34)}
 *{box-sizing:border-box}html,body{min-width:320px;min-height:100%;margin:0}body{background:var(--deep);color:var(--ink);font-family:Inter,"Segoe UI",system-ui,-apple-system,Arial,sans-serif;-webkit-font-smoothing:antialiased}
 .atlas-scene{position:fixed;inset:0;overflow:hidden;pointer-events:none;isolation:isolate;background:radial-gradient(ellipse at 48% 48%,#063251 0,#020d1e 57%,#010810 100%)}
-.atlas-map{position:absolute;inset:-5%;background-image:url('/login/world.svg');background-size:cover;background-repeat:no-repeat;background-position:center center;opacity:.84;filter:drop-shadow(0 0 22px rgba(0,199,247,.22))}
-.atlas-vignette{position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(0,9,20,.54) 0%,rgba(0,11,27,.2) 35%,rgba(0,5,15,.56) 82%,rgba(0,5,12,.86) 100%)}
+/* Keep the Atlantic at 41.5% of the artwork centered while covering both viewport edges. */
+.atlas-map{position:absolute;left:50%;top:50%;width:max(120.5vw,200vh);width:max(120.5vw,200dvh);aspect-ratio:2;transform:translate(-41.5%,-50%);background-image:url('/login/network.webp');background-size:cover;background-repeat:no-repeat;background-position:center center;opacity:1}
+.atlas-vignette{position:absolute;inset:0;background:radial-gradient(ellipse at center,rgba(0,9,20,.40) 0%,rgba(0,11,27,.05) 42%,rgba(0,5,15,.20) 82%,rgba(0,5,12,.52) 100%)}
 .atlas-grid{position:absolute;inset:0;opacity:.14;background:linear-gradient(rgba(23,163,218,.3) 1px,transparent 1px),linear-gradient(90deg,rgba(23,163,218,.3) 1px,transparent 1px);background-size:88px 88px;mask-image:linear-gradient(to bottom,#000,transparent 77%)}
-.hud{position:absolute;font:10px/1.68 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.06em;color:#5ab9d6;display:flex;flex-direction:column;text-shadow:0 0 13px rgba(2,191,246,.25);opacity:.48}.hud-left{left:3%;top:5%}.hud-right{right:3.5%;top:6%}.hud-bottom{left:3%;right:3%;bottom:3%;flex-direction:row;justify-content:space-between;letter-spacing:.18em}
+.atlas-map-routes{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:#dbfdff;stroke-width:3.2;stroke-linecap:round;filter:drop-shadow(0 0 4px #00c9ff) drop-shadow(0 0 9px #00a5ff)}
+.atlas-map-routes path{opacity:0;stroke-dasharray:15 110;stroke-dashoffset:15}
+@media(prefers-reduced-motion:no-preference){
+ .atlas-map-routes path{animation:atlas-route-pulse 2.15s cubic-bezier(.35,.02,.62,1) both}
+ .atlas-map-routes path:nth-child(4n+2){animation-delay:.55s}
+ .atlas-map-routes path:nth-child(4n+3){animation-delay:1.25s}
+ .atlas-map-routes path:nth-child(4n){animation-delay:2.1s}
+}
+@keyframes atlas-route-pulse{
+ 0%{opacity:0;stroke-dashoffset:15}
+ 12%,74%{opacity:1}
+ 100%{opacity:0;stroke-dashoffset:-100}
+}
+.hud{position:absolute;margin:0;font:10px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.04em;color:#9ceaff;opacity:.68;text-shadow:0 1px 5px #001421}
+.hud-left{left:3%;top:5%}.hud-right{right:3.5%;top:6%}
+.hud-bottom-left{left:3%;bottom:5%}.hud-bottom-right{right:3.5%;bottom:5%}
 .login-layout{position:relative;z-index:1;min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:clamp(24px,5vh,60px) 20px}
 .login-card{width:min(462px,100%);padding:clamp(26px,3.5vw,40px);border:1px solid rgba(91,204,244,.38);border-radius:25px;background:linear-gradient(160deg,rgba(7,35,54,.91),rgba(2,16,33,.94) 65%,rgba(6,35,53,.91));box-shadow:0 26px 90px #000a,0 0 0 1px rgba(14,185,234,.06),0 0 60px rgba(3,170,230,.13),inset 0 1px 0 rgba(147,238,255,.18);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);position:relative;overflow:hidden}
 .login-card:before{content:"";position:absolute;left:17%;right:17%;top:-2px;height:2px;background:linear-gradient(90deg,transparent,#66efff 35%,#d4fcff 50%,#66efff 65%,transparent);box-shadow:0 0 23px #00dcff}
@@ -16,6 +32,6 @@
 .signin{width:100%;min-height:53px;display:flex;justify-content:center;align-items:center;gap:12px;margin-top:24px;border-radius:10px;border:1px solid #51edfc;color:#001d30;font-size:14px;font-weight:750;letter-spacing:.025em;background:linear-gradient(180deg,#52efff,#14c3ed 55%,#079ccf);box-shadow:0 5px 22px rgba(17,196,249,.24),inset 0 1px rgba(255,255,255,.56);cursor:pointer;transition:filter .2s,transform .2s}.signin svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.signin:not(:disabled):hover{filter:brightness(1.12);transform:translateY(-1px)}.signin:focus-visible{outline:3px solid #c8f5ff;outline-offset:3px}.signin:disabled{opacity:.62;cursor:wait}
 .login-status{font-size:12px;line-height:1.5;color:#ffb8b2;background:rgba(161,37,49,.13);border:1px solid rgba(247,100,105,.32);border-radius:9px;padding:12px 14px;margin:6px 0 12px}.login-status[hidden]{display:none}
 .card-footer{margin-top:31px;text-align:center}.footer-divider{display:flex;align-items:center;gap:15px;color:#80d2ea}.footer-divider span{height:1px;flex:1;background:linear-gradient(90deg,transparent,rgba(88,198,244,.35))}.footer-divider span:last-child{transform:rotate(180deg)}.footer-divider svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.45;stroke-linejoin:round}.card-footer p{color:#9db8c8;font-size:12px;margin:12px 0 0}.card-footer .help{margin-top:8px;line-height:1.6;font-size:11px;color:#79a2b8}
-@media(max-width:800px){.hud{opacity:.25}.hud-left,.hud-right{top:2%}.atlas-map{background-size:auto 100%;opacity:.55}}
-@media(max-width:520px){.login-layout{padding:20px 14px}.login-card{border-radius:20px;padding:26px 22px}.brand-icon{width:42px;height:42px}.brand-wordmark strong{font-size:20px}.hud-bottom{display:none}.hud-left,.hud-right{display:none}.introduction{margin-bottom:25px}}
+@media(max-width:800px){.hud{display:none}.atlas-map{opacity:.55}}
+@media(max-width:520px){.login-layout{padding:20px 14px}.login-card{border-radius:20px;padding:26px 22px}.brand-icon{width:42px;height:42px}.brand-wordmark strong{font-size:20px}.introduction{margin-bottom:25px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

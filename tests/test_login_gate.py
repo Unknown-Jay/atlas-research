@@ -77,6 +77,7 @@ def test_guest_only_receives_public_signin(portal):
     assert 'class="atlas-map"' in response.text
     for asset, content_type in (('/login/app.css', 'text/css'),
                                 ('/login/app.js', 'javascript'),
+                                ('/login/network.webp', 'image/webp'),
                                 ('/login/world.svg', 'image/svg+xml')):
         asset_response = client.get(asset)
         assert asset_response.status_code == 200
