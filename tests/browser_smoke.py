@@ -197,6 +197,10 @@ async def main():
                 assert await page.locator('.atlas-evidence-ring').is_visible()
                 assert await page.locator('.atlas-side-nav .atlas-side-action').count() == 4
                 assert await page.locator("#atlasHudStatus").is_visible()
+                assert not await page.locator(".atlas-minimap canvas").is_visible()
+                display = page.get_by_role('button', name='Display', exact=True)
+                await display.click()
+                await page.get_by_role('menuitem', name='Toggle minimap').click()
                 assert await page.locator(".atlas-minimap canvas").is_visible()
                 full_count = await page.locator("#entityList button").count()
                 await page.locator("#atlasTypeFilter").select_option("Domain")
@@ -211,7 +215,11 @@ async def main():
                 await page.wait_for_timeout(350)
                 # Phase 5.4 premium UI: source-aware tabs, live analytics,
                 # and a graph layout command that actually changes positions.
-                assert await page.locator('.atlas-bottom .atlas-tile').count() == 4
+                summary = page.get_by_role('button', name='Investigation summary')
+                await summary.click()
+                assert await page.locator('.atlas-summary-table').is_visible()
+                await page.keyboard.press('Escape')
+                assert await summary.get_attribute('aria-expanded') == 'false'
                 assert await page.locator('#atlasStageProject').inner_text() == 'OSINT Network · Demo'
                 await page.locator('#entityList button').first.click()
                 await page.get_by_role('tab', name='Evidence', exact=True).click()

@@ -67,12 +67,23 @@ function select(kind,id){selected=kind?{kind,id}:null;renderUI();draw()}
 // Allow the entire spatial extent of a large imported graph to fit in the view.
 // The former .25 floor could crop most of a wide network, even when pressing Fit.
 const ATLAS_MIN_ZOOM=0.003;
-function fit(){if(!project.nodes.length){view={x:stage.w/2,y:stage.h/2,scale:1};draw();return}
- let xs=project.nodes.map(n=>n.x),ys=project.nodes.map(n=>n.y),a=Math.min(...xs),b=Math.max(...xs),c=Math.min(...ys),d=Math.max(...ys);
+function fit(){
+ const canvasBounds=canvas.getBoundingClientRect();
+ const top=atlasStage.getBoundingClientRect().bottom-canvasBounds.top+12;
+ const sheetBottom=!atlasInspector.hidden&&matchMedia('(max-width:850px)').matches
+  ?atlasInspector.getBoundingClientRect().top-canvasBounds.top:Infinity;
+ const bottom=Math.min(atlasHud.getBoundingClientRect().top-canvasBounds.top,sheetBottom)-12;
+ const drawableHeight=Math.max(1,bottom-top);
+ const centerY=top+drawableHeight/2;
+ if(!project.nodes.length){view={x:stage.w/2,y:centerY,scale:1};draw();return}
+ const xs=project.nodes.map(n=>n.x),ys=project.nodes.map(n=>n.y);
+ const a=Math.min(...xs),b=Math.max(...xs),c=Math.min(...ys),d=Math.max(...ys);
  const scale=Math.max(ATLAS_MIN_ZOOM,Math.min(1.45,
-   Math.min(Math.max(100,stage.w-180)/(b-a+150),Math.max(100,stage.h-140)/(d-c+110))));
- view={scale,x:stage.w/2-(a+b)/2*scale,y:stage.h/2-(c+d)/2*scale};draw();}
-function resize(){let rect=canvas.getBoundingClientRect(),ratio=Math.min(2,devicePixelRatio||1);stage={w:rect.width,h:rect.height};canvas.width=Math.round(rect.width*ratio);canvas.height=Math.round(rect.height*ratio);ctx.setTransform(ratio,0,0,ratio,0,0);if(view.x===0&&view.y===0)fit();else draw()}
+  Math.max(1,stage.w-32)/(b-a+150),drawableHeight/(d-c+110)));
+ view={scale,x:stage.w/2-(a+b)/2*scale,y:centerY-(c+d)/2*scale};
+ draw();
+}
+function resize(){let rect=canvas.getBoundingClientRect(),ratio=Math.min(2,devicePixelRatio||1);stage={w:rect.width,h:rect.height};canvas.width=Math.round(rect.width*ratio);canvas.height=Math.round(rect.height*ratio);ctx.setTransform(ratio,0,0,ratio,0,0);draw()}
 function roundRect(x,y,w,h,r){ctx.beginPath();ctx.roundRect(x,y,w,h,r)}
 function draw(){if(!ctx)return;ctx.clearRect(0,0,stage.w,stage.h);
 ctx.save();ctx.translate(view.x,view.y);ctx.scale(view.scale,view.scale);
@@ -822,7 +833,7 @@ const atlasStageRight=document.createElement('div');atlasStageRight.className='a
 const atlasLayout=document.createElement('select');atlasLayout.className='input atlas-stage-layout';atlasLayout.id='atlasLayout';atlasLayout.setAttribute('aria-label','Arrange graph nodes');
 for(const [value,label] of [['manual','Manual layout'],['radial','Radial layout'],['grid','Grid layout'],['hierarchy','Hierarchy layout']]){const o=document.createElement('option');o.value=value;o.textContent=label;atlasLayout.append(o)}
 atlasStageRight.append(atlasLayout);
-for(const id of ['addEntity','addEdge','fit']){const el=$(id);el.style.display='inline-flex';atlasStageRight.append(el)}
+for(const id of ['addEntity','addEdge']){const el=$(id);el.style.display='inline-flex';atlasStageRight.append(el)}
 atlasStage.append(atlasStageLeft,atlasStageRight);$('canvaswrap').append(atlasStage);
 const atlasOverview=document.createElement('section');atlasOverview.className='atlas-mini-wrapper';atlasOverview.innerHTML='<div class="atlas-mini-heading">Graph overview</div>';
 atlasOverview.append(atlasMini);atlasHealth.insertAdjacentElement('afterend',atlasOverview);
@@ -861,27 +872,71 @@ function atlasRenderInspector(){atlasEvidencePanel.replaceChildren();atlasLinksP
  atlasSwitchTab(atlasActiveTab);
 }
 
-// Bottom analytics: sourced exclusively from the current project graph/history.
-const atlasBottom=document.createElement('section');atlasBottom.className='atlas-bottom';atlasBottom.setAttribute('aria-label','Investigation analytics');
-function atlasTile(title){const tile=document.createElement('div');tile.className='atlas-tile';tile.innerHTML=`<div class="atlas-tile-head">${title}</div><div class="atlas-tile-body"></div>`;atlasBottom.append(tile);return tile.lastElementChild}
-const atlasOverviewBody=atlasTile('Investigation overview');const atlasTypesBody=atlasTile('Entity breakdown');const atlasConfidenceBody=atlasTile('Relationship confidence');const atlasHistoryBody=atlasTile('Research activity');
-document.querySelector('.app').append(atlasBottom);
-function atlasKv(root,label,value){const line=document.createElement('div');line.className='atlas-kv';const s=document.createElement('span');s.textContent=label;const b=document.createElement('b');b.textContent=String(value);line.append(s,b);root.append(line)}
-const atlasTypeColors=['#4bd3df','#7897d0','#aa83d4','#dc96c9','#5f768e','#5db8a9'];
+// Investigation analytics use the existing graph and research history.
+const atlasSummaryButton=make('button','button','Investigation summary');
+atlasSummaryButton.type='button';
+atlasSummaryButton.setAttribute('aria-controls','atlasInvestigationSummary');
+atlasSummaryButton.setAttribute('aria-expanded','false');
+const atlasSummary=make('section','atlas-investigation-summary');
+atlasSummary.id='atlasInvestigationSummary';
+atlasSummary.setAttribute('aria-label','Investigation summary');
+atlasSummary.hidden=true;
+const atlasSummarySection=make('select','input');
+atlasSummarySection.setAttribute('aria-label','Summary section');
+for(const label of ['Overview','Entity breakdown','Relationship confidence','Research activity']){
+ atlasSummarySection.add(new Option(label));
+}
+const atlasSummaryBody=make('div','atlas-summary-body');
+atlasSummary.append(atlasSummarySection,atlasSummaryBody);
+atlasHud.append(atlasSummary);
+atlasHud.prepend(atlasSummaryButton);
+function atlasToggleSummary(open){
+ atlasSummary.hidden=!open;
+ atlasSummaryButton.setAttribute('aria-expanded',String(open));
+ if(open){atlasRenderBottom();atlasSummarySection.focus({preventScroll:true})}
+ else atlasSummaryButton.focus({preventScroll:true});
+}
+atlasSummaryButton.onclick=()=>atlasToggleSummary(atlasSummary.hidden);
+atlasSummarySection.onchange=()=>atlasRenderBottom();
+function atlasSummaryTable(headers,rows){
+ const table=make('table','atlas-summary-table');
+ const header=table.createTHead().insertRow();
+ for(const title of headers){const cell=make('th','',title);cell.scope='col';header.append(cell)}
+ const body=table.createTBody();
+ for(const values of rows){
+  const row=body.insertRow();
+  for(const value of values)row.insertCell().append(value);
+ }
+ atlasSummaryBody.append(table);
+}
 function atlasRenderBottom(){
- atlasOverviewBody.replaceChildren();atlasTypesBody.replaceChildren();atlasConfidenceBody.replaceChildren();atlasHistoryBody.replaceChildren();
- const nodes=project.nodes||[],edges=project.edges||[],sourced=edges.filter(e=>String(e.citation||'').trim()||String(e.url||'').trim()).length;
- atlasKv(atlasOverviewBody,'Entities',nodes.length);atlasKv(atlasOverviewBody,'Relationships',edges.length);atlasKv(atlasOverviewBody,'Sourced relationships',sourced);atlasKv(atlasOverviewBody,'Coverage',edges.length?`${Math.round(sourced*100/edges.length)}%`:'—');
- const groups=Object.entries(TYPES).map(([type])=>[type,nodes.filter(n=>n.type===type).length]).filter(([,num])=>num>0).sort((a,b)=>b[1]-a[1]);
- const top=groups.slice(0,4),rest=groups.slice(4).reduce((sum,v)=>sum+v[1],0);if(rest)top.push(['Other',rest]);
- const typeGrid=document.createElement('div');typeGrid.className='atlas-type-grid';const donut=document.createElement('div');donut.className='atlas-donut';const total=nodes.length;
- const donutLabel=document.createElement('div');donutLabel.className='atlas-donut-label';donutLabel.textContent=String(total);const unit=document.createElement('small');unit.textContent='entities';donutLabel.append(unit);donut.append(donutLabel);
- let cursor=0;const segments=[];for(const [i,entry] of top.entries()){const share=total?entry[1]*100/total:0;segments.push(`${atlasTypeColors[i]} ${cursor}% ${cursor+share}%`);cursor+=share}
- donut.style.background=segments.length?`conic-gradient(${segments.join(', ')})`:'#28394e';typeGrid.append(donut);
- const legend=document.createElement('div');legend.className='atlas-legend';for(const [i,[name,count]] of top.entries()){const row=document.createElement('div');row.className='atlas-legend-row';const swatch=document.createElement('span');swatch.style.width='8px';swatch.style.height='8px';swatch.style.background=atlasTypeColors[i];const t=document.createElement('span');t.textContent=name;const num=document.createElement('span');num.textContent=`${count}`;row.append(swatch,t,num);legend.append(row)}
- if(!top.length)legend.append(make('span','atlas-empty','No entities yet'));typeGrid.append(legend);atlasTypesBody.append(typeGrid);
- const conf={Documented:0,Probable:0,Unverified:0};for(const edge of edges){if(Object.hasOwn(conf,edge.confidence))conf[edge.confidence]++}
- for(const [kind,count] of Object.entries(conf)){const row=document.createElement('div');row.className='atlas-confidence-row';const name=document.createElement('span');name.textContent=kind;const track=document.createElement('div');track.className='atlas-confidence-bar';const bar=document.createElement('div');bar.style.width=edges.length?`${count*100/edges.length}%`:'0%';track.append(bar);const num=document.createElement('strong');num.textContent=edges.length?`${Math.round(count*100/edges.length)}%`:'—';row.append(name,track,num);atlasConfidenceBody.append(row)}
+ if(atlasSummary.hidden)return;
+ atlasSummaryBody.replaceChildren();
+ const nodes=project.nodes||[],edges=project.edges||[];
+ const share=(count,total)=>total?Math.round(count*100/total)+'%':'—';
+ const section=atlasSummarySection.value;
+ if(section==='Overview'){
+  const sourced=edges.filter(e=>String(e.citation||'').trim()||String(e.url||'').trim()).length;
+  atlasSummaryTable(['Metric','Value'],[
+   ['Entities',String(nodes.length)],['Relationships',String(edges.length)],
+   ['Sourced relationships',String(sourced)],['Evidence coverage',share(sourced,edges.length)]]);
+  return;
+ }
+ if(section==='Entity breakdown'){
+  const counts=new Map();
+  for(const node of nodes)counts.set(node.type,(counts.get(node.type)||0)+1);
+  atlasSummaryTable(['Entity type','Count','Share'],[...counts]
+   .sort((a,b)=>b[1]-a[1]).map(([type,count])=>[type,String(count),share(count,nodes.length)]));
+  return;
+ }
+ if(section==='Relationship confidence'){
+  const counts={Documented:0,Probable:0,Unverified:0};
+  for(const edge of edges)if(Object.hasOwn(counts,edge.confidence))counts[edge.confidence]++;
+  atlasSummaryTable(['Confidence','Count','Share','Line'],Object.entries(counts).map(([kind,count])=>
+   [kind,String(count),share(count,edges.length),make('span','hud-dash '+kind.toLowerCase())]));
+  return;
+ }
+ const atlasHistoryBody=atlasSummaryBody;
  const history=(project.history||[]).slice(-3).reverse();
  if(!history.length)atlasHistoryBody.append(make('div','atlas-empty','No recorded transform imports. Run a research transform to populate this activity log.'));
  for(const entry of history){const row=document.createElement('div');row.className='atlas-history-row';const marker=document.createElement('span');marker.className='atlas-history-marker';const info=document.createElement('div');const title=document.createElement('div');title.textContent=`${entry.provider||'Research transform'} · ${entry.count||0} imported`;const subtitle=document.createElement('span');subtitle.className='atlas-history-date';const parsed=new Date(entry.at||'');subtitle.textContent=`${entry.subject||'Unknown subject'}${Number.isNaN(parsed.getTime())?'':' · '+parsed.toLocaleDateString()}`;info.append(title,subtitle);row.append(marker,info);atlasHistoryBody.append(row)}
@@ -941,10 +996,6 @@ for(const child of [...atlasSidebar.children])if(child!==atlasOverview)atlasSide
 const atlasGraphTypeLabel=document.createElement('span');atlasGraphTypeLabel.className='atlas-toolbar-label';atlasGraphTypeLabel.textContent='◇ Network';atlasStageLeft.insertAdjacentElement('afterbegin',atlasGraphTypeLabel);
 const atlasDisplayMode=atlasStageRight.querySelector('#atlasLayout');for(const opt of atlasDisplayMode.options){if(opt.value==='manual')opt.textContent='Layout: Manual';else opt.textContent='Layout: '+opt.textContent.replace(' layout','')}
 // Update the network stage controls; the underlying actions remain the original app handlers.
-const atlasStageZoomOut=document.createElement('button');atlasStageZoomOut.type='button';atlasStageZoomOut.className='button';atlasStageZoomOut.textContent='−';atlasStageZoomOut.title='Zoom out';atlasStageZoomOut.onclick=()=>zoom(.84);
-const atlasStageZoomIn=document.createElement('button');atlasStageZoomIn.type='button';atlasStageZoomIn.className='button';atlasStageZoomIn.textContent='+';atlasStageZoomIn.title='Zoom in';atlasStageZoomIn.onclick=()=>zoom(1.2);
-atlasStageRight.prepend(atlasStageZoomOut,atlasStageZoomIn);
-
 const atlasHero=document.createElement('section');atlasHero.className='atlas-inspector-hero';
 atlasHero.innerHTML='<div id="atlasHeroIcon" class="atlas-hero-icon">◇</div><div><div id="atlasHeroName" class="atlas-hero-label">Select an entity</div><div id="atlasHeroType" class="atlas-hero-type">Investigate the network</div></div>';
 atlasInspectorTabs.insertAdjacentElement('beforebegin',atlasHero);
@@ -1048,7 +1099,8 @@ function opsPruneSelection(){
 }
 function opsSyncSelection(){
  opsPruneSelection();
- opsCount.textContent=`${opsSelected.size} selected`;
+ if(opsSelected.size===1&&!selected)select('node',opsSelected.values().next().value);
+ atlasSyncDrawer();
  opsMarqueeButton.classList.toggle('active',opsMarquee);
  opsMarqueeButton.setAttribute('aria-pressed',String(opsMarquee));
  draw();
@@ -1091,8 +1143,8 @@ const opsControls=document.createElement('div');opsControls.className='atlas-gro
 function opsControl(text,tip,cb){const b=document.createElement('button');b.type='button';b.textContent=text;b.title=tip;b.onclick=cb;opsControls.append(b);return b}
 const opsMarqueeButton=opsControl('▧ Select area','Click, then drag a rectangle on the graph (G)',()=>{opsMarquee=!opsMarquee;opsSyncSelection()});
 opsControl('Select all','Select all nodes',()=>opsSetSelection(project.nodes.map(n=>n.id)));
-opsControl('Neighbors','Select the current entity and its neighbors',opsSelectNeighbors);
-opsControl('Clear','Clear selected nodes',opsClearSelection);
+const atlasNeighborsButton=opsControl('Neighbors','Select the current entity and its neighbors',opsSelectNeighbors);
+const atlasClearButton=opsControl('Clear','Clear selected nodes',opsClearSelection);
 const opsCount=document.createElement('span');opsCount.className='atlas-group-count';opsCount.textContent='0 selected';opsControls.append(opsCount);
 $('canvaswrap').append(opsControls);
 const opsOldDraw=draw;
@@ -1200,7 +1252,7 @@ function opsMenu(name,items){
  wrap.append(button,popup);opsMenubar.append(wrap);
  const menu={button,popup,wrap};opsMenuRefs.push(menu);return menu;
 }
-document.addEventListener('pointerdown',ev=>{if(!opsMenubar.contains(ev.target))opsCloseMenus()},true);
+document.addEventListener('pointerdown',ev=>{if(!opsMenubar.contains(ev.target)&&!ev.target.closest('.atlas-graph-display-trigger'))opsCloseMenus()},true);
 function opsRunSelectedTransform(provider){
  const n=selected?.kind==='node'?project.nodes.find(x=>x.id===selected.id):null;
  if(!n){toast('Select a graph entity first');return}
@@ -1241,8 +1293,12 @@ function opsMenuInit(){
   ['Command palette',atlasOpenCommands,'⌘K'],['Close command center',opsCloseConsole,'Esc'],null,['API documentation',()=>window.open('/docs','_blank','noopener,noreferrer'),'']
  ]);
  opsMenu('Display',[
-  ['Toggle minimap',()=>{atlasOverview.hidden=!atlasOverview.hidden;toast(atlasOverview.hidden?'Minimap hidden':'Minimap shown')},''],
-  ['Toggle analytics',()=>{document.body.classList.toggle('atlas-stats-hidden');resize();draw()},''],
+  ['Adaptive detail',()=>{atlasPerfMode.value='auto';atlasPerfMode.onchange();toast('Adaptive detail enabled')},''],
+  ['Detailed rendering',()=>{atlasPerfMode.value='detail';atlasPerfMode.onchange();toast('Detailed rendering enabled')},''],
+  ['Overview rendering',()=>{atlasPerfMode.value='performance';atlasPerfMode.onchange();toast('Overview rendering enabled')},''],
+  ['Focus selection',()=>{toast(atlasToggleFocusSelection()?'Focus selection on':'Focus selection off')},''],
+  ['Toggle minimap',()=>{atlasOverview.hidden=!atlasOverview.hidden;draw();toast(atlasOverview.hidden?'Minimap hidden':'Minimap shown')},''],
+  ['Investigation summary',()=>atlasToggleSummary(atlasSummary.hidden),''],
   ['Toggle graph halos',()=>atlasToggleGraphHalos(),'']
  ]);
  opsMenu('Help',[['Keyboard shortcuts',()=>{opsShortcuts.hidden=false},''],['Console help',()=>{opsOpenConsole('float');void opsExecute('help')},''],['About Atlas',()=>toast('Atlas Research · Operations Console · v0.11'),'']]);
@@ -1337,9 +1393,12 @@ document.addEventListener('keydown',ev=>{
  if(ev.target?.closest?.('.atlas-case-chooser, .atlas-scenario-workspace'))return;
  if((ev.ctrlKey||ev.metaKey)&&ev.key==='`'){ev.preventDefault();ev.stopImmediatePropagation();opsConsole.hidden?opsOpenConsole('dock'):opsCloseConsole();return}
  if(ev.key==='Escape'){
+  if(ev.target?.closest?.('dialog, .modalback, [role=dialog]'))return;
   if(!opsShortcuts.hidden){ev.preventDefault();ev.stopImmediatePropagation();opsShortcuts.hidden=true;return}
   if(!opsConsole.hidden){ev.preventDefault();ev.stopImmediatePropagation();opsCloseConsole();return}
   if(opsMenuRefs.some(x=>!x.popup.hidden)){ev.preventDefault();ev.stopImmediatePropagation();opsCloseMenus(true);return}
+  if(!atlasSummary.hidden&&atlasWorkspace.contains(ev.target)){ev.preventDefault();ev.stopImmediatePropagation();atlasToggleSummary(false);return}
+  if(!atlasInspector.hidden&&atlasWorkspace.contains(ev.target)){ev.preventDefault();ev.stopImmediatePropagation();atlasCloseDrawer();return}
   if(opsSelected.size){ev.preventDefault();ev.stopImmediatePropagation();opsClearSelection();return}
  }
  const target=ev.target;if(target?.matches?.('input, textarea, select, [contenteditable]')||ev.ctrlKey||ev.metaKey||ev.altKey)return;
@@ -2765,7 +2824,8 @@ function syncAccountMenu(){
 }
 syncAccountMenu();
 atlasCommands.push({name:'Change case…',help:'Open a saved investigation',action:()=>openCaseChooser()});
-opsControls.append(caseButton('Delete selected',()=>void caseDeleteSelected(),'danger'));
+const atlasDeleteSelected=caseButton('Delete selected',()=>void caseDeleteSelected(),'danger');
+opsControls.append(atlasDeleteSelected);
 const caseOldExecute=opsExecute;
 opsExecute=async function(raw){const args=opsTokens(String(raw||'').trim());const first=(args[0]||'').toLowerCase();if(first!=='case'&&!(first==='graph'&&args[1]==='delete'))return caseOldExecute(raw);
  opsPrint('atlas > '+raw,'prompt');const sub=(args[1]||'').toLowerCase();
@@ -4165,6 +4225,123 @@ opsMenu('Scenarios', [['Conflict scenario workbench',()=>void atlasScenarioOpen(
 
 // END Atlas v0.35.5 scenario workbench
 
+const atlasWorkspace=$('canvaswrap').closest('.workspace');
+atlasWorkspace.classList.add('atlas-graph-first');
+atlasInspector.id='atlasSelectionDrawer';
+atlasInspector.setAttribute('aria-label','Selection inspector');
+const atlasInspectSelection=make('button','button','Inspect selection');
+atlasInspectSelection.type='button';
+atlasInspectSelection.setAttribute('aria-controls',atlasInspector.id);
+atlasHud.append(atlasInspectSelection);
+const atlasDrawerClose=make('button','button','Close inspector');
+atlasDrawerClose.type='button';
+const atlasDrawerList=make('div','atlas-drawer-list');
+atlasInspector.prepend(atlasDrawerClose,atlasDrawerList);
+let atlasDrawerSignature='',atlasDrawerDismissed=false,atlasDrawerCase=null;
+function atlasCloseDrawer(){
+ atlasDrawerDismissed=true;
+ atlasSyncDrawer();
+ atlasInspectSelection.focus({preventScroll:true});
+}
+atlasDrawerClose.onclick=atlasCloseDrawer;
+atlasInspectSelection.onclick=()=>{
+ atlasDrawerDismissed=false;
+ atlasSyncDrawer();
+ atlasDrawerClose.focus({preventScroll:true});
+};
+function atlasDrawerEdgeCenter(edge){
+ const a=project.nodes.find(node=>node.id===edge.source);
+ const b=project.nodes.find(node=>node.id===edge.target);
+ return a&&b?{x:(a.x+b.x)/2,y:(a.y+b.y)/2}:null;
+}
+function atlasSyncDrawer(){
+ opsPruneSelection();
+ opsCount.textContent=`${opsSelected.size} selected`;
+ const group=project.nodes.filter(node=>opsSelected.has(node.id));
+ const item=selected&&(selected.kind==='node'?project.nodes:project.edges).find(row=>row.id===selected.id);
+ const signature=JSON.stringify([group.map(node=>node.id),group.length>1?null:item?.id,group.length>1?null:selected?.kind]);
+ const newCase=atlasDrawerCase!==activeProjectId;
+ const newSelection=signature!==atlasDrawerSignature;
+ if(newCase||newSelection)atlasDrawerDismissed=false;
+ if(newCase){atlasDrawerCase=activeProjectId;atlasSummary.hidden=true;atlasSummaryButton.setAttribute('aria-expanded','false')}
+ atlasDrawerSignature=signature;
+ const wasHidden=atlasInspector.hidden;
+ const available=Boolean(item||group.length);
+ atlasNeighborsButton.hidden=selected?.kind!=='node';
+ atlasClearButton.hidden=opsSelected.size===0&&!atlasPerfPinnedFocus&&!item;
+ atlasDeleteSelected.hidden=opsSelected.size===0&&selected?.kind!=='node';
+ atlasInspector.hidden=!available||atlasDrawerDismissed;
+ atlasWorkspace.classList.toggle('atlas-drawer-open',!atlasInspector.hidden);
+ atlasInspectSelection.hidden=!available||!atlasDrawerDismissed;
+ atlasInspectSelection.setAttribute('aria-expanded',String(!atlasInspector.hidden));
+ if(wasHidden&&!atlasInspector.hidden&&newSelection&&item){
+  const center=selected.kind==='node'?item:atlasDrawerEdgeCenter(item);
+  if(center){
+   const bounds=canvas.getBoundingClientRect();
+   const right=Math.max(36,bounds.width-36);
+   const bottom=matchMedia('(max-width:850px)').matches
+    ?Math.min(bounds.height-55,atlasInspector.getBoundingClientRect().top-bounds.top-30):bounds.height-55;
+   const x=center.x*view.scale+view.x,y=center.y*view.scale+view.y;
+   view.x+=Math.max(36,Math.min(right,x))-x;
+   if(bottom>80)view.y+=Math.max(80,Math.min(bottom,y))-y;
+  }
+ }
+ atlasDrawerList.hidden=group.length<2;
+ atlasHero.hidden=atlasInspectorTabs.hidden=atlasRightCoverage.hidden=atlasRelatedActions.hidden=!item;
+ if(!item)atlasResearchTools.hidden=true;
+ if(group.length<2)return;
+ const existing=[...atlasDrawerList.querySelectorAll('button')];
+ const labels=group.map(node=>node.label+' · '+node.type);
+ if(existing.length!==group.length||existing.some((button,i)=>button.dataset.id!==group[i].id||button.textContent!==labels[i])){
+  atlasDrawerList.replaceChildren(make('strong','',group.length+' selected'));
+  for(const [i,node] of group.entries()){
+   const button=make('button','button',labels[i]);
+   button.type='button';button.dataset.id=node.id;
+   button.onclick=()=>select('node',node.id);
+   atlasDrawerList.append(button);
+  }
+ }
+ for(const button of atlasDrawerList.querySelectorAll('button')){
+  button.setAttribute('aria-pressed',String(selected?.kind==='node'&&button.dataset.id===selected.id));
+ }
+}
+const atlasGraphFirstRender=renderUI;
+renderUI=function(){atlasGraphFirstRender();atlasSyncDrawer()};
+// Reparent existing controls so handlers, shortcuts, and confirmations are shared.
+atlasStageRight.prepend(opsControls);
+atlasStageRight.append(intelLaunch);
+$('zoomfit').setAttribute('aria-label','Fit graph');
+$('fit').hidden=true;
+atlasOverview.hidden=true;
+const atlasDisplayMenu=opsMenuRefs.find(ref=>ref.button.textContent==='Display');
+const atlasDisplayButton=make('button','button atlas-graph-display-trigger','Display');
+atlasDisplayButton.type='button';
+atlasDisplayButton.setAttribute('aria-label','Graph display');
+atlasDisplayButton.setAttribute('aria-haspopup','menu');
+atlasDisplayButton.setAttribute('aria-expanded','false');
+atlasDisplayButton.onclick=()=>{
+ const open=atlasDisplayMenu.popup.hidden;
+ opsCloseMenus();
+ if(!open)return;
+ const rect=atlasDisplayButton.getBoundingClientRect();
+ atlasDisplayMenu.popup.style.setProperty('--atlas-display-x',Math.max(4,Math.min(rect.left,innerWidth-220))+'px');
+ atlasDisplayMenu.popup.style.setProperty('--atlas-display-y',rect.bottom+'px');
+ atlasDisplayMenu.popup.classList.add('atlas-toolbar-display');
+ atlasDisplayMenu.popup.hidden=false;
+ atlasDisplayMenu.button.setAttribute('aria-expanded','true');
+ atlasDisplayButton.setAttribute('aria-expanded','true');
+ atlasDisplayMenu.popup.querySelector('[role=menuitem]')?.focus();
+};
+atlasStageRight.append(atlasDisplayButton);
+new MutationObserver(()=>{
+ if(atlasDisplayMenu.popup.hidden){
+  const wasOpen=atlasDisplayButton.getAttribute('aria-expanded')==='true';
+  atlasDisplayMenu.popup.classList.remove('atlas-toolbar-display');
+  atlasDisplayButton.setAttribute('aria-expanded','false');
+  if(wasOpen&&(document.activeElement===document.body||document.activeElement===atlasDisplayMenu.button))atlasDisplayButton.focus();
+ }
+}).observe(atlasDisplayMenu.popup,{attributes:true,attributeFilter:['hidden']});
+atlasHud.append(document.querySelector('.zoomtools'));
 void initializeBackend();
 
 new ResizeObserver(resize).observe($('canvaswrap'));renderUI();setTimeout(()=>{resize();fit()},20);
