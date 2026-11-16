@@ -29,7 +29,9 @@ def test_zoom_floor_and_persistent_focus_are_present_in_maintained_sources():
     assert "!g.additive&&selected&&!atlasPerfSettings.focus" in js
     assert 'atlasPerfPinnedFocus=null;' in js
     assert 'atlasPerfPinnedFocus' in perf
-    assert 'atlasPerfFocusCheck.onchange' in perf
+    assert 'function atlasToggleFocusSelection()' in perf
+    assert 'atlasPerfSettings.focus=!atlasPerfSettings.focus' in perf
+    assert "['Focus selection',()=>{toast(atlasToggleFocusSelection()" in js
     assert 'projectPicker.hidden=true' in js
     assert 'labelHit' in perf and 'circleHit' in perf
 
