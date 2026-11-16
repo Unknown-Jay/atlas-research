@@ -40,6 +40,7 @@ async def main():
             try:
                 with TestClient(app) as client:
                     headers={'Authorization':'Bearer '+token}
+                    other=client.post('/api/projects',headers=headers,json={'title':'Other synthetic case'}).json()['id']
                     pid=client.post('/api/projects',headers=headers,json={'title':'Iran–Israel–US Cyber Conflict'}).json()['id']
                     existing=client.get(f'/api/projects/{pid}',headers=headers).json()
                     existing['nodes']=[
@@ -68,13 +69,20 @@ async def main():
                             await page.expose_function('atlasBridgeFetch',bridge)
                             shim='<script>window.fetch=async(p,o={})=>{let x=await atlasBridgeFetch(p,o);return {ok:x.status<400,status:x.status,json:async()=>x.body}}</script>'
                             html=(ROOT/'app/static/index.html').read_text().replace('<head>','<head>'+shim,1)
+                            baseline_html = os.getenv('ATLAS_GRAPH_BASELINE_HTML')
+                            baseline_box = None
+                            if baseline_html:
+                                await page.set_content(Path(baseline_html).read_text().replace('<head>','<head>'+shim,1),wait_until='load')
+                                await page.wait_for_function("window.atlasGraphPerformance?.stats().frames > 0")
+                                baseline_box = await page.locator('#graph').bounding_box()
+                                await page.goto('about:blank')
                             await page.set_content(html,wait_until='load')
                             await page.locator('#atlasTokenField').fill(token)
                             await page.locator('#atlasConnect').click()
                             await page.wait_for_function("() => document.querySelector('#syncState')?.textContent.includes('Saved to database') && document.querySelector('#atlasPerfCounts') && document.querySelector('#projectTitle')?.textContent===document.querySelector('#serverProjects')?.selectedOptions[0]?.textContent && window.atlasGraphPerformance?.stats().frames>0")
                             counts = page.locator('#atlasPerfCounts')
                             counts_visible = await counts.is_visible()
-                            assert counts_visible == (width > 1350), width
+                            assert counts_visible, width
                             display = page.get_by_role('button', name='Display', exact=True)
                             await display.click()
                             await page.get_by_role('menuitem', name='Toggle graph halos').click()
@@ -85,8 +93,7 @@ async def main():
                             assert await counts.is_visible() == counts_visible, width
                             print('READY',width, flush=True)
                             # Geometry checks: no collision among graph controls.
-                            boxes=await page.evaluate('''() => Object.fromEntries(['.atlas-intel-trigger','.atlas-perf-toolbar','.atlas-group-controls','#serverProjects','#syncState','#atlasTypeFilter','#atlasEntityTypesHeading'].map(s=>{let b=document.querySelector(s).getBoundingClientRect();return [s,{x:b.left,y:b.top,w:b.width,h:b.height}]}))''')
-                            assert not overlaps(boxes['.atlas-intel-trigger'], boxes['.atlas-perf-toolbar']),('Analysis/performance overlap',width,boxes)
+                            boxes=await page.evaluate('''() => Object.fromEntries(['.atlas-intel-trigger','.atlas-group-controls','#serverProjects','#syncState','#atlasTypeFilter','#atlasEntityTypesHeading'].map(s=>{let b=document.querySelector(s).getBoundingClientRect();return [s,{x:b.left,y:b.top,w:b.width,h:b.height}]}))''')
                             assert not overlaps(boxes['.atlas-intel-trigger'], boxes['.atlas-group-controls']),('Analysis/selection overlap',width,boxes)
                             assert boxes['#atlasTypeFilter']['y']+boxes['#atlasTypeFilter']['h']+8<=boxes['#atlasEntityTypesHeading']['y'],('Entity types overlap',width,boxes)
                             rail=await page.locator('.atlas-sidebar-scroll').evaluate("el => ({scrollWidth:el.scrollWidth,clientWidth:el.clientWidth})")
@@ -97,11 +104,50 @@ async def main():
                             title=await page.locator('#projectTitle').text_content()
                             assert title==await page.locator('#serverProjects').evaluate('(el)=>el.selectedOptions[0]?.textContent'),('Project title truncated',width,title)
                             if width==1440: assert title=='Iran–Israel–US Cyber Conflict'
+                            drawer = page.locator('#atlasSelectionDrawer')
+                            assert not await drawer.is_visible()
+                            graph_before = await page.locator('#graph').bounding_box()
+                            print('CANVAS', width, graph_before, flush=True)
+                            if baseline_box:
+                                print('CANVAS DELTA', width,
+                                      graph_before['width']-baseline_box['width'],
+                                      graph_before['height']-baseline_box['height'], flush=True)
+                            if width == 1440:
+                                await page.locator('.atlas-group-controls').get_by_role('button', name='Select all').click()
+                                items = drawer.locator('.atlas-drawer-list button')
+                                assert await items.count() == 3
+                                camera = await page.evaluate('window.atlasGraphPerformance.camera()')
+                                await items.nth(1).click()
+                                assert await items.nth(1).get_attribute('aria-pressed') == 'true'
+                                await page.keyboard.press('Escape')
+                                reopen = page.get_by_role('button', name='Inspect selection')
+                                assert await reopen.evaluate('(button) => button === document.activeElement')
+                                await reopen.press('Enter')
+                                assert await drawer.is_visible()
+                                assert await items.count() == 3
+                                assert await items.nth(1).get_attribute('aria-pressed') == 'true'
+                                assert await page.evaluate('window.atlasGraphPerformance.camera()') == camera
+                                summary = page.get_by_role('button', name='Investigation summary')
+                                await summary.click()
+                                for section in ('Overview','Entity breakdown','Relationship confidence','Research activity'):
+                                    await page.get_by_role('combobox', name='Summary section').select_option(section)
+                                    assert await page.locator('.atlas-summary-body').inner_text()
+                                await page.keyboard.press('Escape')
+                                assert await summary.evaluate('(button) => button === document.activeElement')
+                                assert await page.evaluate('window.atlasGraphPerformance.camera()') == camera
+                                await page.locator('.atlas-group-controls').get_by_role('button', name='Clear').click()
+                                assert not await drawer.is_visible()
+                                await page.locator('#entityList button').filter(has_text='Northwind Test').click()
+                                await drawer.get_by_role('tab', name='Connections', exact=True).click()
+                                await drawer.locator('#atlasInspectorConnections .relation').first.click()
+                                assert 'Relationship' in await drawer.locator('#atlasHeroType').inner_text()
+                                await page.locator('.atlas-group-controls').get_by_role('button', name='Clear').click()
                             # Focus must survive blank clicks and panning, exiting only on explicit controls.
                             if width==1440:
                                 await page.wait_for_function("() => document.querySelector('#syncState')?.textContent.includes('Saved to database')")
                                 await page.evaluate("() => document.querySelector('.entitybutton')?.click()")
-                                await page.locator('#atlasPerfFocus').check()
+                                await display.click()
+                                await page.get_by_role('menuitem', name='Focus selection').click()
                                 await page.wait_for_function("() => document.querySelector('#atlasPerfCounts')?.textContent.includes('neighbor focus')", timeout=5000)
                                 cv=await page.locator('#graph').bounding_box()
                                 blank_x=cv['x']+cv['width']-65
@@ -124,22 +170,54 @@ async def main():
                                 await page.evaluate("() => document.querySelector('.entitybutton')?.click()")
                                 await page.wait_for_function("() => document.querySelector('#atlasPerfCounts')?.textContent.includes('neighbor focus')")
                                 # Unchecking Focus is the second explicit way to end focus.
-                                await page.locator('#atlasPerfFocus').uncheck()
+                                await display.click()
+                                await page.get_by_role('menuitem', name='Focus selection').click()
                                 await page.wait_for_function("() => !document.querySelector('#atlasPerfCounts')?.textContent.includes('neighbor focus')",timeout=5000)
-                                await page.locator('#atlasPerfFocus').check()
+                                await display.click()
+                                await page.get_by_role('menuitem', name='Focus selection').click()
                                 await page.wait_for_function("() => document.querySelector('#atlasPerfCounts')?.textContent.includes('neighbor focus')",timeout=5000)
-                                await page.evaluate("() => {document.querySelector('.atlas-sidebar-scroll').scrollTop=0;document.querySelector('#fit').click()}")
+                                await page.evaluate("() => {document.querySelector('.atlas-sidebar-scroll').scrollTop=0;document.querySelector('#zoomfit').click()}")
                                 await page.wait_for_timeout(250)
                                 await page.screenshot(path=str(screenshot_target('Atlas_v0_23_2_usability_preview.png')),full_page=True)
                                 # Zoom-out button should go well below the old 25% limit.
                                 for _ in range(15):
-                                    await page.locator('.atlas-stage-right button[title="Zoom out"]').click()
+                                    await page.get_by_role('button', name='Zoom out', exact=True).click()
                                 await page.wait_for_timeout(150)
                                 hud=await page.locator('#atlasHudStatus').text_content()
                                 percentage=int(hud.split('% ZOOM')[0].split('·')[-1].strip())
                                 assert percentage<25,hud
-                                # Import an extremely wide graph: Fit must show both endpoints.
+                                await page.locator('.atlas-group-controls').get_by_role('button', name='Select all').click()
+                                await page.get_by_role('button', name='Investigation summary').click()
+                                await page.get_by_role('button', name='Case', exact=True).click()
+                                await page.get_by_role('menuitem', name='Change case…').click()
+                                chooser = page.get_by_role('dialog', name='Change case')
+                                await chooser.get_by_label('Available cases').select_option(other)
+                                await chooser.get_by_role('button', name='Open selected case').click()
+                                await chooser.wait_for(state='hidden')
+                                assert not await drawer.is_visible()
+                                assert not await page.locator('#atlasInvestigationSummary').is_visible()
+                                assert await page.locator('.atlas-group-count').inner_text() == '0 selected'
                                 import json
+                                fixture = {
+                                    'title': 'Synthetic overview',
+                                    'nodes': [
+                                        {'id': f'n{i}', 'type': 'Organization', 'label': f'Entity {i}',
+                                         'x': (i % 10) * 170, 'y': (i // 10) * 135}
+                                        for i in range(80)
+                                    ],
+                                    'edges': [
+                                        {'id': f'e{i}', 'source': f'n{i % 80}', 'target': f'n{(i + 11) % 80}',
+                                         'confidence': ('Documented', 'Probable', 'Unverified')[i % 3]}
+                                        for i in range(84)
+                                    ],
+                                }
+                                await page.locator('#importFile').set_input_files({
+                                    'name':'overview.json', 'mimeType':'application/json',
+                                    'buffer':json.dumps(fixture).encode(),
+                                })
+                                await page.wait_for_function("window.atlasGraphPerformance.stats().totalEdges===84")
+                                assert '80 entities · 84 relationships' in await page.locator('#atlasHudStatus').inner_text()
+                                # Import an extremely wide graph: Fit must show both endpoints.
                                 wide={'title':'Wide synthetic data','nodes':[{'id':'x','type':'Place','label':'West','x':-45000,'y':-24000},
                                   {'id':'y','type':'Place','label':'East','x':45000,'y':24000}], 'edges':[]}
                                 await page.locator('#importFile').set_input_files({'name':'wide.json','mimeType':'application/json','buffer':json.dumps(wide).encode()})

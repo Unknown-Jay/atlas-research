@@ -146,19 +146,19 @@ function atlasPerfDrawFrame(){const frameStarted=performance.now();atlasPerfFram
  }
  for(const [key,segments] of edgeGroups){
   const [kind,emphasis]=key.split(':');
-  if(!atlasPerfSettings.halos||(!idle&&emphasis==='base'))continue;
-  ctx.setLineDash(kind==='Unverified'?[5/scale,5/scale]:[]);
+  if(!atlasPerfSettings.halos||emphasis==='base')continue;
+  ctx.setLineDash(kind==='Unverified'?[2/scale,4/scale]:kind==='Probable'?[8/scale,4/scale]:[]);
   ctx.strokeStyle='#77c5ff';
-  ctx.globalAlpha=emphasis==='selected'?.35:emphasis==='hover'?.26:.13;
-  ctx.lineWidth=(emphasis==='base'?3.5:6)/scale;
+  ctx.globalAlpha=emphasis==='selected'?.30:.22;
+  ctx.lineWidth=5/scale;
   atlasStrokeEdges(ctx,segments);
  }
  for(const emphasis of ['base','hover','selected']){
   for(const kind of Object.keys(atlasEdgeColors)){
    const segments=edgeGroups.get(kind+':'+emphasis);
    if(!segments)continue;
-   ctx.setLineDash(kind==='Unverified'?[5/scale,5/scale]:[]);
-   ctx.lineWidth=(emphasis==='selected'?2.6:emphasis==='hover'?2:1.35)/scale;
+   ctx.setLineDash(kind==='Unverified'?[2/scale,4/scale]:kind==='Probable'?[8/scale,4/scale]:[]);
+   ctx.lineWidth=(emphasis==='selected'?2.6:emphasis==='hover'?2.2:1.55)/scale;
    ctx.globalAlpha=emphasis==='base'?(detail==='dots'?.68:.82):1;
    ctx.strokeStyle=emphasis==='selected'?'#ddf7ff':atlasEdgeColors[kind];
    atlasStrokeEdges(ctx,segments);
@@ -203,8 +203,7 @@ function atlasPerfDrawFrame(){const frameStarted=performance.now();atlasPerfFram
  if(opsSelected.size){ctx.save();ctx.translate(view.x,view.y);ctx.scale(scale,scale);
   for(const n of visible)if(opsSelected.has(n.id)){ctx.strokeStyle='#70f1fc';ctx.lineWidth=1.6/scale;ctx.setLineDash([5/scale,4/scale]);ctx.beginPath();ctx.arc(n.x,n.y-12,43,0,Math.PI*2);ctx.stroke()}ctx.restore()}
  if(opsGesture?.kind==='marquee'){const a=opsGesture.start,b=opsGesture.last;ctx.save();ctx.strokeStyle='#5de9f5';ctx.fillStyle='#37dff017';ctx.lineWidth=1.5;ctx.setLineDash([6,4]);ctx.fillRect(Math.min(a.x,b.x),Math.min(a.y,b.y),Math.abs(a.x-b.x),Math.abs(a.y-b.y));ctx.strokeRect(Math.min(a.x,b.x),Math.min(a.y,b.y),Math.abs(a.x-b.x),Math.abs(a.y-b.y));ctx.restore()}
- const picked=selectedNode?lookup.get(selectedNode)?.label:selectedEdge?edges.find(e=>e.id===selectedEdge)?.label:null;
- $('atlasHudStatus').textContent=`${picked||'NETWORK'} · ${Math.round(scale*100)}% ZOOM`;
+ $('atlasHudStatus').textContent=`${all.length} entities · ${project.edges.length} relationships · ${Math.round(scale*100)}% ZOOM`;
  atlasPerfCounts.textContent=`${visible.length.toLocaleString()} / ${all.length.toLocaleString()} nodes · ${atlasPerfEdgeHits.length.toLocaleString()} / ${eligible.length.toLocaleString()} visible links · ${detail}${focus?' · neighbor focus':''}`;atlasPerfCounts.title=atlasPerfEdgeHits.length<eligible.length?'Overview samples on-screen links to reduce clutter; zoom in or choose Detailed to see all links. No data is removed.':'All links in the current viewport are rendered.';
  atlasPerfRefreshMini();
  atlasPerfStats.lastFrameMs=Math.round((performance.now()-frameStarted)*100)/100;
@@ -231,7 +230,7 @@ edgeAt=function(p){const w=world(p),threshold=12/Math.max(.25,view.scale);let be
   let prev=from;for(let i=1;i<=8;i++){const next=atlasPerfQuadraticPoint(from,control,to,i/8),d=segDist(w,prev,next);if(d<min){min=d;best=h.edge}prev=next}
  }return min<threshold?best:null;
 };
-window.atlasGraphPerformance=Object.freeze({stats:()=>({...atlasPerfStats}),setMode:mode=>{if(!['auto','detail','performance'].includes(mode))return false;atlasPerfMode.value=mode;atlasPerfMode.dispatchEvent(new Event('change'));return true}});
+window.atlasGraphPerformance=Object.freeze({stats:()=>({...atlasPerfStats}),camera:()=>({...view}),setMode:mode=>{if(!['auto','detail','performance'].includes(mode))return false;atlasPerfMode.value=mode;atlasPerfMode.dispatchEvent(new Event('change'));return true}});
 
 // Reuse the visible-edge hit test and coalesce pointer events into one redraw.
 canvas.addEventListener('pointermove',event=>{

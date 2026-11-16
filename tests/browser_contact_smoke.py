@@ -117,7 +117,7 @@ async def main():
                 assert await page.locator('#nodeCount').inner_text()=='5'
                 page.on('dialog',lambda dialog:asyncio.create_task(dialog.accept()))
                 await page.locator('#atlasLayout').select_option('radial')
-                await page.locator('#fit').click()
+                await page.get_by_role('button', name='Fit graph', exact=True).click()
                 await page.wait_for_function("document.querySelector('#syncState').textContent.startsWith('Saved to database')",timeout=8000)
                 await page.wait_for_timeout(2200)
                 await page.screenshot(path=str(Path(str(screenshot_target('atlas_contact_v013_preview.png')))),full_page=True)
