@@ -108,6 +108,18 @@ return {ok:r.status<400,status:r.status,json:async()=>r.payload};};'''
                     await page.get_by_role('button',name='Revoke Visible investigation (viewer)').wait_for()
                     await page.get_by_role('button',name='End owner session').click()
                     await page.get_by_role('heading',name='Owner sign-in').wait_for()
+                    viewer_responses = []
+                    viewer_paths = {base + suffix for suffix in (
+                        '/api/access/login', '/api/access/mode',
+                        '/api/access/session', '/api/projects',
+                        '/api/projects/' + first,
+                    )}
+
+                    def record_viewer_response(response):
+                        if response.url in viewer_paths:
+                            viewer_responses.append((response.url.removeprefix(base), response.status))
+
+                    page.on('response', record_viewer_response)
                     # Exercise the standalone sign-in page and its real session cookie.
                     await page.goto(base + '/')
                     await page.wait_for_url(base + '/login')
@@ -115,7 +127,15 @@ return {ok:r.status<400,status:r.status,json:async()=>r.payload};};'''
                     await page.locator('#password').fill(VIEWER_PASSWORD)
                     await page.locator('#submit-login').click()
                     await page.wait_for_url(base + '/')
-                    await page.get_by_text('Read-only investigation · viewer01').wait_for(timeout=20000)
+                    try:
+                        await page.get_by_text('Read-only investigation · viewer01').wait_for(timeout=20000)
+                    except Exception as error:
+                        status = await page.locator('#syncState').all_text_contents()
+                        raise AssertionError(
+                            f'Viewer workspace did not become ready. URL={page.url}; '
+                            f'API statuses={viewer_responses}; sync status={status}; '
+                            f'JavaScript errors={errors}'
+                        ) from error
                     account = page.get_by_role('button', name='Account · viewer01', exact=True)
                     await account.click()
                     await page.get_by_role('menuitem', name='Account security / MFA').wait_for()

@@ -71,20 +71,17 @@ let atlasPerfPinnedFocus=null;
 const atlasPerfStats={renderedNodes:0,renderedEdges:0,eligibleEdges:0,totalNodes:0,totalEdges:0,detail:'full',frames:0,lastFrameMs:0,averageFrameMs:0};
 let atlasPerfSpatial=atlasPerfGrid([]),atlasPerfEdgeHits=[];
 let atlasPerfLastMini=0,atlasPerfMiniTimer=null,atlasPerfFrame=null;
-const atlasPerfToolbar=document.createElement('div');atlasPerfToolbar.className='atlas-perf-toolbar';
 const atlasPerfMode=document.createElement('select');atlasPerfMode.className='input atlas-perf-select';atlasPerfMode.id='atlasPerfMode';
 for(const [key,title] of [['auto','Adaptive detail'],['detail','Detailed'],['performance','Overview (fast)']])atlasPerfMode.append(new Option(title,key));
 atlasPerfMode.setAttribute('aria-label','Graph rendering detail');atlasPerfMode.onchange=()=>{atlasPerfSettings.mode=atlasPerfMode.value;draw()};
-const atlasPerfFocusLabel=document.createElement('label');atlasPerfFocusLabel.className='atlas-perf-focus';
-const atlasPerfFocusCheck=document.createElement('input');atlasPerfFocusCheck.type='checkbox';atlasPerfFocusCheck.id='atlasPerfFocus';
-atlasPerfFocusCheck.onchange=()=>{
- atlasPerfSettings.focus=atlasPerfFocusCheck.checked;
+function atlasToggleFocusSelection(){
+ atlasPerfSettings.focus=!atlasPerfSettings.focus;
  atlasPerfPinnedFocus=atlasPerfSettings.focus&&selected?.kind==='node'?selected.id:null;
  draw();
-};
-atlasPerfFocusLabel.append(atlasPerfFocusCheck,document.createTextNode(' Focus selection'));
+ return atlasPerfSettings.focus;
+}
 const atlasPerfCounts=document.createElement('span');atlasPerfCounts.className='atlas-perf-counts';atlasPerfCounts.id='atlasPerfCounts';atlasPerfCounts.setAttribute('aria-live','off');
-atlasPerfToolbar.append(atlasPerfMode,atlasPerfFocusLabel,atlasPerfCounts);$('canvaswrap').append(atlasPerfToolbar);
+atlasHud.append(atlasPerfCounts);
 atlasRenderMinimap=function(){// Indexed minimap: avoid a node-array scan per edge.
  const r=atlasMiniCanvas.getBoundingClientRect(),w=Math.max(1,Math.round(r.width)),h=Math.max(1,Math.round(r.height));
  if(atlasMiniCanvas.width!==w||atlasMiniCanvas.height!==h){atlasMiniCanvas.width=w;atlasMiniCanvas.height=h}

@@ -93,7 +93,6 @@ async def run():
           await display.click()
           await page.get_by_role('menuitem', name='Overview rendering').click()
           await page.wait_for_function("window.atlasGraphPerformance.stats().detail==='dots'",timeout=8000)
-          assert await page.locator('#atlasPerfFocus').count()==1
           await display.click()
           await page.get_by_role('menuitem', name='Adaptive detail', exact=True).click()
           await page.locator('#search').fill('Synthetic Organization 0')

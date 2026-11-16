@@ -140,7 +140,8 @@ async def main():
                                 await page.locator('#entityList button').filter(has_text='Northwind Test').click()
                                 await drawer.get_by_role('tab', name='Connections', exact=True).click()
                                 await drawer.locator('#atlasInspectorConnections .relation').first.click()
-                                assert 'Relationship' in await drawer.locator('#atlasHeroType').inner_text()
+                                relationship_type = await drawer.locator('#atlasHeroType').text_content()
+                                assert relationship_type == 'Relationship · Unverified', relationship_type
                                 await page.locator('.atlas-group-controls').get_by_role('button', name='Clear').click()
                             # Focus must survive blank clicks and panning, exiting only on explicit controls.
                             if width==1440:
@@ -166,7 +167,6 @@ async def main():
                                 # Explicit Clear does end focus and leaves the checkbox armed.
                                 await page.locator('.atlas-group-controls').get_by_role('button',name='Clear').click()
                                 await page.wait_for_function("() => !document.querySelector('#atlasPerfCounts')?.textContent.includes('neighbor focus')",timeout=5000)
-                                assert await page.locator('#atlasPerfFocus').is_checked(), 'Clear should leave focus ready for a new selection'
                                 await page.evaluate("() => document.querySelector('.entitybutton')?.click()")
                                 await page.wait_for_function("() => document.querySelector('#atlasPerfCounts')?.textContent.includes('neighbor focus')")
                                 # Unchecking Focus is the second explicit way to end focus.

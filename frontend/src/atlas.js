@@ -1296,7 +1296,7 @@ function opsMenuInit(){
   ['Adaptive detail',()=>{atlasPerfMode.value='auto';atlasPerfMode.onchange();toast('Adaptive detail enabled')},''],
   ['Detailed rendering',()=>{atlasPerfMode.value='detail';atlasPerfMode.onchange();toast('Detailed rendering enabled')},''],
   ['Overview rendering',()=>{atlasPerfMode.value='performance';atlasPerfMode.onchange();toast('Overview rendering enabled')},''],
-  ['Focus selection',()=>{atlasPerfFocusCheck.click();toast(atlasPerfFocusCheck.checked?'Focus selection on':'Focus selection off')},''],
+  ['Focus selection',()=>{toast(atlasToggleFocusSelection()?'Focus selection on':'Focus selection off')},''],
   ['Toggle minimap',()=>{atlasOverview.hidden=!atlasOverview.hidden;draw();toast(atlasOverview.hidden?'Minimap hidden':'Minimap shown')},''],
   ['Investigation summary',()=>atlasToggleSummary(atlasSummary.hidden),''],
   ['Toggle graph halos',()=>atlasToggleGraphHalos(),'']
@@ -4341,8 +4341,7 @@ new MutationObserver(()=>{
   if(wasOpen&&(document.activeElement===document.body||document.activeElement===atlasDisplayMenu.button))atlasDisplayButton.focus();
  }
 }).observe(atlasDisplayMenu.popup,{attributes:true,attributeFilter:['hidden']});
-atlasPerfToolbar.remove();
-atlasHud.append(atlasPerfCounts,document.querySelector('.zoomtools'));
+atlasHud.append(document.querySelector('.zoomtools'));
 void initializeBackend();
 
 new ResizeObserver(resize).observe($('canvaswrap'));renderUI();setTimeout(()=>{resize();fit()},20);
