@@ -108,18 +108,13 @@ return {ok:r.status<400,status:r.status,json:async()=>r.payload};};'''
                     await page.get_by_role('button',name='Revoke Visible investigation (viewer)').wait_for()
                     await page.get_by_role('button',name='End owner session').click()
                     await page.get_by_role('heading',name='Owner sign-in').wait_for()
-                    # Replace owner portal DOM with main Atlas HTML; intercept all
-                    # fetches via the cookie-preserving Python bridge.
-                    html=(ROOT/'app/static/index.html').read_text()
-                    html,inline=html.rsplit('<script>',1)
-                    script=inline.split('</script>',1)[0]
-                    await page.set_content(html+'</body></html>')
-                    await page.add_script_tag(content=js_shim)
-                    await page.add_script_tag(content=script)
-                    await page.get_by_text('Sign in with your Atlas user account').wait_for()
-                    await page.locator('#atlasUsername').fill('viewer01')
-                    await page.locator('#atlasTokenField').fill(VIEWER_PASSWORD)
-                    await page.locator('#atlasConnect').click()
+                    # Exercise the standalone sign-in page and its real session cookie.
+                    await page.goto(base + '/')
+                    await page.wait_for_url(base + '/login')
+                    await page.get_by_label('Username', exact=True).fill('viewer01')
+                    await page.locator('#password').fill(VIEWER_PASSWORD)
+                    await page.locator('#submit-login').click()
+                    await page.wait_for_url(base + '/')
                     await page.get_by_text('Read-only investigation · viewer01').wait_for(timeout=20000)
                     account = page.get_by_role('button', name='Account · viewer01', exact=True)
                     await account.click()
